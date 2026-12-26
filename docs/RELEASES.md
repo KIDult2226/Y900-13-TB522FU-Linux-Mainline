@@ -18,6 +18,7 @@
 公开 release [`y900-device-support-20261226`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226)
 除固件/runtime/模型 tar 外，还直接提供预编译 aarch64 pacman 包：
 `braun`、`dux-camera`、`y900-fd-3a 0.1.10`（公开 release 预编译与 `packages/` 源码同版本；含 VFE dma-buf→EGL 预览、多 context 修复与静态相机 DT media 自动发现）、
+`y900-ipe-3a 0.3.2`（Qualcomm IPE 常驻预览与全分辨率 still，opt-in；`enable-preview`/`disable-preview` 一键切换，默认仍 FD 后端；三摄预览/ still/切摄/AF 已板端验证）、
 `y900-porting-services 1.0.0-15`、`power-profiles-daemon 0.30-10`、
 `y900-dolby-dap 1.0.0-4`、`y900-audio-firmware 1.0.0-1`、
 `tb522fu-desktop-policy`、`dux-lenovo-extras`，以及 `tb522fu-camera-loom10.service`、
@@ -54,7 +55,7 @@
 | 仓库 | Release | 资产 | 说明 |
 |---|---|---|---|
 | [dux-gallery](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-wayland-v0.1.2) | `dux-wayland-v0.1.2` | `dux-gallery-0.1.2-1-{aarch64,x86_64}.pkg.tar.zst`、源码包/`PKGBUILD`、`SHA256SUMS`；模型 release `dux-gallery-models-v1`（`dux-gallery-models.tar.zst`，SHA-256 `65243a95…`） | 通用触控相册（非 Dux 官方应用）：NPU→GPU→CPU 设备选择、按需 HDR、中英文 UI |
-| [y900-porting device support](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226) | `y900-device-support-20261226` | 预编译 aarch64 pacman 包（`y900-porting-services`、`y900-fd-3a`、`dux-camera`、`braun`、`power-profiles-daemon`、`y900-dolby-dap`、`y900-audio-firmware`、`tb522fu-desktop-policy`、`dux-lenovo-extras`）+ 音频/CDSP 固件、NPU runtime、wowtype 源码/运行时、`tb522fu-camera-loom10.service`、`install-y900-public-support.sh`、`safe_pacman_install.py`、`SHA256SUMS`；Dux Gallery 模型不在此 release（见 [`dux-gallery` release `dux-gallery-models-v1`](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-gallery-models-v1)） | Y900/TB522FU 硬件/服务公开二进制与固件；中英双语 notes；源码在 `packages/`；设备系列标注见 [DEVICE-SPECIFIC-ASSETS.md](DEVICE-SPECIFIC-ASSETS.md) 与 [PUBLIC-RELEASE-POLICY.md](PUBLIC-RELEASE-POLICY.md) |
+| [y900-porting device support](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226) | `y900-device-support-20261226` | 预编译 aarch64 pacman 包（`y900-porting-services`、`y900-fd-3a`、`y900-ipe-3a`、`dux-camera`、`braun`、`power-profiles-daemon`、`y900-dolby-dap`、`y900-audio-firmware`、`tb522fu-desktop-policy`、`dux-lenovo-extras`）+ 音频/CDSP 固件、NPU runtime、wowtype 源码/运行时、`tb522fu-camera-loom10.service`、`install-y900-public-support.sh`、`safe_pacman_install.py`、`SHA256SUMS`；Dux Gallery 模型不在此 release（见 [`dux-gallery` release `dux-gallery-models-v1`](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-gallery-models-v1)） | Y900/TB522FU 硬件/服务公开二进制与固件；中英双语 notes；源码在 `packages/`；设备系列标注见 [DEVICE-SPECIFIC-ASSETS.md](DEVICE-SPECIFIC-ASSETS.md) 与 [PUBLIC-RELEASE-POLICY.md](PUBLIC-RELEASE-POLICY.md) |
 | [PiliPlus](https://github.com/KIDult2226/PiliPlus/releases/tag/v2.2.1%2B5705) | `v2.2.1+5705` | x86_64：`PiliPlus_linux_2.2.1+5705_amd64.{AppImage,deb,rpm,tar.gz}`；ARM64：`PiliPlus_linux_2.2.1+5705_arm64.{deb,tar.gz}` | Linux x86_64 + ARM64 双架构，纯 Wayland + 硬解 |
 | [mark-shot](https://github.com/KIDult2226/mark-shot/releases/tag/dux-v0.2.9-3) | `dux-v0.2.9-3` | `mark-shot-dux-0.2.9-linux-{aarch64,x86_64}.tar.gz`、`SHA256SUMS` | Wayland 触摸截图/钉图/OCR |
 | [mpv-dux-y900](https://github.com/KIDult2226/mpv-dux-y900/releases/tag/y900-20261218) | `y900-20261218` | `mpv-dux-y900-20261218.tar.gz`、`SHA256SUMS` | Dux/Material 3 mpv 配置与面板 LUT/HDR |

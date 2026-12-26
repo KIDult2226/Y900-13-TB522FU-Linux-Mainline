@@ -1,0 +1,100 @@
+# Maintainer: KIDult2226
+# Y900 / TB522FU opt-in Qualcomm IPE still-capture frontend and persistent
+# preview provider (Route D Phase 2/3, experimental).
+# Prebuilt aarch64 kernel modules/overlay/firmware/tuned HWL are vendored in
+# y900-ipe-assets.tar.zst; ife980-ipe-hw and ipe-rotate-jpeg are built from
+# vendored sources here.
+pkgname=y900-ipe-3a
+pkgver=0.3.2
+pkgrel=1
+pkgdesc='Y900 opt-in Qualcomm IPE still capture and persistent preview provider (downstream camera modules, tuned HWL, dynamic IQ/TF241, 3A+VFE->IPE->qcom-jenc)'
+arch=('aarch64')
+url='local://y900-ipe-3a'
+license=('GPL-2.0-only' 'proprietary')
+depends=('glibc' 'y900-fd-3a>=0.1.10' 'v4l-utils' 'kmod' 'libjpeg-turbo' 'libglvnd' 'mesa' 'systemd')
+makedepends=('gcc' 'libjpeg-turbo' 'linux-api-headers')
+optdepends=('python-pillow: inspect captured JPEGs' 'python-numpy: inspect captured JPEGs')
+options=(!strip !debug)
+source=(
+  'y900-ipe'
+  'ipe-rotate-jpeg.c'
+  'y900-ipe-assets.tar.zst'
+  'README.md'
+  'ife980-ipe-hw.c'
+  'ipe_still_crop.c'
+  'ipe_still_crop.h'
+  'ipe_provider.c'
+  'ipe_provider.h'
+  'ipe_pkg.c'
+  'ipe_pkg.h'
+  'fd_gpu.c'
+  'fd_gpu.h'
+  'ipe_3a.c'
+  'ipe_3a_lib.h'
+  'y900_fd_calib.h'
+  'iq_patch.c'
+  'iq_patch.h'
+  'tf241.c'
+  'tf241.h'
+  'ipe_striping.c'
+  'ipe_striping.h'
+  'uapi-media.tar.zst'
+)
+sha256sums=(
+  'a77a1991ff7eecb9cbe889112cb4b8f7b1f110a7662044f12375614320ad2db8'
+  'f7e6466a0a91756be123c764503e2cea3d296cc362ba653e24fd062781510ee1'
+  'f0250bed17e733512f010aa19228523e6724ac246569b984110f553625c4e570'
+  '781d25d80eec5644a244f55d96d5720357496622fb3d1dfbf786eba53381addb'
+  '129aa5524fad3c318100794e947c9535494e1e346820ce4db82fb369ab2f14c0'
+  '622e76e400f7fb59c3a591ee78e9544ca5161b2649c9f0f8fcb934fe65d4de07'
+  '63306f25e5248a8755a50b22af405720d2d125b500935dd8766ef6b7a6f3f4d6'
+  '9c3e381fce665f75008011609f8bb734577d13b9a9bce6e3380c9a49985c8f39'
+  '1a5a01a451db73aa2e42e62b19bc4aa3812e09e8a421e40880be84d38e02f498'
+  '39efa390d1f0ef941b77cc2b6312d448ebc43cef738a4625787bcb04c1bc60bd'
+  'adf988f5f5a4df2e3dedcfc37e45b4180192df9946c11569f57afe51ea7698e6'
+  '2ee8bfe01f252c9196c7e11f384d71e95cdd0b6970885d7b2f13b866f081020a'
+  '8f38d01d6c77223e34eb20ebd1df1a979e602891125ea96a6558029da3cd6b98'
+  '26f2695bab2cf45c5b01468fd0c1aa36da8c94c8b0994ec4feba1cfa11f28b3c'
+  '412cc1e1c20380f144737bb5914c794603abeb84d849e79b3f27d0a19ffe7e2c'
+  '4199ff03a56a086fb28db0286a39de0081745f58a09197185d6e36f0dbed5cfd'
+  'bf2c7b7e1db278b611eaa251b9a4f6bb01eed8efaafa137d56d61ba9552c9373'
+  '7365a7bfda2be46cb4569cb2dd6074b05741f102fdd4065d1ca2cffdb2a65d9b'
+  'b67dbb7a2a8a4a80571ab63cc5fa34d5395e1da5dfbe4705dbd4c198be3c7dbe'
+  '79b52bb42aef11203c0745d5ea479f2a20ca1ac885523471f23eb199037e7dc1'
+  '865be67fc19f837263b6afdaa8481881194f0ec52292599b592f681c854f4b2c'
+  '90ccb6bd51f86d3724350756479d154d53dacd0fdcdeba2de71a93c14dab1dd1'
+  '625a679d4327b0b4664ad6e25f2af185c8d11a84d02d18c9df66e4d37fc22630'
+)
+build() {
+  cd "$srcdir"
+  bash -n y900-ipe
+  tar --zstd -xf uapi-media.tar.zst -C "$srcdir"
+  cc -O2 -Wall -Wextra -Iuapi -DIPE_3A_NO_MAIN \
+    ife980-ipe-hw.c ipe_still_crop.c ipe_provider.c ipe_pkg.c fd_gpu.c ipe_3a.c \
+    iq_patch.c tf241.c ipe_striping.c \
+    -o ife980-ipe-hw -lturbojpeg -lm -ldl -pthread
+  cc -O2 -Wall -Wextra ipe-rotate-jpeg.c -o ipe-rotate-jpeg -lturbojpeg
+}
+package() {
+  cd "$srcdir"
+  install -Dm755 y900-ipe "$pkgdir/usr/bin/y900-ipe"
+  install -Dm755 ipe-rotate-jpeg "$pkgdir/usr/lib/y900-ipe/bin/ipe-rotate-jpeg"
+  install -Dm755 ife980-ipe-hw "$pkgdir/usr/lib/y900-ipe/bin/ife980-ipe-hw"
+  install -Dm644 ipe-rotate-jpeg.c "$pkgdir/usr/share/y900-ipe-3a/ipe-rotate-jpeg.c"
+  install -dm755 "$pkgdir/usr/share/y900-ipe-3a/src" "$pkgdir/usr/share/y900-ipe-3a/uapi/media"
+  install -m644 ife980-ipe-hw.c ipe_still_crop.c ipe_still_crop.h ipe_provider.c ipe_provider.h ipe_pkg.c ipe_pkg.h \
+    fd_gpu.c fd_gpu.h ipe_3a.c ipe_3a_lib.h y900_fd_calib.h \
+    iq_patch.c iq_patch.h tf241.c tf241.h ipe_striping.c ipe_striping.h \
+    -t "$pkgdir/usr/share/y900-ipe-3a/src"
+  install -m644 uapi/media/*.h "$pkgdir/usr/share/y900-ipe-3a/uapi/media"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/y900-ipe-3a/README.md"
+  mkdir -p "$pkgdir/usr/lib/y900-ipe"
+  tar --zstd --no-same-owner -xf y900-ipe-assets.tar.zst -C "$pkgdir/usr/lib/y900-ipe"
+  chmod 755 "$pkgdir/usr/lib/y900-ipe/bin/"*
+  chmod 644 "$pkgdir/usr/lib/y900-ipe/modules/cam_ovl.ko" \
+    "$pkgdir/usr/lib/y900-ipe/modules/camera_qcs9100.ko" \
+    "$pkgdir/usr/lib/y900-ipe/cam-ipe-pcoff.dtbo"
+  find "$pkgdir/usr/lib/y900-ipe/fw" -type f -exec chmod 644 {} +
+  find "$pkgdir/usr/lib/y900-ipe/hwl" -type f -exec chmod 644 {} +
+  find "$pkgdir/usr/lib/y900-ipe" -type d -exec chmod 755 {} +
+}

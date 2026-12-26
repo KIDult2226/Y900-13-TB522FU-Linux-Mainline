@@ -12,6 +12,7 @@
 
 - `y900-porting-services-1.0.0-15-aarch64.pkg.tar.zst` — 手写笔 UPower/udev、`pen-charge-status`、自适应 ZRAM、协议感知手动 `y900-charge`/`y900-bypass-bar` 旁路、键盘灯/侧键/SD 挂载等 units
 - `y900-fd-3a-0.1.10-1-aarch64.pkg.tar.zst` — IFE980 FD 3A/标定 helper、`ife980-fd-hw` 相机 provider（VFE dma-buf→EGL 零拷贝预览、多 EGL context 修复、自动发现 `qcom-camss` media 设备以兼容静态相机 DT）、FD 默认 modprobe/broker drop-in、三摄 smoke 脚本
+- `y900-ipe-3a-0.3.2-1-aarch64.pkg.tar.zst` — Qualcomm IPE 常驻预览 provider 与全分辨率 still（3A→VFE 零拷贝→tuned HWL IPE→qcom-jenc；三摄预览/ still/切摄/AF 板端通过；`y900-ipe enable-preview`/`disable-preview` 一键切换，默认仍 FD 后端；含预编译模块/overlay/固件/调优 HWL 资产）
 - `dux-camera-0.1.0.r46.gcd138e8-1-aarch64.pkg.tar.zst` — Dux 原生相机/broker/Iris/qcom-jenc/FD provider hook
 - `braun-2026.12.25.r26-1-aarch64.pkg.tar.zst` — TB522FU 相机服务（GPU demosaic/降噪/对焦/多帧）
 - `power-profiles-daemon-0.30-10-aarch64.pkg.tar.zst` — Y900 SCMI cpufreq / Adreno / thermal 三档 PPD 补丁版
@@ -71,6 +72,7 @@ sudo pacman -U --noconfirm --needed \
   braun-2026.12.25.r26-1-aarch64.pkg.tar.zst \
   dux-camera-0.1.0.r46.gcd138e8-1-aarch64.pkg.tar.zst \
   y900-fd-3a-0.1.10-1-aarch64.pkg.tar.zst \
+  y900-ipe-3a-0.3.2-1-aarch64.pkg.tar.zst \
   y900-porting-services-1.0.0-15-aarch64.pkg.tar.zst \
   power-profiles-daemon-0.30-10-aarch64.pkg.tar.zst \
   y900-dolby-dap-1.0.0-4-aarch64.pkg.tar.zst \
@@ -99,7 +101,7 @@ y900-npu status
 
 - **充电协议**：手动旁路与 PPS 重协商 reacquire 已在此包；ADSP 固件满电 PPS 重协商根因仍待完善（S7 部分），自动满电旁路按用户要求移除。
 - **Gaze/HWKM**：`packages/gaze-y900/` 公开了 PAM/HWKM 配方与源码；Gaze 上游基础包是第三方可选件，不随本 release 分发；不装 Gaze 时使用密码登录。
-- **相机 FD**：release 提供 `y900-fd-3a 0.1.10` 预编译包；仓库 `packages/y900-fd-3a/` 同版本源码，含 GPU still 后处理、VFE dma-buf→EGL 预览、多 context 修复及静态相机 DT 下的 `qcom-camss` media 设备自动发现（0.1.8/0.1.9 已在板端验证；0.1.10 在 phase1f 静态 DT 板端验证通过）。
+- **相机 FD / IPE**：release 提供 `y900-fd-3a 0.1.10` 与 `y900-ipe-3a 0.3.2` 预编译包；仓库 `packages/y900-fd-3a/`、`packages/y900-ipe-3a/` 同版本源码。FD 含 GPU still 后处理、VFE dma-buf→EGL 预览、多 context 修复及静态相机 DT 下的 `qcom-camss` media 设备自动发现（0.1.10 在 phase1f 静态 DT 板端验证通过）。IPE 为 opt-in：安装后默认仍是 FD 后端（`10-fd.conf`），`sudo y900-ipe enable-preview` 切到 IPE 常驻预览（三摄 ~19.5–20.4 fps、still 4204×3120 / 3260×2448 / 1596×1200、切摄/AF 通过），`sudo y900-ipe disable-preview` 一键回退；需要静态相机 DT 内核 `y900-loom10-20261226-ipe-phase1f`+。TF241 降噪与 Phase 4 ICP1+OFE 仍待完成。
 - **Y900 平板绝不编译**；仅在主机或 GitHub-hosted arm64 runner 构建。
 
 ---
@@ -108,7 +110,7 @@ y900-npu status
 
 This release publishes installable aarch64 pacman packages and firmware/runtime tarballs
 for the Y900/TB522FU hardware stack that were previously only available from the private
-`y900-local-pkgs` source: camera (`braun`, `dux-camera`, `y900-fd-3a`), power profiles
+`y900-local-pkgs` source: camera (`braun`, `dux-camera`, `y900-fd-3a`, `y900-ipe-3a`), power profiles
 (`power-profiles-daemon`), porting/charge services (`y900-porting-services`), Dolby DAP,
 audio/CDSP firmware, NPU runtime, TinyCLIP models, and the fixed camera service unit.
 Source recipes and tarballs are in `KIDult2226/y900-porting` under `packages/`, `audio/`,

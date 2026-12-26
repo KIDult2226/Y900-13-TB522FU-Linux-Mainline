@@ -2,7 +2,7 @@
 
 [返回 Y900 线](Y900.md) · [硬件能力矩阵](HARDWARE-MATRIX.md)
 
-SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已经在 `KIDult2226/linux` 分支 `y900/loom10` 合入，配套用户态 3A/标定工具与三摄切换 smoke 放在公开仓库 `KIDult2226/y900-porting` 的 `packages/y900-fd-3a/`（源码目录为 `0.1.10`；公开 release `y900-device-support-*` 的预编译包仍以该 release 资产为准）。
+SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已经在 `KIDult2226/linux` 分支 `y900/loom10` 合入，配套用户态 3A/标定工具与三摄切换 smoke 放在公开仓库 `KIDult2226/y900-porting` 的 `packages/y900-fd-3a/`（源码目录为 `0.1.10`；公开 release `y900-device-support-*` 的预编译包仍以该 release 资产为准）。Qualcomm IPE 常驻预览与全分辨率 still 前端放在 `packages/y900-ipe-3a/`（`0.3.2`，opt-in，预编译包同样随公开 release 分发）。
 
 ## 内核侧（`y900/loom10`）
 
@@ -77,6 +77,18 @@ sudo /usr/lib/y900-fd-3a/run_fd_calib.sh ov02b10
 
 每份输出包含 `<sensor>.nv12`、`run.log`、`media-after-cleanup.txt`。测试结束应确认 `media-after-cleanup.txt` 内无动态 `[ENABLED]` 行，且 `braun`、`y900-camera-broker`、`tb522fu-camera-loom10` 均 active。
 
+## Qualcomm IPE 预览与 still（公开 `packages/y900-ipe-3a/`，opt-in）
+
+`y900-ipe-3a 0.3.2-1` 把 IFE980 FD 前端升级到 Qualcomm IPE 680 常驻 provider（`ife980-ipe-hw`）与全分辨率 still，替代 CPU/GPU 后处理：
+
+- **内核前置**：静态相机 DT 内核 `y900-loom10-20261226-ipe-phase1f`+（`qcom,camera` 静态节点、`camera_qcs9100` 自动加载、无需 `cam_ovl`）。旧内核仍可用包内动态 overlay 路径，但需手动 `y900-ipe load`。
+- **opt-in 切换**：安装后默认仍是 `y900-fd-3a` 的 FD 后端（`10-fd.conf`）；`sudo y900-ipe enable-preview` 写入 `/etc/systemd/system/y900-camera-broker.service.d/20-ipe.conf` 并重启 broker 切到 IPE；`sudo y900-ipe disable-preview` 一键回退 FD。`sudo y900-ipe status` 显示当前后端。
+- **预览**：三摄常驻 IPE 预览约 19.5–20.4 fps（ov13b10 1402×1040/stride 1408、sc820acs 1632×1224/stride 1664、ov02b10 800×600/stride 832）；VFE dma-buf→EGL 零拷贝进 Freedreno GLES2，Freedreno 831 渲染。切摄、对焦（GT9772B VCM）与 still 后自动恢复预览均板端通过。
+- **still**：`sudo y900-ipe still <ov13b10|sc820acs|ov02b10> <out.jpg>`（或 broker `Shoot`）走 3A 标定 → VFE 全分辨率零拷贝 → tuned HWL IPE → `qcom-jenc` DMABUF 硬编 JPEG，并按 VFE active 宽无损裁掉 padding：ov13b10 4204×3120、sc820acs 3260×2448、ov02b10 1596×1200（180° 正立）。
+- **动态 IQ**：`--dyn-iq` / `Y900_IPE_DYN_IQ=1` 为 opt-in（色度中性化 + sc820acs 偏绿修复 + 亮度护栏），默认 Mode0；TF241 降噪默认关闭（当前单输入 HWL 自动禁用，待双输入 HWL）。
+- **板端状态**（CP575/CP577/CP578）：0.2.5 三摄预览+still+切摄+AF 全通过、dmesg 0 fault；0.3.1/0.3.2 Mode0/Mode1 全通过、亮度护栏 98.4–104.3%、`enable-preview` 无参数修复；`disable-preview` 回退 FD 三摄 `rc=0`。当前板端仍保持 FD 默认。
+- **仍待办**：安装后默认启用 IPE 预览、`71-y900-cam-icp-no-uaccess.rules`（subdev 0660+ACL）、`CPAS_STOP qstat=0x5` 诊断、Phase 4 ICP1+OFE 内核补丁集、TF241 双输入 HWL。
+
 ## 验证状态
 
 ### 已完成（合并内核 `y900-loom10-20261225-batch` / `cda53d2e4` + `y900-fd-3a 0.1.0-1`；CP474）
@@ -105,5 +117,5 @@ sudo /usr/lib/y900-fd-3a/run_fd_calib.sh ov02b10
 - **登录态补验**：当前 greeter 无桌面 niri、`droidloomd` inactive；Dux GUI、WeMeet `/dev/video42` 真实通话、DroidLoom Camera2 及带音频录像待用户登录后补验。
 - **0.1.5 板端画质基线（已完成，CP513/CP514）**：Freedreno 预览（GBM/Adreno 830/20fps/provider CPU 1.6%）与亮场三摄/同场 Braun 基线完成；FD 当前 CPU still 后处理偏软、低对比（ov13 梯度 1.58 vs Braun 3.46）。
 - **0.1.6 GPU still 后处理（主机侧已完成，pending-board）**：`fd_gpu.c` 新增 Freedreno still shader（5×5 双边 Y + 3×3 色度 + LTM/GTM + unsharp，输出 NV12 通道供 qcom-jenc），`ife980_fd_hw.c` 默认走 GPU、CPU 仅作无 EGL/调试回退；host `FD_GPU_SELFTEST_PASS`（含 still 自测）、全分辨率 4208×3120 host GPU 63ms、`HOST_TEST_PASS`/`AARCH64_BUILD_OK` 通过；待板端确认 Adreno 830 全分辨率 still shader 编译/耗时/亮场视觉与 Braun 对比。
-- **IPE 帧路径（阻塞）**：IPCLite TOC 已消除 SYNX/DJManager；CONFIG_IO（14252B/73×112B 固件 ABI）+ ACQUIRE_DEV 已通（CP511）；FRAME_PROCESS 需要原厂 CamX UMD 生成合法 striping/IQ/CDM 数据，零填充首帧已导致整机复位（CP512），禁止重试；长期再研究原厂 UMD 离线生成，当前不以 CPU 硬算替代，重处理走 Freedreno GPU。
+- **IPE 帧路径（已打通，opt-in；CP533–CP578）**：IPCLite TOC 消除 SYNX/DJManager；CONFIG_IO（14252B/73×112B 固件 ABI）+ ACQUIRE_DEV + HWL 生成 striping/IQ/CDM 后 `FRAME_PROCESS` 通过；三摄 tuned HWL still 与常驻预览已在板端验证（见上节 `packages/y900-ipe-3a/`）。仍待办：默认启用 IPE 预览、Phase 4 ICP1+OFE、subdev 权限规则与 CPAS_STOP 诊断。
 - **按用户 2026-12-25 决策**：不再做 Braun 明亮外景 AE 复测；生产路线直接采用 IFE980 FD 硬件 ISP（降低 CPU/GPU 占用），最终目标取代 Braun。

@@ -1,0 +1,546 @@
+#!/bin/bash
+# Y900 / TB522FU opt-in Qualcomm IPE still capture frontend.
+# Loads the downstream camera driver + IPE overlay on demand, runs IFE980-FD 3A
+# calibration, then zero-copy VFE -> tuned IPE HWL -> qcom-jenc DMABUF JPEG.
+# Requires exclusive camera access and root.  Experimental; does not replace
+# the default IFE980-FD broker backend.
+set -u
+
+LIBDIR=${Y900_IPE_LIBDIR:-/usr/lib/y900-ipe}
+FW_DIR="$LIBDIR/fw"
+MODDIR="$LIBDIR/modules"
+BIN_DIR="$LIBDIR/bin"
+HWL_DIR="$LIBDIR/hwl"
+FD_ROUTE=${Y900_FD_ROUTE:-/usr/lib/y900-fd-3a/fd_route.sh}
+CAL_BIN=${Y900_IPE_CAL_BIN:-/usr/bin/ife980-fd-3a}
+FW_PARAM=/sys/module/firmware_class/parameters/path
+STATE_FILE=/run/y900-ipe.fw_path
+LOCK_FILE=/run/y900-ipe.lock
+BROKER_UNIT=y900-camera-broker.service
+BROKER_DROPIN=/etc/systemd/system/y900-camera-broker.service.d/20-ipe.conf
+PROG=${0##*/}
+
+MODULES_LOADED_BY_US=0
+ROUTE_ACTIVE=0
+WORKDIR=""
+UDEV_STOPPED=0
+
+usage() {
+    cat <<'EOF'
+Usage:
+  y900-ipe still <sc820acs|ov13b10|ov02b10> <out.jpg> [--frames N] [--no-calib] [--cal-frames N] [--no-dyn-iq]
+  y900-ipe load
+  y900-ipe unload
+  y900-ipe enable-preview [--no-dyn-iq] [--tf241|--tf241-force]
+  y900-ipe disable-preview
+  y900-ipe status
+
+enable-preview/disable-preview: opt-in broker backend switch.  enable-preview
+installs the 20-ipe.conf systemd drop-in (persistent IPE preview backend) and
+restarts y900-camera-broker; disable-preview removes it and restores the
+default IFE980-FD backend (10-fd.conf from y900-fd-3a).
+Runtime env toggles for ife980-ipe-hw (also configurable via flags above):
+  Y900_IPE_DYN_IQ=0  (default)  Mode0 baseline (frozen HWL)
+  Y900_IPE_DYN_IQ=1             opt-in chroma-only IQ patch (CC141=I + gain-adaptive HNR/ASF/CE; Gamma152/LTM203 preserved)
+  Y900_IPE_TF241=0  (default)  TF241 temporal NR disabled; 1=auto on dual-input HWL; 2/force=experimental probe
+still: load IPE modules if needed, route the sensor through VFE PIX, run
+IFE980-FD 3A calibration (unless --no-calib), then capture one or more frames
+through the tuned IPE HWL and qcom-jenc DMABUF and write a JPEG.  Modules loaded
+by this command are unloaded on exit; modules loaded by `load` remain loaded.
+Sensors: sc820acs (front, 3264x2448), ov13b10 (rear main, 4224x3120),
+ov02b10 (rear sub, 1600x1200, physically rotated 180 degrees).
+Requires root and no concurrent Dux/WeMeet/DroidLoom camera stream.
+EOF
+}
+
+die() { echo "y900-ipe: $*" >&2; exit 1; }
+
+require_root() { [ "$(id -u)" -eq 0 ] || die "must run as root"; }
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+module_matches_kernel() {
+    local got
+    have_cmd modinfo || return 0
+    got=$(modinfo -F vermagic "$1" 2>/dev/null | awk '{print $1}')
+    [ "$got" = "$(uname -r)" ]
+}
+
+# Route D Phase 1 exposes qcom,camera statically in the board DTB.  In that
+# mode the driver needs no cam_ovl overlay and firmware lives in the standard
+# /lib/firmware/qcom/sm8750/lenovo/tb522fu directory.
+static_camera_dt() {
+    [ -e /proc/device-tree/soc@0/qcom,camera ] ||
+        [ -e /sys/firmware/devicetree/base/soc@0/qcom,camera ]
+}
+
+# Prefer modules/firmware shipped by the running kernel release (built against
+# the exact uname -r, so no vermagic binding).  Fall back to the package's
+# vendored trace33 module + firmware when system modules are absent or stale
+# (e.g. after a kernel update before the new kernel release is installed).
+# Y900_IPE_MODDIR / Y900_IPE_FW_DIR force a choice for testing.
+resolve_assets() {
+    local kdir sysfw
+    if [ -n "${Y900_IPE_MODDIR:-}" ]; then
+        MODDIR="$Y900_IPE_MODDIR"
+    else
+        for kdir in "/lib/modules/$(uname -r)/extra" "/usr/lib/modules/$(uname -r)/extra"; do
+            if [ -r "$kdir/camera_qcs9100.ko" ] &&
+               module_matches_kernel "$kdir/camera_qcs9100.ko"; then
+                if static_camera_dt ||
+                   { [ -r "$kdir/cam_ovl.ko" ] &&
+                     module_matches_kernel "$kdir/cam_ovl.ko"; }; then
+                    MODDIR="$kdir"
+                    break
+                fi
+            fi
+        done
+    fi
+    if [ -n "${Y900_IPE_FW_DIR:-}" ]; then
+        FW_DIR="$Y900_IPE_FW_DIR"
+    else
+        local fw_dirs=()
+        if static_camera_dt; then
+            fw_dirs+=(/lib/firmware/qcom/sm8750/lenovo/tb522fu /usr/lib/firmware/qcom/sm8750/lenovo/tb522fu)
+        fi
+        fw_dirs+=(/lib/firmware /usr/lib/firmware)
+        for sysfw in "${fw_dirs[@]}"; do
+            if [ -r "$sysfw/CAMERA_ICP.mbn" ]; then
+                FW_DIR="$sysfw"
+                break
+            fi
+        done
+    fi
+}
+
+is_loaded() {
+    have_cmd lsmod && lsmod | awk '$1=="camera_qcs9100"{f=1} END{exit !f}'
+}
+
+fw_uses_param() {
+    # Static DT uses fw_name=qcom/sm8750/lenovo/tb522fu/CAMERA_ICP; the files
+    # live in the standard firmware root and must not be remapped globally.
+    if static_camera_dt; then
+        case "$FW_DIR" in
+            */qcom/sm8750/lenovo/tb522fu) return 1 ;;
+        esac
+    fi
+    return 0
+}
+
+save_fw_path() {
+    fw_uses_param || return 0
+    [ -f "$STATE_FILE" ] && return 0
+    if [ -r "$FW_PARAM" ]; then
+        cat "$FW_PARAM" > "$STATE_FILE" || die "cannot save $FW_PARAM"
+    else
+        : > "$STATE_FILE"
+    fi
+}
+
+set_fw_dir() {
+    fw_uses_param || return 0
+    [ -w "$FW_PARAM" ] || die "missing writable $FW_PARAM"
+    printf '%s' "$FW_DIR" > "$FW_PARAM" || die "cannot set firmware path"
+}
+
+restore_fw_path() {
+    [ -f "$STATE_FILE" ] || return 0
+    local saved
+    saved=$(cat "$STATE_FILE" 2>/dev/null || true)
+    if [ -z "$saved" ]; then
+        head -c 1 /dev/zero > "$FW_PARAM" 2>/dev/null || echo 0 > "$FW_PARAM" 2>/dev/null || true
+    else
+        printf '%s' "$saved" > "$FW_PARAM" 2>/dev/null || true
+    fi
+    rm -f "$STATE_FILE"
+}
+
+check_modules() {
+    local mod want got
+    local mods=("$MODDIR/camera_qcs9100.ko")
+    static_camera_dt || mods+=("$MODDIR/cam_ovl.ko")
+    for mod in "${mods[@]}"; do
+        [ -r "$mod" ] || die "missing module $mod"
+    done
+    want=$(uname -r)
+    for mod in "${mods[@]}"; do
+        got=$(have_cmd modinfo && modinfo -F vermagic "$mod" 2>/dev/null | awk '{print $1}' || true)
+        if [ -n "$got" ] && [ "$got" != "$want" ]; then
+            die "$mod vermagic '$got' != running kernel '$want' (rebuild kernel/IPE module)"
+        fi
+    done
+}
+
+stop_udev() {
+    if [ "$UDEV_STOPPED" -eq 0 ] && have_cmd udevadm; then
+        udevadm control --stop-exec-queue >/dev/null 2>&1 || true
+        UDEV_STOPPED=1
+    fi
+}
+
+start_udev() {
+    if [ "$UDEV_STOPPED" -eq 1 ] && have_cmd udevadm; then
+        udevadm control --start-exec-queue >/dev/null 2>&1 || true
+        UDEV_STOPPED=0
+    fi
+}
+
+wait_camera_nodes() {
+    # platform child probes (cam-req-mgr/cam-icp0) can complete slightly after
+    # camera_qcs9100.ko loads; wait for both V4L nodes before routing/capturing.
+    local i=0 f n seen_req seen_icp
+    while [ "$i" -lt 50 ]; do
+        seen_req=0
+        seen_icp=0
+        for f in /sys/class/video4linux/*/name; do
+            [ -r "$f" ] || continue
+            IFS= read -r n < "$f" 2>/dev/null || continue
+            [ "$n" = "cam-req-mgr" ] && seen_req=1
+            [ "$n" = "cam-icp0" ] && seen_icp=1
+        done
+        [ "$seen_req" -eq 1 ] && [ "$seen_icp" -eq 1 ] && return 0
+        sleep 0.1
+        i=$((i + 1))
+    done
+    return 1
+}
+
+load_modules() {
+    # $1=1 keep udev exec queue stopped (still command); 0 restart after load (load command)
+    local keep_stopped=${1:-0}
+    if is_loaded; then
+        [ -f "$STATE_FILE" ] || save_fw_path
+        wait_camera_nodes || die "camera_qcs9100 loaded but cam-req-mgr/cam-icp0 nodes missing"
+        return 0
+    fi
+    if have_cmd lsmod && lsmod | awk '$1=="cam_ovl"{f=1} END{exit !f}'; then
+        die "cam_ovl is already loaded without camera_qcs9100; unload it first"
+    fi
+    check_modules
+    [ -r "$FW_DIR/CAMERA_ICP.mbn" ] || die "missing $FW_DIR/CAMERA_ICP.mbn"
+    save_fw_path
+    set_fw_dir
+    stop_udev
+    if static_camera_dt; then
+        # Route D Phase 1: qcom,camera is static DT; never stack cam_ovl.
+        if ! insmod "$MODDIR/camera_qcs9100.ko" skip_boot_icp_pc=1 y900_ipe_reset_init=0 y900_ipe_poll=0; then
+            sleep 0.2
+            if ! insmod "$MODDIR/camera_qcs9100.ko" skip_boot_icp_pc=1 y900_ipe_reset_init=0 y900_ipe_poll=0; then
+                restore_fw_path
+                start_udev
+                die "insmod camera_qcs9100 failed (static DT)"
+            fi
+        fi
+    else
+        if ! insmod "$MODDIR/cam_ovl.ko"; then
+            restore_fw_path
+            start_udev
+            die "insmod cam_ovl failed"
+        fi
+        if ! insmod "$MODDIR/camera_qcs9100.ko" skip_boot_icp_pc=1 y900_ipe_reset_init=0 y900_ipe_poll=1; then
+            # A back-to-back invocation can race with the previous dynamic overlay
+            # teardown (camera_init returns -ENODEV when the overlay node is not
+            # visible yet).  Re-apply the overlay once before giving up.
+            rmmod cam_ovl 2>/dev/null || true
+            sleep 0.2
+            if ! insmod "$MODDIR/cam_ovl.ko"; then
+                restore_fw_path
+                start_udev
+                die "insmod cam_ovl failed (retry)"
+            fi
+            if ! insmod "$MODDIR/camera_qcs9100.ko" skip_boot_icp_pc=1 y900_ipe_reset_init=0 y900_ipe_poll=1; then
+                rmmod cam_ovl 2>/dev/null || true
+                restore_fw_path
+                start_udev
+                die "insmod camera_qcs9100 failed (after overlay retry)"
+            fi
+        fi
+    fi
+    MODULES_LOADED_BY_US=1
+    for f in /sys/kernel/debug/camera/icp/icp_fw_dump_lvl /sys/kernel/debug/camera/icp/icp_fw_ramdump_lvl; do
+        [ -w "$f" ] && echo 0 > "$f" 2>/dev/null || true
+    done
+    if ! wait_camera_nodes; then
+        rmmod camera_qcs9100 2>/dev/null || true
+        static_camera_dt || rmmod cam_ovl 2>/dev/null || true
+        restore_fw_path
+        start_udev
+        MODULES_LOADED_BY_US=0
+        die "camera_qcs9100 loaded but cam-req-mgr/cam-icp0 nodes missing"
+    fi
+    if [ "$keep_stopped" -eq 0 ]; then
+        start_udev
+    fi
+    return 0
+}
+
+route_down() {
+    [ -x "$FD_ROUTE" ] || return 0
+    "$FD_ROUTE" down >/dev/null 2>&1 || true
+    ROUTE_ACTIVE=0
+}
+
+unload_modules() {
+    route_down
+    # Unregister the camera platform driver before removing its DT overlay.
+    # The reverse order left OF node refs alive and could make the next
+    # camera_qcs9100 insmod fail with -ENODEV.
+    if is_loaded; then
+        rmmod camera_qcs9100 2>/dev/null || true
+    fi
+    if ! static_camera_dt && have_cmd lsmod && lsmod | awk '$1=="cam_ovl"{f=1} END{exit !f}'; then
+        rmmod cam_ovl 2>/dev/null || true
+    fi
+    restore_fw_path
+    start_udev
+    MODULES_LOADED_BY_US=0
+}
+
+cleanup_still() {
+    local rc=$?
+    route_down
+    if [ "$WORKDIR" != "" ] && [ -d "$WORKDIR" ]; then
+        rm -rf "$WORKDIR"
+    fi
+    if [ "$MODULES_LOADED_BY_US" -eq 1 ]; then
+        unload_modules
+    else
+        start_udev
+    fi
+    exit "$rc"
+}
+
+sensor_cfg() {
+    case "$1" in
+        ov13b10)
+            VFE_W=4204; VFE_H=3120
+            CAL_W=1402; CAL_H=1040; CAL_ROT=0
+            HWL=hwl_ov13_4224_jenc; TESTBIN=camtest_vfe-4224-jenc
+            ;;
+        sc820acs)
+            VFE_W=3260; VFE_H=2448
+            CAL_W=1632; CAL_H=1224; CAL_ROT=0
+            HWL=hwl_sc820_3264_jenc; TESTBIN=camtest_vfe-3264-jenc
+            ;;
+        ov02b10)
+            VFE_W=1596; VFE_H=1200
+            CAL_W=800; CAL_H=600; CAL_ROT=180
+            HWL=hwl_ov02_1600_jenc; TESTBIN=camtest_vfe-1600-jenc
+            ;;
+        *)
+            die "unknown sensor '$1' (expected sc820acs|ov13b10|ov02b10)"
+            ;;
+    esac
+}
+
+cmd_still() {
+    require_root
+    [ $# -ge 2 ] || { usage >&2; exit 2; }
+    local sensor=$1 out=$2
+    shift 2
+    local frames=1 cal_frames=60 do_calib=1 dyn_iq=${Y900_IPE_DYN_IQ:-0}
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --frames) [ $# -ge 2 ] || die "--frames needs a value"; frames=$2; shift 2 ;;
+            --cal-frames) [ $# -ge 2 ] || die "--cal-frames needs a value"; cal_frames=$2; shift 2 ;;
+            --no-calib) do_calib=0; shift ;;
+            --no-dyn-iq) dyn_iq=0; shift ;;
+            --dyn-iq) dyn_iq=1; shift ;;
+            --help|-h) usage; exit 0 ;;
+            *) die "unknown still option '$1'" ;;
+        esac
+    done
+    case "$frames" in ''|*[!0-9]*) die "--frames must be a positive integer" ;; esac
+    case "$cal_frames" in ''|*[!0-9]*) die "--cal-frames must be a positive integer" ;; esac
+    sensor_cfg "$sensor"
+    resolve_assets
+    [ -x "$CAL_BIN" ] || die "missing $CAL_BIN (install y900-fd-3a)"
+    [ -x "$FD_ROUTE" ] || die "missing $FD_ROUTE (install y900-fd-3a)"
+    [ -x "$BIN_DIR/$TESTBIN" ] || die "missing $BIN_DIR/$TESTBIN"
+    [ -d "$HWL_DIR/$HWL" ] || die "missing HWL package $HWL_DIR/$HWL"
+
+    exec 9>"$LOCK_FILE" || die "cannot open lock $LOCK_FILE"
+    have_cmd flock && { flock -n 9 || die "another y900-ipe instance is running"; } || true
+
+    WORKDIR=$(mktemp -d /tmp/y900-ipe.XXXXXX) || die "mktemp failed"
+    trap cleanup_still EXIT INT TERM
+
+    load_modules 1
+    local video rc
+    video=$("$FD_ROUTE" up "$sensor" 2>"$WORKDIR/route.err" | tail -n1) || {
+        cat "$WORKDIR/route.err" >&2 || true
+        die "fd_route up $sensor failed"
+    }
+    ROUTE_ACTIVE=1
+    [ -n "$video" ] && [ -c "$video" ] || die "fd_route did not return a valid video node: ${video:-<empty>}"
+    echo "y900-ipe: route $sensor video=$video" >&2
+
+    if [ "$do_calib" -eq 1 ]; then
+        local -a cal_args=(--sensor "$sensor" --frames "$cal_frames" --video "$video"
+            --out-size "${CAL_W}x${CAL_H}" --out "$WORKDIR/cal.nv12")
+        [ "$CAL_ROT" -ne 0 ] && cal_args+=(--rotate "$CAL_ROT")
+        "$CAL_BIN" "${cal_args[@]}" >"$WORKDIR/cal.log" 2>&1
+        rc=$?
+        if [ "$rc" -ne 0 ]; then
+            tail -n 20 "$WORKDIR/cal.log" >&2 || true
+            die "3A calibration failed rc=$rc"
+        fi
+        tail -n 2 "$WORKDIR/cal.log" >&2 || true
+    fi
+
+    "$FD_ROUTE" fmt "$sensor" "$VFE_W" "$VFE_H" || die "fd_route fmt ${VFE_W}x${VFE_H} failed"
+    cp -a "$HWL_DIR/$HWL" "$WORKDIR/hwl" || die "cannot stage HWL package"
+    if [ "$do_calib" -eq 1 ] && [ "$dyn_iq" != "0" ] && [ -x "$BIN_DIR/ife980-ipe-hw" ]; then
+        local cal_gain=1.0 cal_lift=0.10 cal_y=2200
+        if [ -r "$WORKDIR/cal.log" ]; then
+            cal_gain=$(awk 'match($0, /\(([0-9.]+)x\)/, m) { g=m[1] } END { print (g ? g : "1.0") }' "$WORKDIR/cal.log" 2>/dev/null || echo 1.0)
+            cal_lift=$(awk 'match($0, /lift=([0-9.-]+)/, m) { v=m[1] } END { print (v ? v : "0.10") }' "$WORKDIR/cal.log" 2>/dev/null || echo 0.10)
+            cal_y=$(awk 'match($0, /y=([0-9.]+)/, m) { v=m[1] } END { print (v ? v : "2200") }' "$WORKDIR/cal.log" 2>/dev/null || echo 2200)
+        fi
+        "$BIN_DIR/ife980-ipe-hw" --patch-hwl "$WORKDIR/hwl" \
+            --sensor "$sensor" --gain "$cal_gain" --lift "$cal_lift" --y-mean "$cal_y" || \
+            die "dynamic IQ patch on staged HWL failed"
+    fi
+    CAMTEST_VFE_DEV="$video" CAMTEST_VFE_W="$VFE_W" CAMTEST_VFE_H="$VFE_H" \
+        CAMTEST_FRAMES="$frames" CAMTEST_JPEG_OUT="$WORKDIR/out.jpg" \
+        "$BIN_DIR/$TESTBIN" "$WORKDIR/hwl" "$WORKDIR/hwl/out_vfe.raw" >"$WORKDIR/camtest.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ] || [ ! -s "$WORKDIR/out.jpg" ]; then
+        tail -n 30 "$WORKDIR/camtest.log" >&2 || true
+        die "IPE still capture failed rc=$rc"
+    fi
+    local jpg="$WORKDIR/out.jpg"
+    if [ "$CAL_ROT" -eq 180 ]; then
+        [ -x "$BIN_DIR/ipe-rotate-jpeg" ] || die "missing $BIN_DIR/ipe-rotate-jpeg (reinstall y900-ipe-3a)"
+        "$BIN_DIR/ipe-rotate-jpeg" --rotate 180 "$jpg" "$WORKDIR/out.rot.jpg" \
+            >"$WORKDIR/rotate.log" 2>&1 || {
+            cat "$WORKDIR/rotate.log" >&2 || true
+            die "JPEG 180-degree lossless rotation failed"
+        }
+        jpg="$WORKDIR/out.rot.jpg"
+    fi
+    mkdir -p "$(dirname "$out")" 2>/dev/null || true
+    install -Dm644 "$jpg" "$out" || die "cannot write $out"
+    echo "y900-ipe: wrote $out ($(stat -c%s "$out") bytes)"
+}
+
+cmd_load() {
+    require_root
+    resolve_assets
+    exec 9>"$LOCK_FILE" || die "cannot open lock $LOCK_FILE"
+    have_cmd flock && { flock -n 9 || die "another y900-ipe instance is running"; } || true
+    load_modules 0
+    echo "y900-ipe: modules loaded; firmware_class.path=$FW_DIR (use 'y900-ipe unload' to restore)"
+}
+
+cmd_unload() {
+    require_root
+    exec 9>"$LOCK_FILE" || die "cannot open lock $LOCK_FILE"
+    have_cmd flock && { flock -n 9 || die "another y900-ipe instance is running"; } || true
+    unload_modules
+    echo "y900-ipe: modules unloaded; firmware path restored"
+}
+
+broker_env_cmd() {
+    local env cmd=""
+    if have_cmd systemctl; then
+        env=$(systemctl show "$BROKER_UNIT" -p Environment --value 2>/dev/null || true)
+        cmd=$(printf '%s\n' "$env" | tr ' ' '\n' | sed -n 's/^Y900_BROKER_HW_CMD=//p' | tail -n 1)
+    fi
+    printf '%s' "$cmd"
+}
+
+cmd_enable_preview() {
+    require_root
+    have_cmd systemctl || die "systemctl not found"
+    [ -x "$BIN_DIR/ife980-ipe-hw" ] || die "missing $BIN_DIR/ife980-ipe-hw"
+    local dyn_iq="${Y900_IPE_DYN_IQ:-}" tf241="${Y900_IPE_TF241:-}"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --no-dyn-iq) dyn_iq=0; shift ;;
+            --dyn-iq) dyn_iq=1; shift ;;
+            --tf241) tf241=1; shift ;;
+            --tf241-force) tf241=2; shift ;;
+            --no-tf241) tf241=0; shift ;;
+            --help|-h) usage; exit 0 ;;
+            *) die "unknown enable-preview option '$1'" ;;
+        esac
+    done
+    local tmp
+    tmp=$(mktemp) || die "mktemp failed"
+    {
+        printf '[Service]\nEnvironment=Y900_BROKER_HW_CMD=%s\n' "$BIN_DIR/ife980-ipe-hw"
+        if [ -n "$dyn_iq" ]; then printf 'Environment=Y900_IPE_DYN_IQ=%s\n' "$dyn_iq"; fi
+        if [ -n "$tf241" ]; then printf 'Environment=Y900_IPE_TF241=%s\n' "$tf241"; fi
+    } > "$tmp" || { rm -f "$tmp"; die "cannot write broker drop-in"; }
+    install -d -m 755 "$(dirname "$BROKER_DROPIN")" || { rm -f "$tmp"; die "cannot create drop-in dir"; }
+    install -Dm644 "$tmp" "$BROKER_DROPIN" || { rm -f "$tmp"; die "cannot install $BROKER_DROPIN"; }
+    rm -f "$tmp"
+    systemctl daemon-reload || die "systemctl daemon-reload failed"
+    systemctl restart "$BROKER_UNIT" || die "failed to restart $BROKER_UNIT (drop-in left at $BROKER_DROPIN)"
+    echo "y900-ipe: broker preview backend enabled ($BIN_DIR/ife980-ipe-hw dyn_iq=${dyn_iq:-0(default)} tf241=${tf241:-0(default)})"
+}
+
+cmd_disable_preview() {
+    require_root
+    have_cmd systemctl || die "systemctl not found"
+    if [ -e "$BROKER_DROPIN" ]; then
+        rm -f "$BROKER_DROPIN" || die "cannot remove $BROKER_DROPIN"
+    fi
+    systemctl daemon-reload || die "systemctl daemon-reload failed"
+    systemctl restart "$BROKER_UNIT" || die "failed to restart $BROKER_UNIT"
+    echo "y900-ipe: broker preview backend disabled; default IFE980-FD backend restored"
+}
+
+cmd_status() {
+    resolve_assets
+    echo "kernel: $(uname -r)"
+    echo "modules: $MODDIR"
+    echo "firmware: $FW_DIR"
+    if [ -d "$HWL_DIR/preview-hwl" ]; then
+        echo "preview-hwl: $HWL_DIR/preview-hwl"
+    else
+        echo "preview-hwl: absent"
+    fi
+    have_cmd lsmod && lsmod | awk '$1=="cam_ovl" || $1=="camera_qcs9100" {print "module:", $0}'
+    if [ -r "$FW_PARAM" ]; then
+        printf 'firmware_class.path=['
+        tr -d '\0' < "$FW_PARAM" 2>/dev/null || true
+        printf ']\n'
+    fi
+    ls -l /dev/media[0-9]* 2>/dev/null | head -10 || true
+    if have_cmd systemctl; then
+        systemctl is-active braun y900-camera-broker tb522fu-camera-loom10 2>/dev/null || true
+    fi
+    local cmd backend=fd
+    cmd=$(broker_env_cmd)
+    case "$cmd" in
+        "$BIN_DIR/ife980-ipe-hw") backend=ipe ;;
+        "") [ -f "$BROKER_DROPIN" ] && backend=ipe || backend=fd ;;
+        "/usr/lib/y900-fd-3a/ife980-fd-hw") backend=fd ;;
+        *) backend="other:$cmd" ;;
+    esac
+    echo "broker: $BROKER_UNIT backend=$backend command=${cmd:-<unset>}"
+    if [ -f "$BROKER_DROPIN" ]; then
+        echo "broker drop-in: present ($BROKER_DROPIN)"
+        grep '^Environment=Y900_IPE_' "$BROKER_DROPIN" 2>/dev/null | sed 's/^/  /' || true
+    else
+        echo "broker drop-in: absent ($BROKER_DROPIN)"
+    fi
+}
+
+main() {
+    case "${1:-}" in
+        ""|-h|--help|help) usage ;;
+        still) shift; cmd_still "$@" ;;
+        load) shift; [ $# -eq 0 ] || die "load takes no arguments"; cmd_load ;;
+        unload) shift; [ $# -eq 0 ] || die "unload takes no arguments"; cmd_unload ;;
+        enable-preview) shift; cmd_enable_preview "$@" ;;
+        disable-preview) shift; [ $# -eq 0 ] || die "disable-preview takes no arguments"; cmd_disable_preview ;;
+        status) shift; [ $# -eq 0 ] || die "status takes no arguments"; cmd_status ;;
+        *) usage >&2; exit 2 ;;
+    esac
+}
+
+main "$@"
