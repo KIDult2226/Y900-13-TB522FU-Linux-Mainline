@@ -161,7 +161,6 @@ $(printf '%s\n' "${CHANGELOG:-- No changelog provided.}")
 - \`boot_b-$TAG.img\`: portable root-id boot_b (unlocked bootloader)
 - \`y900-userspace-$TAG.tar.gz\`: regular files only, root:root (safe for root extraction with \`--no-same-owner --no-overwrite-dir\`)
 - \`Image\`, \`modules.tar.gz\`, \`sm8750-lenovo-y900-acm.dtb\`, NPU/IRIS/AON/PM3/camera companions, \`SHA256SUMS\`
-- Optional Route D camera ICP assets (when present): \`60-persistent-v4l.rules\`, \`90-y900-cam-icp.rules\`, \`90-y900-cam-icp.conf\`, \`y900-camera-icp-fw.tar.zst\`
 - Optional Route D camera ICP assets (when present): \`60-persistent-v4l.rules\`, \`71-y900-cam-icp-no-uaccess.rules\`, \`90-y900-cam-icp.rules\`, \`90-y900-cam-icp.conf\`, \`y900-camera-icp-fw.tar.zst\`
 - \`self-update.sh\`: board self-update script
 
