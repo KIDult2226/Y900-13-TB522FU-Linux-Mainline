@@ -44,7 +44,16 @@ if [ -z "${TOOL:-}" ]; then
         TOOL=/home/kidult226/Y900/private/build/tb522fu-loom7/cp91/camera-ife980/calib/ife980_fd_3a
     fi
 fi
-MEDIA=/dev/media0
+MEDIA=""
+for m in /dev/media*; do
+    [ -e "$m" ] || continue
+    drv=$(media-ctl -d "$m" -p 2>/dev/null | awk '$1=="driver"{print $2; exit}')
+    if [ "$drv" = "qcom-camss" ]; then MEDIA=$m; break; fi
+done
+if [ -z "$MEDIA" ]; then
+    echo "cannot find qcom-camss media device" >&2
+    exit 1
+fi
 ROTATE_DEFAULT=0
 
 case "$SENSOR" in

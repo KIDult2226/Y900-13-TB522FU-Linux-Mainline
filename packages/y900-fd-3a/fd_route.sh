@@ -1,9 +1,20 @@
 #!/bin/bash
 # Route one Y900 sensor through IFE980 FD PIX -> VFE video node, or tear the
 # dynamic links down. Used by the experimental ife980-fd-hw provider.
+# Discover the qcom-camss media device: static camera DT also registers
+# cam_req_mgr/cam_sync as /dev/media0 and /dev/media1.
 # Usage: fd_route.sh up <sc820acs|ov13b10|ov02b10> | down
 set -u
-MEDIA=/dev/media0
+MEDIA=""
+for m in /dev/media*; do
+    [ -e "$m" ] || continue
+    drv=$(media-ctl -d "$m" -p 2>/dev/null | awk '$1=="driver"{print $2; exit}')
+    if [ "$drv" = "qcom-camss" ]; then MEDIA=$m; break; fi
+done
+if [ -z "$MEDIA" ]; then
+    echo "cannot find qcom-camss media device" >&2
+    exit 1
+fi
 mlink() { media-ctl -d "$MEDIA" -l "$1" >/dev/null 2>&1 || true; }
 mfmt()  { media-ctl -d "$MEDIA" --set-v4l2 "$1"; }
 

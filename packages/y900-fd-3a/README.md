@@ -39,8 +39,8 @@ multicam switching smoke test, and NV12/YUYV frame comparison tool.
 - `/usr/lib/y900-fd-3a/run_fd_calib.sh` — media route + 3A capture for one sensor
 - `/usr/lib/y900-fd-3a/run_fd_multicam_smoke.sh` — front -> rear main -> rear sub -> front smoke
 - `/usr/lib/y900-fd-3a/compare_frames.py` — padded NV12 / YUYV comparison (host)
-- `/usr/lib/y900-fd-3a/fd_route.sh` — set/tear down one sensor's FD media route, or change PIX geometry
-- `/usr/lib/y900-fd-3a/ife980-fd-hw` — broker FD provider (0.1.9; default via systemd drop-in)
+- `/usr/lib/y900-fd-3a/fd_route.sh` — set/tear down one sensor's FD media route, or change PIX geometry (discovers `/dev/mediaN` by `qcom-camss` driver)
+- `/usr/lib/y900-fd-3a/ife980-fd-hw` — broker FD provider (0.1.10; default via systemd drop-in)
 - `/etc/modprobe.d/90-y900-camera-fd.conf` — enables FD + OV13B10 BGGR at boot
 - `/etc/systemd/system/y900-camera-broker.service.d/10-fd.conf` — selects FD provider by default
 - `/usr/share/doc/y900-fd-3a/README.md` — this file
@@ -124,8 +124,9 @@ LSC index hysteresis, and logs per-point AF sharpness FOM.
   falls back to the existing MMAP CPU upload path. Host GBM R8 single-buffer
   offset test (pitch=256, width=250, UV at pitch*h) matches CPU path 0 diff.
 - 0.1.9: every fd_gpu entry point binds its own EGL context (`fd_gpu_current`) before GL/EGLImage work. The provider keeps a preview context and a full-still context alive; without rebinding, after the first still capture the still context stayed current and the next session's preview dma-buf import failed (observed on board: first session OK, second session logged `GPU dma-buf preview import failed`). `--gpu-selftest` now also exercises a second live context switch.
+- 0.1.10: `fd_route.sh` and `run_fd_calib.sh` discover the `qcom-camss` media device via `media-ctl -d <node> -p` (`driver qcom-camss`) instead of assuming `/dev/media0`; with the static camera DT, `cam_req_mgr` and `cam_sync` also register `/dev/media0`/`/dev/media1`, so `qcom-camss` can be `/dev/media2`.
 
-## Broker FD provider (`ife980-fd-hw`, 0.1.9, default)
+## Broker FD provider (`ife980-fd-hw`, 0.1.10, default)
 
 `/usr/lib/y900-fd-3a/ife980-fd-hw` speaks the Braun session protocol over an
 inherited `SOCK_SEQPACKET` fd. The system broker (`y900-camera-broker`) spawns it

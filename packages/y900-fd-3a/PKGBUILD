@@ -1,9 +1,9 @@
 # Maintainer: KIDult2226
 # Y900 / TB522FU IFE980 FD userspace 3A helper, route scripts, docs and
-# default broker FD provider (0.1.9).
+# default broker FD provider (0.1.10).
 # Sources are vendored next to this PKGBUILD; no build-inputs or vendor blobs needed.
 pkgname=y900-fd-3a
-pkgver=0.1.9
+pkgver=0.1.10
 pkgrel=1
 pkgdesc='Y900 SM8750 IFE980 FD 3A/calibration helper, multicam smoke and broker FD provider'
 arch=('aarch64')
@@ -34,12 +34,12 @@ sha256sums=(
   '588dcd00d6257561b44e742d6f2cf17e3ea272268755a3ff815fbbf10c53ce8d'
   'bd4bc657b94790b84092b5a386e5a4218b5f14bb95fd43a0cafa1add699fe3d1'
   '94a94461b22885d4fc4a85b509eeae9a366f0f635ef7c87d2a5e39fca05d9a53'
-  '60af7359d486bb3b8ca261e35a3ab190209930d868269f4de6e5097dd992d558'
+  '6ce56c81b5c3034812202c8fab09e4ad62d57f896826483706b37b9ae12c2e9b'
   '9ec1e8e0d90d407ff6de89c58f94269d8c7bc562a60cbf4b5ea7231ff7c892e1'
-  'b207223050300ed4583070368d31bf7187b713054cf1ea7efd58e537e0e74bc6'
+  '2e0f55497c641684f45c64589410bfac6da761af959d2188054a8755a48323dc'
   '5f3e13e4b077bfbe31d77b266b66efc25c50a9d46898510ce832fd0fa903ba43'
   '836486f6b944318aa5e367ae5dfc634be030f8536477aad8a2c19557b95b2603'
-  '2392f3794e3532a1b1bb9633ae44c3871cb3b122f028860787c1345bd5a4e968'
+  'b5490cda2c1ec5ae191a16b15f44ab923fe6506187538fc2441354c8f8753cde'
   'adc1312ab17491ae817c925ec4cd5331f10696b89295371ce2b92554b2b80def'
   '121a5b0f5bf1683ba25baa3d8a4112864f39e5bb9ef886fd7655ddf1bd1e9f04'
 )

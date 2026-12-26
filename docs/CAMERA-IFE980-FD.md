@@ -2,7 +2,7 @@
 
 [返回 Y900 线](Y900.md) · [硬件能力矩阵](HARDWARE-MATRIX.md)
 
-SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已经在 `KIDult2226/linux` 分支 `y900/loom10` 合入，配套用户态 3A/标定工具与三摄切换 smoke 放在公开仓库 `KIDult2226/y900-porting` 的 `packages/y900-fd-3a/`（源码目录为 `0.1.9`；公开 release `y900-device-support-*` 的预编译包仍以该 release 资产为准）。
+SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已经在 `KIDult2226/linux` 分支 `y900/loom10` 合入，配套用户态 3A/标定工具与三摄切换 smoke 放在公开仓库 `KIDult2226/y900-porting` 的 `packages/y900-fd-3a/`（源码目录为 `0.1.10`；公开 release `y900-device-support-*` 的预编译包仍以该 release 资产为准）。
 
 ## 内核侧（`y900/loom10`）
 
@@ -44,7 +44,7 @@ cat /sys/module/ov13b10/parameters/y900_bggr      # Y
 
 ## 用户态工具（公开 `packages/y900-fd-3a/`；预编译包见公开 release）
 
-源码/开发包 `y900-fd-3a 0.1.9-1`（`local-source`，配方内直接 vendor C 源码、推导的标定头文件、脚本和文档，无 vendor `.so`/模型）：
+源码/开发包 `y900-fd-3a 0.1.10-1`（`local-source`，配方内直接 vendor C 源码、推导的标定头文件、脚本和文档，无 vendor `.so`/模型；0.1.10 的 `fd_route.sh`/`run_fd_calib.sh` 通过 `media-ctl` 发现 `qcom-camss` 媒体设备以兼容静态相机 DT）：
 
 - `ife980_fd_3a.c` + `y900_fd_calib.h` → `/usr/bin/ife980-fd-3a`
   - 原厂 tuned 推导的 AWB locus、8 档 CCM、4 档 17×13 LSC mesh（150 K LSC 滞回）
