@@ -1,0 +1,51 @@
+# Y900 IPE preview backend default-on hook (0.3.3+).
+# The drop-in itself is intentionally unowned by the package so that
+# `y900-ipe disable-preview` can remove it without breaking pacman -Qkk.
+# `disable-preview` writes /var/lib/y900-ipe/preview-disabled; upgrades honor
+# that explicit opt-out instead of silently re-enabling the backend.
+
+y900_ipe_static_dt() {
+    [ -e /proc/device-tree/soc@0/qcom,camera ] ||
+        [ -e /sys/firmware/devicetree/base/soc@0/qcom,camera ]
+}
+
+# Remove a failed enable-preview drop-in and restart the broker into the
+# IFE980-FD backend. Does not write the explicit opt-out marker.
+y900_ipe_restore_fd() {
+    rm -f /etc/systemd/system/y900-camera-broker.service.d/20-ipe.conf 2>/dev/null || true
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl restart y900-camera-broker >/dev/null 2>&1 || true
+}
+
+post_install() {
+    if [ ! -d /run/systemd/system ] || [ ! -x /usr/bin/y900-ipe ]; then
+        return 0
+    fi
+    if [ -e /var/lib/y900-ipe/preview-disabled ]; then
+        return 0
+    fi
+    if ! y900_ipe_static_dt; then
+        echo "y900-ipe-3a: warning: static camera DT (/soc@0/qcom,camera) not found; keeping IFE980-FD backend (requires phase1f+ kernel)" >&2
+        return 0
+    fi
+    if ! /usr/bin/y900-ipe load >/dev/null 2>&1; then
+        echo "y900-ipe-3a: warning: y900-ipe load failed; keeping IFE980-FD backend" >&2
+        return 0
+    fi
+    if ! /usr/bin/y900-ipe enable-preview; then
+        echo "y900-ipe-3a: warning: enable-preview failed; restoring IFE980-FD backend" >&2
+        y900_ipe_restore_fd
+        return 0
+    fi
+}
+
+post_upgrade() {
+    post_install "$@"
+}
+
+pre_remove() {
+    if [ -d /run/systemd/system ] && [ -x /usr/bin/y900-ipe ]; then
+        /usr/bin/y900-ipe disable-preview || true
+    fi
+    rm -f /var/lib/y900-ipe/preview-disabled
+}

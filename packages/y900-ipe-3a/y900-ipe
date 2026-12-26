@@ -18,6 +18,7 @@ STATE_FILE=/run/y900-ipe.fw_path
 LOCK_FILE=/run/y900-ipe.lock
 BROKER_UNIT=y900-camera-broker.service
 BROKER_DROPIN=/etc/systemd/system/y900-camera-broker.service.d/20-ipe.conf
+DISABLED_MARKER=/var/lib/y900-ipe/preview-disabled
 PROG=${0##*/}
 
 MODULES_LOADED_BY_US=0
@@ -35,13 +36,13 @@ Usage:
   y900-ipe disable-preview
   y900-ipe status
 
-enable-preview/disable-preview: opt-in broker backend switch.  enable-preview
+enable-preview/disable-preview: broker backend switch.  enable-preview
 installs the 20-ipe.conf systemd drop-in (persistent IPE preview backend) and
 restarts y900-camera-broker; disable-preview removes it and restores the
 default IFE980-FD backend (10-fd.conf from y900-fd-3a).
 Runtime env toggles for ife980-ipe-hw (also configurable via flags above):
-  Y900_IPE_DYN_IQ=0  (default)  Mode0 baseline (frozen HWL)
-  Y900_IPE_DYN_IQ=1             opt-in chroma-only IQ patch (CC141=I + gain-adaptive HNR/ASF/CE; Gamma152/LTM203 preserved)
+  Y900_IPE_DYN_IQ=1  (default)  Mode1 chroma-only IQ patch (CC141=I + gain-adaptive HNR/ASF/CE; Gamma152/LTM203 preserved)
+  Y900_IPE_DYN_IQ=0             Mode0 baseline (frozen HWL; --no-dyn-iq)
   Y900_IPE_TF241=0  (default)  TF241 temporal NR disabled; 1=auto on dual-input HWL; 2/force=experimental probe
 still: load IPE modules if needed, route the sensor through VFE PIX, run
 IFE980-FD 3A calibration (unless --no-calib), then capture one or more frames
@@ -339,7 +340,7 @@ cmd_still() {
     [ $# -ge 2 ] || { usage >&2; exit 2; }
     local sensor=$1 out=$2
     shift 2
-    local frames=1 cal_frames=60 do_calib=1 dyn_iq=${Y900_IPE_DYN_IQ:-0}
+    local frames=1 cal_frames=60 do_calib=1 dyn_iq=${Y900_IPE_DYN_IQ:-1}
     while [ $# -gt 0 ]; do
         case "$1" in
             --frames) [ $# -ge 2 ] || die "--frames needs a value"; frames=$2; shift 2 ;;
@@ -451,11 +452,23 @@ broker_env_cmd() {
     printf '%s' "$cmd"
 }
 
+# Remove a failed enable-preview drop-in and restore the IFE980-FD broker
+# without writing the explicit disable-preview opt-out marker.
+restore_fd_backend() {
+    rm -f "$BROKER_DROPIN" 2>/dev/null || true
+    have_cmd systemctl || return 0
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl restart "$BROKER_UNIT" >/dev/null 2>&1 || true
+}
+
 cmd_enable_preview() {
     require_root
     have_cmd systemctl || die "systemctl not found"
     [ -x "$BIN_DIR/ife980-ipe-hw" ] || die "missing $BIN_DIR/ife980-ipe-hw"
-    local dyn_iq="${Y900_IPE_DYN_IQ:-}" tf241="${Y900_IPE_TF241:-}"
+    if ! static_camera_dt; then
+        echo "y900-ipe: warning: static camera DT (/soc@0/qcom,camera) not found; IPE preview requires phase1f+ kernel and a loaded camera_qcs9100" >&2
+    fi
+    local dyn_iq="${Y900_IPE_DYN_IQ:-1}" tf241="${Y900_IPE_TF241:-0}"
     while [ $# -gt 0 ]; do
         case "$1" in
             --no-dyn-iq) dyn_iq=0; shift ;;
@@ -471,15 +484,22 @@ cmd_enable_preview() {
     tmp=$(mktemp) || die "mktemp failed"
     {
         printf '[Service]\nEnvironment=Y900_BROKER_HW_CMD=%s\n' "$BIN_DIR/ife980-ipe-hw"
-        if [ -n "$dyn_iq" ]; then printf 'Environment=Y900_IPE_DYN_IQ=%s\n' "$dyn_iq"; fi
-        if [ -n "$tf241" ]; then printf 'Environment=Y900_IPE_TF241=%s\n' "$tf241"; fi
+        printf 'Environment=Y900_IPE_DYN_IQ=%s\n' "$dyn_iq"
+        printf 'Environment=Y900_IPE_TF241=%s\n' "$tf241"
     } > "$tmp" || { rm -f "$tmp"; die "cannot write broker drop-in"; }
     install -d -m 755 "$(dirname "$BROKER_DROPIN")" || { rm -f "$tmp"; die "cannot create drop-in dir"; }
     install -Dm644 "$tmp" "$BROKER_DROPIN" || { rm -f "$tmp"; die "cannot install $BROKER_DROPIN"; }
     rm -f "$tmp"
-    systemctl daemon-reload || die "systemctl daemon-reload failed"
-    systemctl restart "$BROKER_UNIT" || die "failed to restart $BROKER_UNIT (drop-in left at $BROKER_DROPIN)"
-    echo "y900-ipe: broker preview backend enabled ($BIN_DIR/ife980-ipe-hw dyn_iq=${dyn_iq:-0(default)} tf241=${tf241:-0(default)})"
+    if ! systemctl daemon-reload; then
+        restore_fd_backend
+        die "systemctl daemon-reload failed; removed drop-in and attempted IFE980-FD restore"
+    fi
+    if ! systemctl restart "$BROKER_UNIT"; then
+        restore_fd_backend
+        die "failed to restart $BROKER_UNIT; removed drop-in and attempted IFE980-FD restore"
+    fi
+    rm -f "$DISABLED_MARKER"
+    echo "y900-ipe: broker preview backend enabled ($BIN_DIR/ife980-ipe-hw dyn_iq=${dyn_iq} tf241=${tf241})"
 }
 
 cmd_disable_preview() {
@@ -490,6 +510,8 @@ cmd_disable_preview() {
     fi
     systemctl daemon-reload || die "systemctl daemon-reload failed"
     systemctl restart "$BROKER_UNIT" || die "failed to restart $BROKER_UNIT"
+    install -d -m 755 "$(dirname "$DISABLED_MARKER")" || true
+    : > "$DISABLED_MARKER" || true
     echo "y900-ipe: broker preview backend disabled; default IFE980-FD backend restored"
 }
 

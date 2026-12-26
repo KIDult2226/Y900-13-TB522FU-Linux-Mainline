@@ -5,18 +5,20 @@
 # y900-ipe-assets.tar.zst; ife980-ipe-hw and ipe-rotate-jpeg are built from
 # vendored sources here.
 pkgname=y900-ipe-3a
-pkgver=0.3.2
+pkgver=0.3.3
 pkgrel=1
-pkgdesc='Y900 opt-in Qualcomm IPE still capture and persistent preview provider (downstream camera modules, tuned HWL, dynamic IQ/TF241, 3A+VFE->IPE->qcom-jenc)'
+pkgdesc='Y900 Qualcomm IPE still capture and persistent preview provider (downstream camera modules, tuned HWL, dynamic IQ/TF241, 3A+VFE->IPE->qcom-jenc)'
 arch=('aarch64')
 url='local://y900-ipe-3a'
 license=('GPL-2.0-only' 'proprietary')
+install='y900-ipe-3a.install'
 depends=('glibc' 'y900-fd-3a>=0.1.10' 'v4l-utils' 'kmod' 'libjpeg-turbo' 'libglvnd' 'mesa' 'systemd')
 makedepends=('gcc' 'libjpeg-turbo' 'linux-api-headers')
 optdepends=('python-pillow: inspect captured JPEGs' 'python-numpy: inspect captured JPEGs')
 options=(!strip !debug)
 source=(
   'y900-ipe'
+  'y900-ipe-3a.install'
   'ipe-rotate-jpeg.c'
   'y900-ipe-assets.tar.zst'
   'README.md'
@@ -41,10 +43,11 @@ source=(
   'uapi-media.tar.zst'
 )
 sha256sums=(
-  'a77a1991ff7eecb9cbe889112cb4b8f7b1f110a7662044f12375614320ad2db8'
+  'dee29e775f1462f0266736c365dd2019489207fcc584bed2b7f8b67efa47228c'
+  '005412cd8b6c82b40c9271b1122c91429afd8741a68de1f4dd6122531205689d'
   'f7e6466a0a91756be123c764503e2cea3d296cc362ba653e24fd062781510ee1'
   'f0250bed17e733512f010aa19228523e6724ac246569b984110f553625c4e570'
-  '781d25d80eec5644a244f55d96d5720357496622fb3d1dfbf786eba53381addb'
+  'e4772e4cd0b5caf3465a68a1711e3257172ff0e34d1cb591d01a85363ae6ec63'
   '129aa5524fad3c318100794e947c9535494e1e346820ce4db82fb369ab2f14c0'
   '622e76e400f7fb59c3a591ee78e9544ca5161b2649c9f0f8fcb934fe65d4de07'
   '63306f25e5248a8755a50b22af405720d2d125b500935dd8766ef6b7a6f3f4d6'

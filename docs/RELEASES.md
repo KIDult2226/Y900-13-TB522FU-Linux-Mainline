@@ -18,7 +18,7 @@
 公开 release [`y900-device-support-20261226`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226)
 除固件/runtime/模型 tar 外，还直接提供预编译 aarch64 pacman 包：
 `braun`、`dux-camera`、`y900-fd-3a 0.1.10`（公开 release 预编译与 `packages/` 源码同版本；含 VFE dma-buf→EGL 预览、多 context 修复与静态相机 DT media 自动发现）、
-`y900-ipe-3a 0.3.2`（Qualcomm IPE 常驻预览与全分辨率 still，opt-in；`enable-preview`/`disable-preview` 一键切换，默认仍 FD 后端；三摄预览/ still/切摄/AF 已板端验证）、
+`y900-ipe-3a 0.3.3`（Qualcomm IPE 常驻预览与全分辨率 still；安装后默认启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD 并跨升级记住 opt-out；三摄预览/ still/切摄/AF 已板端验证）、
 `y900-porting-services 1.0.0-15`、`power-profiles-daemon 0.30-10`、
 `y900-dolby-dap 1.0.0-4`、`y900-audio-firmware 1.0.0-1`、
 `tb522fu-desktop-policy`、`dux-lenovo-extras`，以及 `tb522fu-camera-loom10.service`、

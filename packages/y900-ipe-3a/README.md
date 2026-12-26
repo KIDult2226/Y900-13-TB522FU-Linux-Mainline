@@ -1,7 +1,7 @@
-# y900-ipe-3a (experimental opt-in)
+# y900-ipe-3a
 
 > 公开源码/配方：本目录（`KIDult2226/y900-porting` `packages/y900-ipe-3a/`）；预编译 aarch64
-> 包随公开 release `y900-device-support-20261226` 分发（`y900-ipe-3a-0.3.2-1-aarch64.pkg.tar.zst`）。
+> 包随公开 release `y900-device-support-20261226` 分发（`y900-ipe-3a-0.3.3-1-aarch64.pkg.tar.zst`）。
 > 适用设备：**Lenovo Y900 13（TB522FU / SM8750）**；不含逐机序列号/校准/用户数据。
 
 Qualcomm IPE still-capture frontend and persistent preview provider for Y900 / TB522FU. Loads the downstream
@@ -9,7 +9,10 @@ camera/ICP modules plus the runtime pcoff overlay on demand, routes a sensor
 through VFE PIX, runs `ife980-fd-3a` 3A calibration, then runs tuned HWL IPE
 with `qcom-jenc` DMABUF output to a JPEG.
 
-It does not change the default broker backend (`ife980-fd-hw` / IFE980 FD).
+0.3.3+ defaults the broker to the IPE preview backend on install/upgrade
+(`20-ipe.conf`, Mode1 `Y900_IPE_DYN_IQ=1`, TF241 off). `disable-preview`
+removes the drop-in and restores `ife980-fd-hw` / IFE980 FD; the explicit
+opt-out is remembered in `/var/lib/y900-ipe/preview-disabled` across upgrades.
 Requires root, exclusive camera access and no concurrent Dux/WeMeet/DroidLoom
 camera stream. Unloads modules and restores `firmware_class.path`/udev on exit.
 
@@ -21,17 +24,21 @@ sudo y900-ipe still sc820acs /tmp/front.jpg    # front 3260x2448 VFE -> 3264x244
 sudo y900-ipe still ov02b10 /tmp/macro.jpg     # rear sub 1596x1200 VFE -> 1600x1200 JPEG (180° physical)
 sudo y900-ipe status
 sudo y900-ipe load && sudo y900-ipe unload
-sudo y900-ipe enable-preview                   # opt-in: 20-ipe.conf + restart y900-camera-broker
-sudo y900-ipe disable-preview                  # back to default y900-fd-3a 10-fd.conf
+sudo y900-ipe enable-preview                   # Mode1 default: 20-ipe.conf + restart y900-camera-broker
+sudo y900-ipe enable-preview --no-dyn-iq       # Mode0 baseline (frozen HWL)
+sudo y900-ipe disable-preview                  # back to default y900-fd-3a 10-fd.conf (remembers opt-out)
 ```
 
-`enable-preview` is strictly opt-in: it writes
+`enable-preview` writes
 `/etc/systemd/system/y900-camera-broker.service.d/20-ipe.conf` with
-`Y900_BROKER_HW_CMD=/usr/lib/y900-ipe/bin/ife980-ipe-hw`, runs
+`Y900_BROKER_HW_CMD=/usr/lib/y900-ipe/bin/ife980-ipe-hw`,
+`Y900_IPE_DYN_IQ=1` and `Y900_IPE_TF241=0` by default, runs
 `systemctl daemon-reload` and restarts `y900-camera-broker`. `disable-preview`
-removes that drop-in and restarts the broker, restoring the unmodified
-`y900-fd-3a` `10-fd.conf` default. Installation itself never enables the IPE
-preview backend.
+removes that drop-in, restarts the broker to the unmodified `y900-fd-3a`
+`10-fd.conf` default, and writes `/var/lib/y900-ipe/preview-disabled` so a
+package upgrade does not re-enable IPE against an explicit opt-out. The
+package's `.INSTALL` hook enables the IPE preview backend after fresh install
+and upgrades unless that marker exists.
 
 Options: `--frames N` (default 1), `--cal-frames N` (default 60), `--no-calib`.
 
@@ -44,8 +51,11 @@ route as `y900-fd-3a` and was board-verified in CP538.
 
 - `modules/camera_qcs9100.ko`, `modules/cam_ovl.ko` — trace33 bundle, built for
   `7.4.0-rc7-tb522fu-loom10`; `y900-ipe` checks `vermagic` against `uname -r`
-  and refuses mismatches. Kernel-release integration of the downstream camera
-  driver is still required for a future kernel bump.
+  and refuses mismatches. Static-DT kernel releases (`y900-loom10-20261226-ipe-phase1f`
+  and later, including `y900-loom10-20261227-ipe-phase4`) ship `camera_qcs9100.ko`
+  in `/lib/modules/$(uname -r)/extra`, which `y900-ipe` prefers and loads without
+  the runtime overlay; the bundled trace33 module remains the fallback for older
+  kernels.
 - `fw/CAMERA_ICP.*` — stock vendor ICP firmware segments, vendored in
   `y900-ipe-assets.tar.zst` (public hardware asset; Y900/TB522FU only).
 - `hwl/hwl_ov13_4224_jenc`, `hwl/hwl_sc820_3264_jenc`,
@@ -65,10 +75,31 @@ route as `y900-fd-3a` and was board-verified in CP538.
 
 Evidence: `CP536` (trace33 ov02), `CP535` (trace32 ov13 3A calibrated),
 `CP534` (trace30 sc820 IPE→qcom-jenc), `CP533` (trace29 DMABUF jenc).
-All three sensors have trace-level PASS results; production wrapper still and
-persistent preview were board-verified in CP538 (still) and CP571/CP575/CP578
-(preview 3 sensors + still + switch/AF + FD fallback). Board status is recorded
-in `private/build/tb522fu-loom7/cp91/camera-ipe-spike/` (CP533–CP578).
+
+## Board verification status
+
+- `0.2.5-1` (CP575): 三摄 IPE 预览 ~19.5–20.4 fps；三摄 IPE still `rc=0`
+  （ov13b10 4204×3120、sc820acs 3260×2448、ov02b10 1596×1200 正立，无右缘绿边）；
+  切摄、AF、still 后预览自动恢复通过；dmesg SMMU/Watchdog/SFR/CPAS_STOP/qstat/
+  dma_buf_release/ENODEV 全 0；`disable-preview` 回退 FD 三摄 `rc=0`。
+- `0.3.1-1` (CP577): Mode0 与 `--dyn-iq --no-tf241`（Mode1）均通过；Mode1 亮度护栏
+  99.0–103.7% 未触发，sc820acs G/R 1.028→1.003、ov02b10 G/R 0.883→1.003 且预览/still
+  噪声下降；TF241 单输入自动禁用（待双输入 HWL）。
+- `0.3.2-1` (CP578): 无参数 `enable-preview` 修复；默认 Mode0，Mode0/Mode1 三摄预览+
+  still 全 `rc=0`，护栏 98.4–104.3% OK，dmesg 0 fault，FD fallback 三摄 `rc=0`。
+- `0.3.3-1` (CP579–CP581，配合 `y900-loom10-20261227-ipe-phase4` 内核): 安装/升级自动
+  启用 IPE 预览（`20-ipe.conf` 含 `Y900_IPE_DYN_IQ=1`/`TF241=0`），三摄预览
+  20.41/19.51/20.65 fps、三摄 still 全 `rc=0`（mean RGB 中性，G/R 0.985–1.048），
+  亮度护栏 6 次 83.2–105.7% 未回退，dmesg 全 0；`disable-preview` 后 `pacman -U`
+  重装保持 FD（opt-out marker 生效）；`enable-preview` 失败自动回 FD 路径由主机 mock
+  覆盖。
+- 内核前置：静态相机 DT 内核 `y900-loom10-20261226-ipe-phase1f`+（`qcom,camera` 静态
+  节点、`camera_qcs9100` 自动加载、无需 `cam_ovl`）；`y900-loom10-20261227-ipe-phase4`
+  额外提供 `71-y900-cam-icp-no-uaccess.rules`（subdev `0600 root:root` 无 ACL）、
+  `cam-icp1`/`cam-ofe` 绑定与 CPAS NRT 修复（`CPAS_START qstat 0x0=0`）。
+- 仍待办：TF241 双输入 HWL（当前默认关闭）、OFE runtime probe 固件错误
+  （`OFE_DM: Request based flush unsupported` / `Error status 0x000a0001`，不在当前
+  成像主路径，pending）、sc820acs 更高增益下的进一步色彩标定。
 
 ## 0.1.3
 
@@ -306,19 +337,22 @@ in `private/build/tb522fu-loom7/cp91/camera-ipe-spike/` (CP533–CP578).
   writes only `Y900_BROKER_HW_CMD` and the provider runs Mode0
   (`Y900_IPE_DYN_IQ` default 0, `Y900_IPE_TF241` default 0).
 
-## Board verification status
+## 0.3.3 (default IPE preview backend + Mode1 default)
 
-- `0.2.5-1` (CP575): 三摄 IPE 预览 ~19.5–20.4 fps；三摄 IPE still `rc=0`
-  （ov13b10 4204×3120、sc820acs 3260×2448、ov02b10 1596×1200 正立，无右缘绿边）；
-  切摄、AF、still 后预览自动恢复通过；dmesg SMMU/Watchdog/SFR/CPAS_STOP/qstat/
-  dma_buf_release/ENODEV 全 0；`disable-preview` 回退 FD 三摄 `rc=0`。
-- `0.3.1-1` (CP577): Mode0 与 `--dyn-iq --no-tf241`（Mode1）均通过；Mode1 亮度护栏
-  99.0–103.7% 未触发，sc820acs G/R 1.028→1.003、ov02b10 G/R 0.883→1.003 且预览/ still
-  噪声下降；TF241 单输入自动禁用（待双输入 HWL）。
-- `0.3.2-1` (CP578): 无参数 `enable-preview` 修复；默认 Mode0，Mode0/Mode1 三摄预览+
-  still 全 `rc=0`，护栏 98.4–104.3% OK，dmesg 0 fault，FD fallback 三摄 `rc=0`。
-- 当前默认仍为 FD 后端（`y900-fd-3a 0.1.10` + `10-fd.conf`）；`enable-preview` 为
-  opt-in，`disable-preview` 一键回退。静态 DT 内核 `y900-loom10-20261226-ipe-phase1f`
-  自动加载 `camera_qcs9100` 且无需 `cam_ovl`；旧动态 overlay 路径仍保留兼容。
-- 仍待办：`71-y900-cam-icp-no-uaccess.rules`（subdev 0660+ACL）、`CPAS_STOP qstat=0x5`
-  诊断、Phase 4 ICP1+OFE 内核补丁集、TF241 双输入 HWL。
+- `y900-ipe enable-preview` now defaults to the verified Mode1 chroma-only
+  dynamic IQ (`Y900_IPE_DYN_IQ=1`) with `Y900_IPE_TF241=0`; `--no-dyn-iq`
+  selects the frozen Mode0 baseline. `y900-ipe still` also defaults to
+  `Y900_IPE_DYN_IQ=1` unless `--no-dyn-iq` is passed.
+- Added `y900-ipe-3a.install`: fresh install/upgrade enables the IPE preview
+  backend (`20-ipe.conf` + broker restart) only when the static camera DT
+  (`/soc@0/qcom,camera`) exists and `y900-ipe load` succeeds; otherwise it
+  keeps the `y900-fd-3a` IFE980-FD backend and prints a warning. On any
+  `enable-preview` failure the drop-in is removed, systemd is reloaded and the
+  broker is restarted into FD; the failure path never leaves an IPE drop-in.
+  `disable-preview` restores FD and writes `/var/lib/y900-ipe/preview-disabled`
+  so upgrades respect the explicit opt-out; `pre_remove` restores FD and clears
+  the marker.
+- The drop-in remains unowned by pacman so `disable-preview` does not cause
+  `pacman -Qkk` altered-file reports.
+- Still/preview HWL, 0.3.1 LTM203 fix, 0.3.2 drop-in writer fix, and
+  `y900-fd-3a 0.1.10` fallback are unchanged.
