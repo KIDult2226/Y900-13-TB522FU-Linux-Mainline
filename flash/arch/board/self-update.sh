@@ -382,7 +382,9 @@ if [[ -f y900-camera-icp-fw.tar.zst ]]; then
             if (n !~ /^usr\/lib\/firmware\/qcom\/sm8750\/lenovo\/tb522fu\/CAMERA_ICP\.[A-Za-z0-9._-]+$/) bad = 1
         }
         END { if (bad) exit 1 }'; then
+        install -d -m 755 /usr/lib/firmware/qcom/sm8750/lenovo/tb522fu
         tar --zstd --no-same-owner --no-overwrite-dir -xf y900-camera-icp-fw.tar.zst -C /
+        chmod 755 /usr/lib/firmware/qcom/sm8750/lenovo /usr/lib/firmware/qcom/sm8750/lenovo/tb522fu
     else
         echo "refusing camera firmware archive with unexpected paths" >&2
         exit 1
