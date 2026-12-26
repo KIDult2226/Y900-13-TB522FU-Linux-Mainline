@@ -86,6 +86,7 @@ core = ("Image", "modules.tar.gz", "sm8750-lenovo-y900-acm.dtb", "SHA256SUMS")
 # older releases remain selectable).
 camera_icp_optional = (
     "60-persistent-v4l.rules",
+    "71-y900-cam-icp-no-uaccess.rules",
     "90-y900-cam-icp.rules",
     "90-y900-cam-icp.conf",
     "y900-camera-icp-fw.tar.zst",
@@ -282,6 +283,7 @@ if [[ ! -f $BK/companions-old.tar.gz ]]; then
         etc/systemd/system/y900-pm3-pon.service
         etc/udev/rules.d/70-tb522fu-aon-cam.rules
         etc/udev/rules.d/60-persistent-v4l.rules
+        etc/udev/rules.d/71-y900-cam-icp-no-uaccess.rules
         etc/udev/rules.d/90-y900-cam-icp.rules
         etc/modprobe.d/90-y900-cam-icp.conf
         usr/lib/firmware/qcom/sm8750/lenovo/tb522fu)
@@ -365,6 +367,9 @@ echo "installing Route D camera ICP udev/modprobe/firmware"
 if [[ -f 60-persistent-v4l.rules ]]; then
     install -Dm644 60-persistent-v4l.rules /etc/udev/rules.d/60-persistent-v4l.rules
 fi
+if [[ -f 71-y900-cam-icp-no-uaccess.rules ]]; then
+    install -Dm644 71-y900-cam-icp-no-uaccess.rules /etc/udev/rules.d/71-y900-cam-icp-no-uaccess.rules
+fi
 if [[ -f 90-y900-cam-icp.rules ]]; then
     install -Dm644 90-y900-cam-icp.rules /etc/udev/rules.d/90-y900-cam-icp.rules
 fi
@@ -379,7 +384,7 @@ if [[ -f y900-camera-icp-fw.tar.zst ]]; then
         {
             n = $0
             if (n == "usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/") next
-            if (n !~ /^usr\/lib\/firmware\/qcom\/sm8750\/lenovo\/tb522fu\/CAMERA_ICP\.[A-Za-z0-9._-]+$/) bad = 1
+            if (n !~ /^usr\/lib\/firmware\/qcom\/sm8750\/lenovo\/tb522fu\/CAMERA_ICP(_1)?\.[A-Za-z0-9._-]+$/) bad = 1
         }
         END { if (bad) exit 1 }'; then
         install -d -m 755 /usr/lib/firmware/qcom/sm8750/lenovo/tb522fu
