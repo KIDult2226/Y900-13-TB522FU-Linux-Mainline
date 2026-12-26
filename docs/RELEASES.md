@@ -17,7 +17,7 @@
 
 公开 release [`y900-device-support-20261226`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226)
 除固件/runtime/模型 tar 外，还直接提供预编译 aarch64 pacman 包：
-`braun`、`dux-camera`、`y900-fd-3a 0.1.9`（公开 release 预编译与 `packages/` 源码同版本；含 VFE dma-buf→EGL 预览与多 context 修复）、
+`braun`、`dux-camera`、`y900-fd-3a 0.1.10`（公开 release 预编译与 `packages/` 源码同版本；含 VFE dma-buf→EGL 预览、多 context 修复与静态相机 DT media 自动发现）、
 `y900-porting-services 1.0.0-15`、`power-profiles-daemon 0.30-10`、
 `y900-dolby-dap 1.0.0-4`、`y900-audio-firmware 1.0.0-1`、
 `tb522fu-desktop-policy`、`dux-lenovo-extras`，以及 `tb522fu-camera-loom10.service`、
