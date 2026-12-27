@@ -11,8 +11,8 @@
 ### 可直接安装的 pacman 预编译包（aarch64，除注明外）
 
 - `y900-porting-services-1.0.0-15-aarch64.pkg.tar.zst` — 手写笔 UPower/udev、`pen-charge-status`、自适应 ZRAM、协议感知手动 `y900-charge`/`y900-bypass-bar` 旁路、键盘灯/侧键/SD 挂载等 units
-- `y900-fd-3a-0.1.10-1-aarch64.pkg.tar.zst` — IFE980 FD 3A/标定 helper、`ife980-fd-hw` 相机 provider（VFE dma-buf→EGL 零拷贝预览、多 EGL context 修复、自动发现 `qcom-camss` media 设备以兼容静态相机 DT）、FD 默认 modprobe/broker drop-in、三摄 smoke 脚本
-- `y900-ipe-3a-0.3.3-1-aarch64.pkg.tar.zst` — Qualcomm IPE 常驻预览 provider 与全分辨率 still（3A→VFE 零拷贝→tuned HWL IPE→qcom-jenc；安装后自动启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD 并跨升级记住 opt-out；三摄预览/ still/切摄/AF 板端通过；含预编译模块/overlay/固件/调优 HWL 资产）
+- `y900-fd-3a-0.1.11-1-aarch64.pkg.tar.zst` — IFE980 FD 3A/标定 helper、`ife980-fd-hw` 相机 provider（VFE dma-buf→EGL 零拷贝预览、多 EGL context 修复、自动发现 `qcom-camss` media 设备以兼容静态相机 DT、`qcom-jpeg-enc` 改由 `/sys/class/video4linux` 名称查找消除盲扫 open/close 触发面）、FD 默认 modprobe/broker drop-in、三摄 smoke 脚本
+- `y900-ipe-3a-0.3.4-2-aarch64.pkg.tar.zst` — Qualcomm IPE 常驻预览 provider 与全分辨率 still（3A→VFE 零拷贝→tuned HWL IPE→qcom-jenc；安装后自动启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD 并跨升级记住 opt-out；前摄 sc820acs still 镜像修复、HNR/ASF/ABF 锐度提升、ov13b10 自动 CDAF/ROI/AE hold、sysfs 查找 `qcom-jpeg-enc`；含预编译模块/overlay/固件/调优 HWL 资产）
 - `dux-camera-0.1.0.r46.gcd138e8-1-aarch64.pkg.tar.zst` — Dux 原生相机/broker/Iris/qcom-jenc/FD provider hook
 - `braun-2026.12.25.r26-1-aarch64.pkg.tar.zst` — TB522FU 相机服务（GPU demosaic/降噪/对焦/多帧）
 - `power-profiles-daemon-0.30-10-aarch64.pkg.tar.zst` — Y900 SCMI cpufreq / Adreno / thermal 三档 PPD 补丁版
@@ -71,8 +71,8 @@ pen-charge-status
 sudo pacman -U --noconfirm --needed \
   braun-2026.12.25.r26-1-aarch64.pkg.tar.zst \
   dux-camera-0.1.0.r46.gcd138e8-1-aarch64.pkg.tar.zst \
-  y900-fd-3a-0.1.10-1-aarch64.pkg.tar.zst \
-  y900-ipe-3a-0.3.3-1-aarch64.pkg.tar.zst \
+  y900-fd-3a-0.1.11-1-aarch64.pkg.tar.zst \
+  y900-ipe-3a-0.3.4-2-aarch64.pkg.tar.zst \
   y900-porting-services-1.0.0-15-aarch64.pkg.tar.zst \
   power-profiles-daemon-0.30-10-aarch64.pkg.tar.zst \
   y900-dolby-dap-1.0.0-4-aarch64.pkg.tar.zst \
@@ -101,7 +101,7 @@ y900-npu status
 
 - **充电协议**：手动旁路与 PPS 重协商 reacquire 已在此包；ADSP 固件满电 PPS 重协商根因仍待完善（S7 部分），自动满电旁路按用户要求移除。
 - **Gaze/HWKM**：`packages/gaze-y900/` 公开了 PAM/HWKM 配方与源码；Gaze 上游基础包是第三方可选件，不随本 release 分发；不装 Gaze 时使用密码登录。
-- **相机 FD / IPE**：release 提供 `y900-fd-3a 0.1.10` 与 `y900-ipe-3a 0.3.3` 预编译包；仓库 `packages/y900-fd-3a/`、`packages/y900-ipe-3a/` 同版本源码。FD 含 GPU still 后处理、VFE dma-buf→EGL 预览、多 context 修复及静态相机 DT 下的 `qcom-camss` media 设备自动发现（0.1.10 在 phase1f 静态 DT 板端验证通过）。IPE 0.3.3 在安装/升级时自动启用 IPE 常驻预览（Mode1 `Y900_IPE_DYN_IQ=1`/TF241 关；三摄 ~19.5–20.6 fps、still 4204×3120 / 3260×2448 / 1596×1200、切摄/AF 通过），`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住 opt-out；需要静态相机 DT 内核 `y900-loom10-20261226-ipe-phase1f`+（`y900-loom10-20261227-ipe-phase4` 另含 71 udev 规则、`cam-icp1`/`cam-ofe` 绑定与 CPAS NRT 修复）。TF241 降噪（待双输入 HWL）与 OFE runtime probe 固件错误仍为 pending，不在当前成像主路径。
+- **相机 FD / IPE**：release 提供 `y900-fd-3a 0.1.11` 与 `y900-ipe-3a 0.3.4`（pkgrel 2）预编译包；仓库 `packages/y900-fd-3a/`、`packages/y900-ipe-3a/` 同版本源码。FD 含 GPU still 后处理、VFE dma-buf→EGL 预览、多 context 修复、静态相机 DT 下的 `qcom-camss` media 设备自动发现及 `qcom-jpeg-enc` sysfs 查找（消除盲扫 `/dev/videoN` 触发 `cam_req_mgr_close` 的副作用）。IPE 0.3.4-2 在安装/升级时自动启用 IPE 常驻预览（Mode1 `Y900_IPE_DYN_IQ=1`/TF241 关；前摄 still 镜像修复、尺寸/方向正确、锐度与 ov13b10 CDAF/AE hold 提升），`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住 opt-out；需要静态相机 DT 内核 `y900-loom10-20261226-ipe-phase1f`+（推荐 `y900-loom10-20261227-ipe-phase4c`，修复 VFE teardown SMMU fault 并改善 qcom-jenc 停流）。**已知限制（CP589，未闭环）**：FD 回退时 `qcom-jenc` 硬编在 `cam_cpas` 非活跃（如亮屏唤醒/Android `droidloom` 启动后）仍可能 `poll()` 超时并出现 `encoder HW stop timeout`，随后优雅回退 CPU libjpeg-turbo 编码（单张 ~5.2 s）；默认 IPE 成像主路径（VFE→IPE→`qcom-jenc` DMABUF）正常。TF241 降噪（待双输入 HWL）、OFE runtime probe 固件错误及 2–3px 边缘微绿边仍为 pending。
 - **Y900 平板绝不编译**；仅在主机或 GitHub-hosted arm64 runner 构建。
 
 ---
@@ -119,3 +119,14 @@ Source recipes and tarballs are in `KIDult2226/y900-porting` under `packages/`, 
 compile on the Y900 tablet. Device-series scope only; no per-unit serials/calibration/
 credentials; vendor assets remain under their original licenses. Charging firmware PPS
 full-charge root cause and optional third-party Gaze/HWKM app remain pending.
+Camera update: this release now ships `y900-fd-3a 0.1.11-1` and
+`y900-ipe-3a 0.3.4-2` (prebuilt and in `packages/`, Chinese notes above).
+0.3.4 fixes front-camera still mirroring, improves sharpness/IQ and ov13b10
+CDAF, and both packages discover `qcom-jpeg-enc` via `/sys/class/video4linux`
+instead of blindly opening/closing `/dev/videoN` (avoiding accidental
+`cam_req_mgr_close` / `CAM_SD_SHUTDOWN`). Known limitation (CP589, not closed):
+in FD fallback (`disable-preview`), `qcom-jenc` hardware encoding can still
+stall when `cam_cpas` is inactive (observed after display wake and Android
+`droidloom` container start, with `cam_req_mgr_close=0`), causing
+`encoder HW stop timeout` and graceful CPU libjpeg-turbo fallback (~5.2 s per
+still). Default IPE stills/preview are unaffected.

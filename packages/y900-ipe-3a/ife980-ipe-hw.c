@@ -241,16 +241,16 @@ static void sync_del(int fd, uint32_t obj)
 }
 static int find_jpeg_dev(char *out, size_t outlen)
 {
-    for (int i = 0; i < 64; i++) {
-        char p[32]; snprintf(p, sizeof(p), "/dev/video%d", i);
-        int fd = open(p, O_RDWR | O_NONBLOCK | O_CLOEXEC); if (fd < 0) continue;
-        struct v4l2_capability cap; memset(&cap, 0, sizeof(cap));
-        if (xioctl(fd, VIDIOC_QUERYCAP, &cap) == 0 && !strcmp((char *)cap.driver, "qcom-jpeg-enc")) {
-            snprintf(out, outlen, "%s", p); close(fd); return 0;
-        }
-        close(fd);
+    if (!out || outlen == 0)
+        return -EINVAL;
+    const char *override = getenv("Y900_JPEG_DEVICE");
+    if (override && override[0]) {
+        if (strlen(override) >= outlen)
+            return -ENAMETOOLONG;
+        snprintf(out, outlen, "%s", override);
+        return 0;
     }
-    return -ENODEV;
+    return find_v4l("qcom-jpeg-enc", out, outlen) == 0 ? 0 : -ENODEV;
 }
 static int dmabuf_jpeg(int yfd, int uvfd, unsigned w, unsigned h, int q, unsigned char **out, size_t *olen)
 {
@@ -1011,7 +1011,7 @@ static int real_open(void *ctx, const struct ipe_camera *cam, const struct ipe_p
         struct v4l2_queryctrl q; memset(&q, 0, sizeof(q)); q.id = V4L2_CID_FOCUS_ABSOLUTE;
         if (xioctl(r->lens_fd, VIDIOC_QUERYCTRL, &q) == 0 && !(q.flags & V4L2_CTRL_FLAG_DISABLED) && q.maximum > q.minimum) {
             r->focus_min = q.minimum;
-            r->focus_max = q.maximum > 512 ? 512 : q.maximum;
+            r->focus_max = q.maximum > 640 ? 640 : q.maximum;
             if (r->focus_max <= r->focus_min) r->focus_min = r->focus_max = 0;
         }
     }
@@ -1158,48 +1158,9 @@ static void real_release_preview_out(void *ctx, int out_slot)
 {
     struct ipe_real *r = ctx; (void)out_slot; if (r) r->out_sel ^= 1;
 }
-static int rotate_jpeg_180(const unsigned char *in, size_t inlen, unsigned char **out, size_t *olen)
-{
-    char ip[] = "/tmp/y900-ipe-rot-in-XXXXXX";
-    char op[] = "/tmp/y900-ipe-rot-out-XXXXXX";
-    *out = NULL; *olen = 0;
-    int ifd = mkstemp(ip); if (ifd < 0) return -errno;
-    size_t off = 0; int rc = 0;
-    while (off < inlen) { ssize_t n = write(ifd, in + off, inlen - off); if (n < 0) { if (errno == EINTR) continue; rc = -errno; break; } off += (size_t)n; }
-    close(ifd);
-    if (rc) { unlink(ip); return rc; }
-    int ofd = mkstemp(op); if (ofd < 0) { rc = -errno; unlink(ip); return rc; } close(ofd);
-    pid_t pid = fork();
-    if (pid == 0) {
-        execl("/usr/lib/y900-ipe/bin/ipe-rotate-jpeg", "ipe-rotate-jpeg", "--rotate", "180", ip, op, (char *)NULL);
-        _exit(127);
-    }
-    if (pid < 0) { rc = -errno; unlink(ip); unlink(op); return rc; }
-    int st = 0; while (waitpid(pid, &st, 0) < 0 && errno == EINTR) ;
-    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) rc = -EIO;
-    if (!rc) {
-        int fd = open(op, O_RDONLY | O_CLOEXEC); if (fd < 0) rc = -errno;
-        else {
-            struct stat sb; if (fstat(fd, &sb) != 0 || sb.st_size <= 0) rc = -EIO;
-            else {
-                unsigned char *buf = malloc((size_t)sb.st_size);
-                if (!buf) rc = -ENOMEM;
-                else {
-                    size_t got = 0;
-                    while (got < (size_t)sb.st_size) { ssize_t n = read(fd, buf + got, (size_t)sb.st_size - got); if (n <= 0) { if (n < 0 && errno == EINTR) continue; rc = -EIO; break; } got += (size_t)n; }
-                    if (rc) free(buf);
-                    else { *out = buf; *olen = (size_t)sb.st_size; }
-                }
-            }
-            close(fd);
-        }
-    }
-    unlink(ip); unlink(op);
-    return rc;
-}
-
 static int still_crop_buffers(struct ipe_real *r, int active_w, int active_h,
-                              int crop_w, struct ibuf *cy, struct ibuf *cu,
+                              int crop_w, int rotate, int mirror,
+                              struct ibuf *cy, struct ibuf *cu,
                               char *err, size_t elen)
 {
     memset(cy, 0, sizeof(*cy)); cy->fd = -1;
@@ -1221,13 +1182,16 @@ static int still_crop_buffers(struct ipe_real *r, int active_w, int active_h,
         return -1;
     }
     if (!r->s_out.m || !r->s_outuv.m ||
-        ipe_crop_nv12_active(r->s_out.m, r->s_outuv.m, padded_w, padded_h,
-                             crop_w, active_h, cy->m, cu->m) != 0) {
-        snprintf(err, elen, "still crop %dx%d from %dx%d failed",
-                 crop_w, active_h, padded_w, padded_h);
+        ipe_crop_transform_nv12(r->s_out.m, r->s_outuv.m, padded_w, padded_h,
+                                active_w, active_h, crop_w, rotate, mirror,
+                                cy->m, cu->m) != 0) {
+        snprintf(err, elen, "still crop/xform %dx%d->%dx%d rot=%d mir=%d from %dx%d failed",
+                 active_w, active_h, crop_w, active_h, rotate, mirror, padded_w, padded_h);
         ibuf_free(r->prev_dev.crm, cy); ibuf_free(r->prev_dev.crm, cu);
         return -1;
     }
+    mem_clean(r->prev_dev.crm, cy->h, CAM_MEM_CLEAN_CACHE);
+    mem_clean(r->prev_dev.crm, cu->h, CAM_MEM_CLEAN_CACHE);
     return 0;
 }
 
@@ -1286,14 +1250,18 @@ static int real_capture_still(void *ctx, const struct ipe_pkg *still_pkg, unsign
         int crop_w = (sw + 15) & ~15;
         struct ibuf cy, cu; memset(&cy, 0, sizeof(cy)); memset(&cu, 0, sizeof(cu));
         cy.fd = cu.fd = -1;
-        int use_crop = (crop_w != r->still_pkg->width);
-        if (use_crop && still_crop_buffers(r, sw, sh, crop_w, &cy, &cu, err, elen) != 0)
+        int need_xform = (crop_w != r->still_pkg->width) ||
+                         (r->cam->mirror != 0) ||
+                         (r->cam->rotate == 180);
+        if (need_xform && still_crop_buffers(r, sw, sh, crop_w, r->cam->rotate,
+                                             r->cam->mirror, &cy, &cu, err, elen) != 0)
             rc = -1;
         if (rc == 0) {
-            rlog("still JPEG active=%dx%d encoded=%dx%d padded=%dx%d",
-                 sw, sh, crop_w, sh, r->still_pkg->width, r->still_pkg->height);
-            rc = dmabuf_jpeg(use_crop ? cy.fd : r->s_out.fd,
-                             use_crop ? cu.fd : r->s_outuv.fd,
+            rlog("still JPEG active=%dx%d encoded=%dx%d padded=%dx%d rot=%d mir=%d",
+                 sw, sh, crop_w, sh, r->still_pkg->width, r->still_pkg->height,
+                 r->cam->rotate, r->cam->mirror);
+            rc = dmabuf_jpeg(need_xform ? cy.fd : r->s_out.fd,
+                             need_xform ? cu.fd : r->s_outuv.fd,
                              (unsigned)crop_w, (unsigned)sh, 92, jpeg, jpeg_len);
         }
         if (rc == 0 && sw != crop_w) {
@@ -1306,12 +1274,6 @@ static int real_capture_still(void *ctx, const struct ipe_pkg *still_pkg, unsign
         }
         ibuf_free(r->prev_dev.crm, &cy);
         ibuf_free(r->prev_dev.crm, &cu);
-    }
-    if (rc == 0 && r->cam->rotate == 180) {
-        unsigned char *rot = NULL; size_t rot_len = 0;
-        int rrc = rotate_jpeg_180(*jpeg, *jpeg_len, &rot, &rot_len);
-        if (rrc == 0) { free(*jpeg); *jpeg = rot; *jpeg_len = rot_len; }
-        else { free(rot); snprintf(err, elen, "JPEG 180 rotate failed rc=%d", rrc); rc = rrc; }
     }
     if (rc == 0 && (!*jpeg || !*jpeg_len)) { snprintf(err, elen, "empty JPEG"); rc = -EIO; }
     if (rc != 0) rlog("still capture failed: %s; restoring preview", err && *err ? err : "unknown");

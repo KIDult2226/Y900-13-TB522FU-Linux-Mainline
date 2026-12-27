@@ -1060,23 +1060,7 @@ static int hw_jpeg_find_device(char *path, size_t path_len)
         snprintf(path, path_len, "%s", override);
         return 0;
     }
-    for (int i = 0; i < 96; i++) {
-        char candidate[32];
-        snprintf(candidate, sizeof(candidate), "/dev/video%d", i);
-        int fd = open(candidate, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-        if (fd < 0)
-            continue;
-        struct v4l2_capability cap;
-        memset(&cap, 0, sizeof(cap));
-        int ok = xioctl(fd, VIDIOC_QUERYCAP, &cap) == 0 &&
-                 strcmp((char *)cap.driver, "qcom-jpeg-enc") == 0;
-        close(fd);
-        if (ok) {
-            snprintf(path, path_len, "%s", candidate);
-            return 0;
-        }
-    }
-    return -1;
+    return find_dev_node("qcom-jpeg-enc", false, path, path_len);
 }
 
 /* Encode compact NV12 with the SM8750 qcom-jenc V4L2 M2M engine. */
@@ -1247,6 +1231,7 @@ static int hw_jpeg_encode_nv12(const unsigned char *src, int width, int height,
     ob.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
     ob.memory = V4L2_MEMORY_MMAP;
     ob.index = 0;
+    ob.field = V4L2_FIELD_NONE;
     ob.m.planes = op;
     ob.length = 2;
     memset(cp, 0, sizeof(cp));
@@ -1257,22 +1242,48 @@ static int hw_jpeg_encode_nv12(const unsigned char *src, int width, int height,
     cb.index = 0;
     cb.m.planes = cp;
     cb.length = 1;
-    if (xioctl(fd, VIDIOC_QBUF, &cb) != 0 ||
-        xioctl(fd, VIDIOC_QBUF, &ob) != 0)
+    if (xioctl(fd, VIDIOC_QBUF, &cb) != 0) {
+        fprintf(stderr, "y900-fd-hw: qcom-jenc capture QBUF failed: %s (%d)\n",
+                strerror(errno), errno);
         goto cleanup;
+    }
+    if (xioctl(fd, VIDIOC_QBUF, &ob) != 0) {
+        fprintf(stderr, "y900-fd-hw: qcom-jenc output QBUF failed: %s (%d)\n",
+                strerror(errno), errno);
+        goto cleanup;
+    }
     struct pollfd pfd = { .fd = fd, .events = POLLIN | POLLERR };
-    if (poll(&pfd, 1, 5000) <= 0)
+    errno = 0;
+    int pr = poll(&pfd, 1, 5000);
+    if (pr <= 0) {
+        fprintf(stderr, "y900-fd-hw: qcom-jenc poll failed: pr=%d errno=%d revents=0x%x\n",
+                pr, errno, pfd.revents);
         goto cleanup;
-    if (xioctl(fd, VIDIOC_DQBUF, &cb) != 0 ||
-        xioctl(fd, VIDIOC_DQBUF, &ob) != 0)
+    }
+    if (xioctl(fd, VIDIOC_DQBUF, &cb) != 0) {
+        fprintf(stderr, "y900-fd-hw: qcom-jenc capture DQBUF failed: %s (%d)\n",
+                strerror(errno), errno);
         goto cleanup;
+    }
+    if (xioctl(fd, VIDIOC_DQBUF, &ob) != 0) {
+        fprintf(stderr, "y900-fd-hw: qcom-jenc output DQBUF failed: %s (%d)\n",
+                strerror(errno), errno);
+        goto cleanup;
+    }
     size_t used = cp[0].bytesused;
-    if (used < 4 || used > clen)
+    if (used < 4 || used > clen) {
+        fprintf(stderr, "y900-fd-hw: qcom-jenc invalid bytesused=%zu clen=%zu\n",
+                used, clen);
         goto cleanup;
+    }
     const unsigned char *bytes = (const unsigned char *)cmap;
     if (bytes[0] != 0xff || bytes[1] != 0xd8 ||
-        bytes[used - 2] != 0xff || bytes[used - 1] != 0xd9)
+        bytes[used - 2] != 0xff || bytes[used - 1] != 0xd9) {
+        fprintf(stderr,
+                "y900-fd-hw: qcom-jenc invalid JPEG markers used=%zu head=%02x%02x tail=%02x%02x\n",
+                used, bytes[0], bytes[1], bytes[used - 2], bytes[used - 1]);
         goto cleanup;
+    }
     jpg = malloc(used);
     if (!jpg)
         goto cleanup;
@@ -1283,12 +1294,12 @@ static int hw_jpeg_encode_nv12(const unsigned char *src, int width, int height,
     result = 0;
 
 cleanup:
-    if (streaming_out) {
-        int t = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
-        xioctl(fd, VIDIOC_STREAMOFF, &t);
-    }
     if (streaming_cap) {
         int t = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+        xioctl(fd, VIDIOC_STREAMOFF, &t);
+    }
+    if (streaming_out) {
+        int t = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
         xioctl(fd, VIDIOC_STREAMOFF, &t);
     }
     if (ymap != MAP_FAILED)

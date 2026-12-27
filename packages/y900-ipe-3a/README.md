@@ -1,7 +1,7 @@
 # y900-ipe-3a
 
 > 公开源码/配方：本目录（`KIDult2226/y900-porting` `packages/y900-ipe-3a/`）；预编译 aarch64
-> 包随公开 release `y900-device-support-20261226` 分发（`y900-ipe-3a-0.3.3-1-aarch64.pkg.tar.zst`）。
+> 包随公开 release `y900-device-support-20261226` 分发（`y900-ipe-3a-0.3.4-2-aarch64.pkg.tar.zst`）。
 > 适用设备：**Lenovo Y900 13（TB522FU / SM8750）**；不含逐机序列号/校准/用户数据。
 
 Qualcomm IPE still-capture frontend and persistent preview provider for Y900 / TB522FU. Loads the downstream
@@ -356,3 +356,24 @@ Evidence: `CP536` (trace33 ov02), `CP535` (trace32 ov13 3A calibrated),
   `pacman -Qkk` altered-file reports.
 - Still/preview HWL, 0.3.1 LTM203 fix, 0.3.2 drop-in writer fix, and
   `y900-fd-3a 0.1.10` fallback are unchanged.
+
+## 0.3.4 / 0.3.4-2 (front still mirror fix, IQ sharpen, ov13b10 CDAF, sysfs jenc lookup)
+
+- `0.3.4-1`: unified still NV12 crop / horizontal mirror / 180-degree rotation
+  in `ipe_crop_transform_nv12()` (removes fork/exec of `ipe-rotate-jpeg` from
+  `ife980-ipe-hw`; CLI binary retained), fixing sc820acs still left-right mirror
+  vs preview (NCC normal 0.4408->0.9975). HNR111 Q7 LUT capped at `0x80` across
+  all 33 entries (preserving word 8 bits [31:8]), softer ASF352 roll-off and ABF451
+  cap 52 (LapVar +46%/+53%, LapCenter +80%/+83% on ov13b10/ov02b10). ov13b10
+  auto initial CDAF at frame 12 (silent), orientation-mapped ROI sharpness,
+  dynamic coarse step, `focus_max` cap 640, AE hold with cleanup/shoot release.
+- `0.3.4-2`: `find_jpeg_dev()` uses sysfs `find_v4l("qcom-jpeg-enc", ...)`
+  without `/dev/videoN` blind open-probing; early `camera.shoot` focus interrupt
+  restores previous lens position when still in initial `focus_wait`; AE hold
+  transitions logged (`ae_hold 0 -> 1` / `1 -> 0`).
+- Board status (CP589): default IPE stills/preview/record/AF pass; package is
+  stable `y900-local-2026-12-27.2` (`y900-local-pkgs` main `38786b65`), and this
+  public source tree matches `packages/y900-ipe-3a` 0.3.4-2. Known limitation:
+  FD fallback (`disable-preview`) stills can fall back to CPU when `qcom-jenc`
+  stalls in `cam_cpas`-inactive conditions (not closed; see `y900-fd-3a` 0.1.11
+  notes). TF241 dual-input HWL and OFE probe remain pending.

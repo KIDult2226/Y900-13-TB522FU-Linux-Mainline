@@ -47,6 +47,10 @@ struct ipe_a3_ops {
     /* Optional 0.3.0 extensions (NULL-safe for mock tests): */
     void (*reapply)(void *st, int sensor_fd, int vfe_fd);
     void (*telemetry)(const void *st, struct ipe_a3_telemetry *out);
+    /* Optional 0.3.4 AF extensions (NULL-safe for mock tests): */
+    double (*sharpness_roi)(const unsigned char *buf, int w, int h, int bpl,
+                            float cx, float cy);
+    void (*set_ae_hold)(int hold);
 };
 
 struct ipe_backend_ops {

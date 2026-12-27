@@ -317,19 +317,28 @@ int ipe_iq_patch_hnr111_strength(const struct ipe_iq_index *idx, uint8_t *stream
 {
     if (!idx || !idx->valid_flags || !orig_streams || !idx->hnr111_lut_off)
         return -EINVAL;
-    for (uint32_t i = 0; i < 4u; i++) {
+    /* HNR111 0x10268..0x10288 packs a 33-entry Q7 noise-strength LUT capped at
+     * 0x80 (128 = 1.0). Scale words 0..7 plus byte 0 of word 8 (preserving
+     * word 8 bits [31:8]) so there is no step discontinuity at byte 15->16. */
+    for (uint32_t i = 0; i < 8u; i++) {
         uint32_t off = idx->hnr111_lut_off + i * 4u;
         uint32_t orig = rd32(orig_streams + off);
         uint32_t out = 0;
         for (uint32_t sh = 0; sh < 32u; sh += 8u) {
             float b = (float)((orig >> sh) & 0xffu);
-            uint32_t nb = (uint32_t)lroundf(clampf(b * scale, 0.0f, 255.0f));
+            uint32_t nb = (uint32_t)lroundf(clampf(b * scale, 0.0f, 128.0f));
             out |= (nb << sh);
         }
         int rc = safe_wr32(idx, streams, off, out);
         if (rc) return rc;
     }
-    return 0;
+    {
+        uint32_t off8 = idx->hnr111_lut_off + 8u * 4u;
+        uint32_t orig8 = rd32(orig_streams + off8);
+        float b0 = (float)(orig8 & 0xffu);
+        uint32_t nb0 = (uint32_t)lroundf(clampf(b0 * scale, 0.0f, 128.0f));
+        return safe_wr32(idx, streams, off8, (orig8 & 0xffffff00u) | nb0);
+    }
 }
 
 int ipe_iq_patch_asf352_gain(const struct ipe_iq_index *idx, uint8_t *streams,
@@ -487,18 +496,21 @@ void ipe_iq_compute_params(const struct ipe_iq_3a_state *a3,
     out->ce121_u = ce;
     out->ce121_v = ce;
 
-    /* HNR111: scale smoothly upward with analog gain; preserve fine detail on
-     * low-ISO stills. */
-    float hnr = clampf(0.85f + 0.25f * logg, 0.75f, 1.85f);
+    /* HNR111: gentle upward scaling with analog gain; hardware Q7 LUT is
+     * clamped to 0x80 (128) in ipe_iq_patch_hnr111_strength(). */
+    float hnr = clampf(0.85f + 0.12f * logg, 0.75f, 1.35f);
     if (is_still && gain_x <= 2.0f)
         hnr *= 0.90f;
-    out->hnr_scale = clampf(hnr, 0.70f, 1.90f);
+    out->hnr_scale = clampf(hnr, 0.70f, 1.40f);
 
-    /* ASF352 sharpening: attenuate as ISO rises so noise is not over-sharpened. */
-    float asf = clampf(1.05f - 0.16f * logg, 0.35f, 1.10f);
-    if ((is_sc820 || is_ov02) && y_mean < 800.0f)
-        asf *= 0.85f;
-    out->asf_scale = clampf(asf, 0.30f, 1.15f);
+    /* ASF352 sharpening: roll off gently with gain while keeping full-res
+     * stills crisp (0.3.1 dropped to ~0.41x at indoor 11-15x gain). */
+    float asf_base = is_still ? 1.22f : 1.12f;
+    float asf_min  = is_still ? 0.88f : 0.78f;
+    float asf = clampf(asf_base - 0.07f * logg, asf_min, 1.25f);
+    if ((is_sc820 || is_ov02) && y_mean < 400.0f)
+        asf *= 0.95f;
+    out->asf_scale = clampf(asf, 0.75f, 1.25f);
 
     /* LTM203 sel6/7 are packed bitfields, not scalar uint16 curves; keep the
      * original vendor bytes untouched by default. */

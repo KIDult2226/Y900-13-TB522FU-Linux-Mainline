@@ -40,7 +40,7 @@ multicam switching smoke test, and NV12/YUYV frame comparison tool.
 - `/usr/lib/y900-fd-3a/run_fd_multicam_smoke.sh` — front -> rear main -> rear sub -> front smoke
 - `/usr/lib/y900-fd-3a/compare_frames.py` — padded NV12 / YUYV comparison (host)
 - `/usr/lib/y900-fd-3a/fd_route.sh` — set/tear down one sensor's FD media route, or change PIX geometry (discovers `/dev/mediaN` by `qcom-camss` driver)
-- `/usr/lib/y900-fd-3a/ife980-fd-hw` — broker FD provider (0.1.10; default via systemd drop-in)
+- `/usr/lib/y900-fd-3a/ife980-fd-hw` — broker FD provider (0.1.11; default via systemd drop-in)
 - `/etc/modprobe.d/90-y900-camera-fd.conf` — enables FD + OV13B10 BGGR at boot
 - `/etc/systemd/system/y900-camera-broker.service.d/10-fd.conf` — selects FD provider by default
 - `/usr/share/doc/y900-fd-3a/README.md` — this file
@@ -126,7 +126,7 @@ LSC index hysteresis, and logs per-point AF sharpness FOM.
 - 0.1.9: every fd_gpu entry point binds its own EGL context (`fd_gpu_current`) before GL/EGLImage work. The provider keeps a preview context and a full-still context alive; without rebinding, after the first still capture the still context stayed current and the next session's preview dma-buf import failed (observed on board: first session OK, second session logged `GPU dma-buf preview import failed`). `--gpu-selftest` now also exercises a second live context switch.
 - 0.1.10: `fd_route.sh` and `run_fd_calib.sh` discover the `qcom-camss` media device via `media-ctl -d <node> -p` (`driver qcom-camss`) instead of assuming `/dev/media0`; with the static camera DT, `cam_req_mgr` and `cam_sync` also register `/dev/media0`/`/dev/media1`, so `qcom-camss` can be `/dev/media2`.
 
-## Broker FD provider (`ife980-fd-hw`, 0.1.10, default)
+## Broker FD provider (`ife980-fd-hw`, 0.1.11, default)
 
 `/usr/lib/y900-fd-3a/ife980-fd-hw` speaks the Braun session protocol over an
 inherited `SOCK_SEQPACKET` fd. The system broker (`y900-camera-broker`) spawns it
@@ -214,3 +214,25 @@ Still pending-board (tracked in `y900-porting/docs/CAMERA-IFE980-FD.md`):
 - OV02B10 close-up macro focus check (5-15 cm);
 - WeMeet/DroidLoom logged-in app camera checks;
 - future IPE ASF/GTM/LTM replacement of the userspace post-processing (FRAME_PROCESS blocked on stock CamX UMD striping/IQ/CDM artifacts; zero-filled frame triggers hardware reset, do not retry without valid artifacts).
+
+## 0.1.11 (sysfs qcom-jpeg-enc discovery; CP589)
+
+- `hw_jpeg_find_device()` now locates `qcom-jpeg-enc` through
+  `/sys/class/video4linux/video*/name` (no blind `/dev/videoN` `open()`/`close()`
+  probing and no blind-scan fallback). Blind probing could open and close
+  `cam-req-mgr` when its `open_cnt` was 0, which invoked
+  `cam_req_mgr_handle_core_shutdown()`, `CAM_SD_SHUTDOWN` on subdevs and
+  `cam_mem_mgr_deinit()` right before a still encode.
+- Still encode sets `ob.field = V4L2_FIELD_NONE`, logs `errno`/`pfd.revents` on
+  `poll()` failure, and unconditionally runs `STREAMOFF` on CAP-then-OUT in
+  `cleanup:`. `y900-fd-3a` `10-fd.conf` is unchanged.
+- **Known limitation (not closed)**: on phase4c kernel `#132` in boot `dba9c231`,
+  rc2 had 5/5 IPE->FD rounds with 15/15 FD `qcom-jenc` hardware encodes, but
+  later in the same boot after screen wake (`12:34:31`) and Android
+  `droidloom` container start (`12:35:17`), FD stills at `12:37` failed 3/3
+  with `poll() -> pr=0 errno=0 revents=0x0` followed by
+  `encoder HW stop timeout` / `hardware exit failed` and CPU fallback while
+  `cam_req_mgr_close=0`, `CAM_SD_SHUTDOWN=0`, `cam_mem_mgr_deinit=0`. FD stills
+  gracefully fall back to libjpeg-turbo CPU encode (~5.2 s due to the 5 s
+  poll timeout); FD `qcom-jenc` hardware encoding remains under investigation
+  (`phase4d` kernel diagnostics / `MASTER_CAMNOC_SF` interconnect).

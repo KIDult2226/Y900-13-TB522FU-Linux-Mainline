@@ -60,17 +60,34 @@ static double g_fixed_lift = -999.0;
 static double g_fixed_contrast = -999.0;
 static int g_fixed_abf = -1;
 
-/* Simple center-ROI luma-gradient sharpness metric for CDAF. */
-static double sharpness_nv12(const unsigned char *buf, int w, int h, int bpl)
+/* ROI luma-gradient sharpness metric for CDAF. (cx, cy) are normalized [0..1]. */
+static double sharpness_nv12_roi(const unsigned char *buf, int w, int h, int bpl,
+                                 float cx, float cy)
 {
     if (!buf || w < 64 || h < 64 || bpl < w)
         return 0.0;
-    int x0 = w * 30 / 100, x1 = w * 70 / 100;
-    int y0 = h * 30 / 100, y1 = h * 70 / 100;
+    int x0, x1, y0, y1;
+    if (cx == 0.5f && cy == 0.5f) {
+        x0 = w * 30 / 100; x1 = w * 70 / 100;
+        y0 = h * 30 / 100; y1 = h * 70 / 100;
+    } else {
+        if (cx < 0.15f) cx = 0.15f;
+        if (cx > 0.85f) cx = 0.85f;
+        if (cy < 0.15f) cy = 0.15f;
+        if (cy > 0.85f) cy = 0.85f;
+        int rw = w * 36 / 100;
+        int rh = h * 36 / 100;
+        int px = (int)lroundf(cx * (float)w);
+        int py = (int)lroundf(cy * (float)h);
+        x0 = px - rw / 2; x1 = px + rw / 2;
+        y0 = py - rh / 2; y1 = py + rh / 2;
+    }
     x0 = x0 < 4 ? 4 : x0;
     y0 = y0 < 4 ? 4 : y0;
     x1 = x1 > w - 4 ? w - 4 : x1;
     y1 = y1 > h - 4 ? h - 4 : y1;
+    if (x1 <= x0 || y1 <= y0)
+        return 0.0;
     double grad = 0.0, lum = 0.0;
     long n = 0;
     for (int y = y0; y < y1; y += 4) {
@@ -89,6 +106,12 @@ static double sharpness_nv12(const unsigned char *buf, int w, int h, int bpl)
         return 0.0;
     double my = lum / (double)n;
     return (grad / (double)n) / fmax(my * my, 100.0) * 10000.0;
+}
+
+/* Simple center-ROI luma-gradient sharpness metric for CDAF. */
+static double sharpness_nv12(const unsigned char *buf, int w, int h, int bpl)
+{
+    return sharpness_nv12_roi(buf, w, h, bpl, 0.5f, 0.5f);
 }
 
 static int xioctl(int fd, unsigned long req, void *arg)
@@ -431,7 +454,7 @@ static bool program_lsc(int vfe_fd, int lsc_idx)
 static void update_abf(int vfe_fd, double gain_x, int *last_abf)
 {
     int abf = g_fixed_abf >= 0 ? g_fixed_abf :
-              (int)lround(clampd(14.0 + 4.5 * gain_x, 16.0, 80.0));
+              (int)lround(clampd(12.0 + 2.5 * gain_x, 14.0, 52.0));
     abf = (int)clampd(abf, 0.0, 100.0);
     if (*last_abf < 0 || abs(abf - *last_abf) >= 4 || g_fixed_abf >= 0) {
         if (set_ctrl(vfe_fd, CID_ABF451_STRENGTH, abf))
@@ -1270,6 +1293,19 @@ static double y900_a3_lib_sharpness(const unsigned char *buf, int w, int h, int 
 {
     return sharpness_nv12(buf, w, h, bpl);
 }
+static double y900_a3_lib_sharpness_roi(const unsigned char *buf, int w, int h, int bpl,
+                                        float cx, float cy)
+{
+    return sharpness_nv12_roi(buf, w, h, bpl, cx, cy);
+}
+static void y900_a3_lib_set_ae_hold(int hold)
+{
+    int next = hold ? 1 : 0;
+    if (g_ae_hold != next) {
+        fprintf(stderr, "y900-ipe-3a: ae_hold %d -> %d\n", g_ae_hold, next);
+        g_ae_hold = next;
+    }
+}
 static void y900_a3_lib_reapply(void *st, int sensor_fd, int vfe_fd)
 {
     if (!st) return;
@@ -1315,6 +1351,8 @@ static const struct ipe_a3_ops y900_ipe_a3_ops_impl = {
     .sharpness = y900_a3_lib_sharpness,
     .reapply = y900_a3_lib_reapply,
     .telemetry = y900_a3_lib_telemetry,
+    .sharpness_roi = y900_a3_lib_sharpness_roi,
+    .set_ae_hold = y900_a3_lib_set_ae_hold,
 };
 const struct ipe_a3_ops *y900_ipe_a3_ops(void)
 {

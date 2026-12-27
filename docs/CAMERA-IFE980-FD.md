@@ -2,7 +2,7 @@
 
 [返回 Y900 线](Y900.md) · [硬件能力矩阵](HARDWARE-MATRIX.md)
 
-SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已经在 `KIDult2226/linux` 分支 `y900/loom10` 合入，配套用户态 3A/标定工具与三摄切换 smoke 放在公开仓库 `KIDult2226/y900-porting` 的 `packages/y900-fd-3a/`（源码目录为 `0.1.10`；公开 release `y900-device-support-*` 的预编译包仍以该 release 资产为准）。Qualcomm IPE 常驻预览与全分辨率 still 前端放在 `packages/y900-ipe-3a/`（`0.3.3`，安装后默认启用 IPE 预览，可 `disable-preview` 一键回退 FD；预编译包同样随公开 release 分发）。
+SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已经在 `KIDult2226/linux` 分支 `y900/loom10` 合入，配套用户态 3A/标定工具与三摄切换 smoke 放在公开仓库 `KIDult2226/y900-porting` 的 `packages/y900-fd-3a/`（源码目录为 `0.1.11`；公开 release `y900-device-support-*` 的预编译包仍以该 release 资产为准）。Qualcomm IPE 常驻预览与全分辨率 still 前端放在 `packages/y900-ipe-3a/`（`0.3.4`，pkgrel 2，安装后默认启用 IPE 预览，可 `disable-preview` 一键回退 FD；预编译包同样随公开 release 分发）。
 
 ## 内核侧（`y900/loom10`）
 
@@ -44,7 +44,7 @@ cat /sys/module/ov13b10/parameters/y900_bggr      # Y
 
 ## 用户态工具（公开 `packages/y900-fd-3a/`；预编译包见公开 release）
 
-源码/开发包 `y900-fd-3a 0.1.10-1`（`local-source`，配方内直接 vendor C 源码、推导的标定头文件、脚本和文档，无 vendor `.so`/模型；0.1.10 的 `fd_route.sh`/`run_fd_calib.sh` 通过 `media-ctl` 发现 `qcom-camss` 媒体设备以兼容静态相机 DT）：
+源码/开发包 `y900-fd-3a 0.1.11-1`（`local-source`，配方内直接 vendor C 源码、推导的标定头文件、脚本和文档，无 vendor `.so`/模型；`fd_route.sh`/`run_fd_calib.sh` 通过 `media-ctl` 发现 `qcom-camss` 媒体设备以兼容静态相机 DT；0.1.11 起 `qcom-jpeg-enc` 通过 `/sys/class/video4linux` 名称查找，不再盲扫打开 `/dev/videoN`）：
 
 - `ife980_fd_3a.c` + `y900_fd_calib.h` → `/usr/bin/ife980-fd-3a`
   - 原厂 tuned 推导的 AWB locus、8 档 CCM、4 档 17×13 LSC mesh（150 K LSC 滞回）
@@ -79,15 +79,15 @@ sudo /usr/lib/y900-fd-3a/run_fd_calib.sh ov02b10
 
 ## Qualcomm IPE 预览与 still（公开 `packages/y900-ipe-3a/`，默认启用）
 
-`y900-ipe-3a 0.3.3-1` 把 IFE980 FD 前端升级到 Qualcomm IPE 680 常驻 provider（`ife980-ipe-hw`）与全分辨率 still，替代 CPU/GPU 后处理：
+`y900-ipe-3a 0.3.4-2` 把 IFE980 FD 前端升级到 Qualcomm IPE 680 常驻 provider（`ife980-ipe-hw`）与全分辨率 still，替代 CPU/GPU 后处理：
 
 - **内核前置**：静态相机 DT 内核 `y900-loom10-20261226-ipe-phase1f`+（`qcom,camera` 静态节点、`camera_qcs9100` 自动加载、无需 `cam_ovl`）；`y900-loom10-20261227-ipe-phase4` 额外提供 `71-y900-cam-icp-no-uaccess.rules`（subdev `0600 root:root` 无 ACL）、`cam-icp1`/`cam-ofe` 绑定与 CPAS NRT 修复（`CPAS_START qstat 0x0=0`）。旧内核仍可用包内动态 overlay 路径，但需手动 `y900-ipe load`，安装钩子不会自动切 IPE。
 - **默认启用与回退**：`.INSTALL` 在安装/升级时先检查静态相机 DT 且 `y900-ipe load` 成功，才写入 `/etc/systemd/system/y900-camera-broker.service.d/20-ipe.conf`（默认 Mode1：`Y900_IPE_DYN_IQ=1`、`Y900_IPE_TF241=0`）并重启 broker；`enable-preview` 失败会自动删除 drop-in 并重启回 FD。`sudo y900-ipe disable-preview` 一键回退 FD 并写 `/var/lib/y900-ipe/preview-disabled`，后续升级尊重该 opt-out 不再重新启用。`sudo y900-ipe status` 显示当前后端。
 - **预览**：三摄常驻 IPE 预览约 19.5–20.6 fps（ov13b10 1402×1040/stride 1408、sc820acs 1632×1224/stride 1664、ov02b10 800×600/stride 832）；VFE dma-buf→EGL 零拷贝进 Freedreno GLES2，Freedreno 831 渲染。切摄、对焦（GT9772B VCM）与 still 后自动恢复预览均板端通过。
 - **still**：`sudo y900-ipe still <ov13b10|sc820acs|ov02b10> <out.jpg>`（或 broker `Shoot`）走 3A 标定 → VFE 全分辨率零拷贝 → tuned HWL IPE → `qcom-jenc` DMABUF 硬编 JPEG，并按 VFE active 宽无损裁掉 padding：ov13b10 4204×3120、sc820acs 3260×2448、ov02b10 1596×1200（180° 正立）。still 默认同样为 Mode1，`--no-dyn-iq` 可回 Mode0。
 - **动态 IQ**：`Y900_IPE_DYN_IQ=1`（默认）为色度中性化 + sc820acs 偏绿修复 + 首帧亮度护栏（mean luma 相对 Mode0 下降 >20% 自动回退 Mode0），`--no-dyn-iq` 选择冻结 HWL 的 Mode0；TF241 降噪默认关闭（当前单输入 HWL 自动禁用，待双输入 HWL）。
-- **板端状态**（CP575–CP581）：0.2.5 三摄预览+still+切摄+AF 全通过、dmesg 0 fault；0.3.1/0.3.2 Mode0/Mode1 全通过、亮度护栏 98.4–104.3%；0.3.3 安装自动启用 IPE 预览、三摄预览 20.41/19.51/20.65 fps、三摄 still 全 `rc=0`（mean RGB 中性、G/R 0.985–1.048）、护栏 6 次 83.2–105.7% 未回退、dmesg 全 0；`disable-preview` 后重装保持 FD（opt-out marker）；FD fallback 三摄 `rc=0`。
-- **仍待办**：TF241 双输入 HWL、OFE runtime probe 固件错误（`OFE_DM: Request based flush unsupported` / `Error status 0x000a0001`，不在当前成像主路径，pending）、sc820acs 更高增益色彩标定。
+- **板端状态**（CP575–CP589）：0.3.3 安装自动启用 IPE 预览、三摄预览 20.41/19.51/20.65 fps、三摄 still 全 `rc=0`、护栏 6 次 83.2–105.7% 未回退；0.3.4-2（stable `y900-local-2026-12-27.2`）前摄 sc820acs still 镜像修复（NCC normal 0.4408→0.9975）、尺寸/方向正确（`rot=0 mir=1`），HNR/ASF/ABF 锐度提升且亮度护栏约 98–101%，ov13b10 自动 CDAF/ROI/AE hold 与提前打断位置恢复通过，三摄预览 ~19.6–20.6 fps、record `dropped=0`。**注意（CP589，未闭环）**：`y900-fd-3a 0.1.11-1` 已消除盲扫 `/dev/videoN` 误触 `cam_req_mgr_close` 的触发面（rc2 同一 boot `dba9c231` 前段 5/5 轮 15/15 FD `qcom-jenc` 硬编），但在同 boot 亮屏唤醒与 Android `droidloom` 容器启动后，FD 3 张 still 在 `cam_req_mgr_close=0`/`CAM_SD_SHUTDOWN=0` 下仍出现 `poll() pr=0` → `encoder HW stop timeout` ×3 → CPU fallback（encode ~5.2–5.3 s）；FD 回退功能可用但 FD `qcom-jenc` 硬编在 `cam_cpas` 非活跃场景尚未闭环，默认 IPE 路径不受影响。
+- **仍待办**：FD `qcom-jenc` 在 `cam_cpas` 非活跃时的 DMA/总线投票（`MASTER_CAMNOC_SF` interconnect）与 IRQ/STOP_ACK 定位（`phase4d` 诊断/修复内核，Commit A）；TF241 双输入 HWL、OFE runtime probe 固件错误（`OFE_DM: Request based flush unsupported` / `Error status 0x000a0001`，不在当前成像主路径，pending）、sc820acs 更高增益色彩标定；0.3.3 起既有的 2–3px 边缘微绿边为 cosmetic pending。
 
 ## 验证状态
 
