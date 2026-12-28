@@ -64,6 +64,7 @@ def main():
     bg_cpus = read_conf("BACKGROUND_CPUS", "0-5")
     fg_names = set(split_csv(read_conf("FOREGROUND_SERVICES", "niri.service,dms.service")))
     bg_names = set(split_csv(read_conf("BACKGROUND_SERVICES", "")))
+    audio_names = set(split_csv(read_conf("AUDIO_SERVICES", "")))
     changed = 0
     if not os.path.isdir(CGROUP_ROOT):
         return 0
@@ -75,6 +76,9 @@ def main():
         elif base in bg_names:
             if write_cgroup(dirpath, "cpu.uclamp.max", bg):
                 changed += 1
+            if write_cgroup(dirpath, "cpuset.cpus", bg_cpus):
+                changed += 1
+        elif base in audio_names:
             if write_cgroup(dirpath, "cpuset.cpus", bg_cpus):
                 changed += 1
         # do not descend past a few levels if huge; cgroups are shallow
