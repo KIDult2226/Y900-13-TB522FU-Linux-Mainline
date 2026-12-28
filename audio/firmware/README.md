@@ -13,7 +13,7 @@
 
 | 文件 | 大小 | SHA-256 | 用途 / 安装路径 |
 |---|---:|---|---|
-| `TB522FU-skt-tplg.bin` | 26,184 B | `c6bcf81236c6b6acf84763164cc27a5b0b416ac21098fdf76ad2c964f73a1db2` | 原厂低延迟扬声器拓扑（SKT `0x4057` 修正 + `vol_ctrl` + `SP_RX` companion chain）；`/usr/lib/firmware/qcom/sm8750/TB522FU-skt-tplg.bin` |
+| `TB522FU-skt-tplg.bin` | 28,256 B | `f6c1c2bc42ea23c2c39c6772f43950a3a23a35eaf227e571926a9039bfc054b4` | 完整原厂 companion 拓扑（deep-buffer SKTune `642c01f2…` + `SAL 0x4012` + `SP_RX` + `SPLITTER 0x418e` + `vol_ctrl 0x4057` + IIR MBDRC 默认旁路）；`/usr/lib/firmware/qcom/sm8750/TB522FU-skt-tplg.bin` |
 | `aw88461_acf.bin` | 4,112 B | `6cfebc681b481343c7b7505b1e956e7a3e1f1fefde57c8beec2e02ff4f3a5986` | AW88461 ACF（6 HDR_REG + 6 MONITOR）；`/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/aw88461_acf.bin` |
 | `sp-bank.bin` | 32,712 B | `b086e43ffa631ab826640383a1f4a6b90f78f3511e46a53e107ce69bd235b3c4` | `q6apm` 驱动 `aw_bank.S` 的 SP bank 输入（构建期 `Y900_AUDIO_INPUTS`） |
 | `sp-re.bin` | 48 B | `c84c1bb5a5804e55d32d8d9b52490903c85e72cbaeea8a01560b1f14ca568ed9` | `q6apm` 驱动 `aw_bank.S` 的 SP RE 输入（构建期 `Y900_AUDIO_INPUTS`） |
