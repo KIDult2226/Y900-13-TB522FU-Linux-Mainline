@@ -7,13 +7,13 @@
 
 这组文件曾只存在于私有 `y900-local-pkgs` / 工作缓存，导致公开构建的
 `linux/y900/loom10` 音频驱动和安装脚本缺少输入。现在随公开仓库直接提供，
-并同步发布到 [`y900-device-support-20261226`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226)。
+历史快照曾发布在 [`y900-device-support-20261226`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226)；**当前仓库内拓扑（2026-12-28，`18a77d58…`）晚于该 release 的固件 tar**，直接使用 `packages/y900-audio-firmware` 或仓库文件。
 
 ## Files
 
 | 文件 | 大小 | SHA-256 | 用途 / 安装路径 |
 |---|---:|---|---|
-| `TB522FU-skt-tplg.bin` | 28,256 B | `f6c1c2bc42ea23c2c39c6772f43950a3a23a35eaf227e571926a9039bfc054b4` | 完整原厂 companion 拓扑（deep-buffer SKTune `642c01f2…` + `SAL 0x4012` + `SP_RX` + `SPLITTER 0x418e` + `vol_ctrl 0x4057` + IIR MBDRC 默认旁路）；`/usr/lib/firmware/qcom/sm8750/TB522FU-skt-tplg.bin` |
+| `TB522FU-skt-tplg.bin` | 28,280 B | `18a77d5851dc16e75f570367f84c56d74f0a83e21a77665fce033fd80c88402b` | 完整原厂 companion 拓扑（deep-buffer SKTune `642c01f2…` + `SAL 0x4012` + `SP_RX` + `SPLITTER 0x418e` + `vol_ctrl 0x4057` + IIR MBDRC 默认旁路，含 8 B 对齐的 SET_CFG blob 与 SAL module id/字节序修正）；`/usr/lib/firmware/qcom/sm8750/TB522FU-skt-tplg.bin` |
 | `aw88461_acf.bin` | 4,112 B | `6cfebc681b481343c7b7505b1e956e7a3e1f1fefde57c8beec2e02ff4f3a5986` | AW88461 ACF（6 HDR_REG + 6 MONITOR）；`/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/aw88461_acf.bin` |
 | `sp-bank.bin` | 32,712 B | `b086e43ffa631ab826640383a1f4a6b90f78f3511e46a53e107ce69bd235b3c4` | `q6apm` 驱动 `aw_bank.S` 的 SP bank 输入（构建期 `Y900_AUDIO_INPUTS`） |
 | `sp-re.bin` | 48 B | `c84c1bb5a5804e55d32d8d9b52490903c85e72cbaeea8a01560b1f14ca568ed9` | `q6apm` 驱动 `aw_bank.S` 的 SP RE 输入（构建期 `Y900_AUDIO_INPUTS`） |

@@ -20,7 +20,7 @@
 
 | 资产 | 公开位置 | SHA-256 / 说明 |
 |---|---|---|
-| 音频拓扑 `TB522FU-skt-tplg.bin` (26,184 B) | 仓库 `audio/firmware/`；release `y900-audio-firmware.tar.zst` | `c6bcf81236c6b6acf84763164cc27a5b0b416ac21098fdf76ad2c964f73a1db2`；SKT 0x4057 + vol_ctrl + SP_RX |
+| 音频拓扑 `TB522FU-skt-tplg.bin`（当前仓库 28,280 B；旧 release tar 内为 26,184 B） | 仓库 `audio/firmware/`（旧快照在 release `y900-audio-firmware.tar.zst`） | 当前 `18a77d5851dc16e75f570367f84c56d74f0a83e21a77665fce033fd80c88402b`（deep-buffer SKT `642c01f2` + SAL 0x4012 + SP_RX + SPLITTER 0x418e + vol_ctrl 0x4057）；旧 release `c6bcf812…` |
 | 音频 ACF `aw88461_acf.bin` (4,112 B) | 仓库 `audio/firmware/` | `6cfebc681b481343c7b7505b1e956e7a3e1f1fefde57c8beec2e02ff4f3a5986`；`make-firmware-overlay.sh` 优先用公开副本 |
 | 驱动输入 `sp-bank.bin` (32,712 B)、`sp-re.bin` (48 B) | 仓库 `audio/firmware/` **且** `linux` 仓库 `y900/audio/private/` | `b086e43f…` / `c84c1bb5…`；`y900/build-kernel.sh` 默认读取；已解除私有输入依赖 |
 | CDSP (NPU) 固件 20 文件 `cdsp.*` / `cdsp_dtb.*` | 仓库 `firmware/npu/`；release `y900-cdsp-firmware.tar.zst` | 与 `linux/y900/npu/fw.sha256` 逐文件一致；加入 `flash/arch/firmware-manifest.tsv`，`make-firmware-overlay.sh` 自动复制 |

@@ -1,17 +1,17 @@
 # Maintainer: KIDult2226
 # Y900 / TB522FU stock LL speaker topology firmware.
-# Verified 26,184-byte c6bcf812 candidate from y900/audio-chains
-# (SKT DST 0x4057 fix, volume control + SP_RX companion chain).
+# Verified 28,280-byte 18a77d58 full companion topology (SAL module id/padding fixed)
+# --iir: deep-buffer SKTune 642c01f2, SAL 0x4012, SP_RX, SPLITTER 0x418e, vol_ctrl 0x4057.
 pkgname=y900-audio-firmware
 pkgver=1.0.0
-pkgrel=1
+pkgrel=8
 pkgdesc='Y900 TB522FU stock LL speaker topology firmware (SKT/volume/SP_RX)'
 arch=('aarch64')
 url='https://github.com/KIDult2226/y900-porting'
 license=('custom')
 options=(!strip)
-source=("TB522FU-skt-tplg.bin::https://raw.githubusercontent.com/KIDult2226/y900-porting/main/audio/firmware/TB522FU-skt-tplg.bin")
-sha256sums=('c6bcf81236c6b6acf84763164cc27a5b0b416ac21098fdf76ad2c964f73a1db2')
+source=("TB522FU-skt-tplg.bin::https://raw.githubusercontent.com/KIDult2226/y900-porting/bf470202b3e8ca2faa243e2d1b28b88cb8027c90/audio/firmware/TB522FU-skt-tplg.bin")
+sha256sums=('18a77d5851dc16e75f570367f84c56d74f0a83e21a77665fce033fd80c88402b')
 
 package() {
   install -Dm644 "$srcdir/TB522FU-skt-tplg.bin" \

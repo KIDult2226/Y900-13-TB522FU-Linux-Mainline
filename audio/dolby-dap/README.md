@@ -108,8 +108,19 @@ with a `dvle=0` toggle on the host); it is not an extra external gain stage.
   graph race when the service pulls in `pipewire.service`.
 - Tested LADSPA callback sizes 256 and 512 (arbitrary sizes are buffered);
   helper failure switches to passthrough without killing the PipeWire process.
-- All three parameter dumps load with `apply_fail=0`; game output differs from
-  Music, portrait matches landscape as the XML predicts.
+- Legacy three dumps load with `apply_fail=0`; after profile export all 12
+  `{profile}-{orientation}`/legacy dumps load with `apply_ok=80 apply_fail=0`.
+  Game output differs from Music; Music landscape matches the base dump.
+- Board `y900-dolby-dap 1.0.0-6` (prerelease pacman install): continuous audio
+  survived `dynamic/movie/game/music` switches with one unchanged helper PID
+  and four `reload_ok=80 reload_fail=0` groups. 100/70/50/30% volume changed
+  hardware sink `channelVolumes` to 1 / 0.342996 / 0.125 / 0.027001 and bridge
+  logged `pregain_q4=0/-148/-288/-501` while both filter nodes stayed at unity
+  (`0` `pregain_fail`). A non-default profile persisted through a full reboot.
+- Firmware A/B with `y900-audio-firmware 1.0.0-8` (642c) vs `1.0.0-7` (Mojito
+  full baseline) in the same 28,280 B padded topology: both expose Speaker
+  without graph errors; mic-recorded pink-noise RMS median `-33.809 dBFS` vs
+  `-38.176 dBFS` (+4.37 dB) with `monitor_state faulted=0 errors=0`.
 - Rotation wrapper `~/.local/bin/y900-niri-rotate-stockdax` was patched to
   prefer `y900-dolby.service` and fall back to `y900-stockdax.service`; the
   board package is enabled and StockDAX disabled for the user graphical
@@ -152,15 +163,17 @@ Production builds are done by the GitHub-hosted `y900-local-pkgs`
 
 ## Status / boundaries
 
-- Host-side and Y900 service/bridge verification completed (pkgrel 4,
-  2026-12-25); StockDAX remains installed as the rollback target and its user
-  service/unit/profile packs are untouched. The final ear check and desktop
-  routing after a real graphical login remain for the user; board was at the
-  greeter during deployment.
+- Host-side QEMU sweep and Y900 service/bridge/volume/profile/persistence
+  verification completed (`y900-dolby-dap 1.0.0-6`, 2026-12-28). StockDAX
+  remains installed disabled as the rollback target. Idle EasyEffects
+  service-mode autostart was disabled on the board (`Hidden=true` in its XDG
+  autostart file, process stopped). Subjective listening, rotation on a
+  physically moving panel, and Android reference SPL parity remain unverified.
 - Does not replace the ADSP/hardware speaker protection or VMAX/CALI_RE path.
-- Volume leveler/VolMax behavior follows the stock DAP parameters; system
-  volume placement relative to the filter is the same as StockDAX
-  (`y900.internal.stockdax` sink).
+- The hardware speaker sink applies the PipeWire volume curve while filter
+  nodes stay at 1.0; the bridge additionally mirrors the sink linear volume
+  into DAP `preg` (`dap_cpdp_pregain_set`), following stock
+  `libdlbvolaidl`/`libdlbpreg`, so external attenuation is not doubled.
 
 ## Rollback to StockDAX
 
