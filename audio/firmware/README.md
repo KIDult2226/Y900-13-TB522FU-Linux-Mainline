@@ -7,7 +7,7 @@
 
 这组文件曾只存在于私有 `y900-local-pkgs` / 工作缓存，导致公开构建的
 `linux/y900/loom10` 音频驱动和安装脚本缺少输入。现在随公开仓库直接提供，
-历史快照曾发布在 [`y900-device-support-20261226`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226)；**当前仓库内拓扑（2026-12-28，`18a77d58…`）晚于该 release 的固件 tar**，直接使用 `packages/y900-audio-firmware` 或仓库文件。
+公开 release [`y900-device-support-20261226`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226) 已同步为同一 2026-12-28 拓扑（`18a77d58…`，`y900-audio-firmware 1.0.0-8` 与 `y900-audio-firmware.tar.zst`）；也可直接使用 `packages/y900-audio-firmware` 或仓库文件。
 
 ## Files
 

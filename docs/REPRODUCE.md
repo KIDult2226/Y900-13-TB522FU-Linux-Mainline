@@ -513,11 +513,13 @@ sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 ```
 
 Release 中包含的 Y900 硬件/服务包（版本随 release 更新，可用 `pacman -Q` 核对）：
-`braun`、`dux-camera`、`y900-fd-3a`、`y900-porting-services`、
+`braun`、`dux-camera`、`y900-fd-3a`、`y900-ipe-3a`、`v4l2loopback-y900`、`y900-porting-services`、
 `power-profiles-daemon`、`y900-dolby-dap`、`y900-audio-firmware`、
 `tb522fu-desktop-policy`、`dux-lenovo-extras`；以及 `y900-cdsp-firmware.tar.zst`、
 `y900-npu-runtime.tar.zst`、`y900-audio-firmware.tar.zst`、`tb522fu-camera-loom10.service`。
-这些包默认把相机 broker 切到 FD 后端（`y900-fd-3a` 的 modprobe/broker drop-in）；
+`y900-fd-3a` 提供 FD 默认 modprobe/broker drop-in；`y900-ipe-3a 0.3.7-6` 在静态相机 DT 可用时
+安装/升级自动启用 IPE 预览 Mode1（`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住
+opt-out）；`v4l2loopback-y900 0.15.4-3` 模块绑定 `7.4.0-rc7-tb522fu-loom10` ABI。
 不需要私有 `y900-local-pkgs`、`[y900-local]` 源或 `build-inputs`。若已有旧手工文件
 导致 `pacman -U` 报 `exists in filesystem`，用 release 内 `safe_pacman_install.py`：
 
@@ -594,10 +596,11 @@ PAM 配置 `gaze-dux-face` 随 Dux Shell 提供；未安装 Gaze 或 HWKM 基础
 #### 2.9.2 音频
 
 - 内核 `y900/audio` 已在 Image 中；DTB 六路最大音量 1023，UCM/拓扑在 `flash/arch/overlay`（首启已装）。
-- 用户态原厂 Dolby DAP2（公开 release `y900-device-support-*` 已带
-  `y900-dolby-dap-*.pkg.tar.zst`，2.9.0 安装脚本会安装；也可从仓库
-  `packages/y900-dolby-dap/` + `audio/dolby-dap/` 了解/重建）：提供
-  `y900-dolby.service`，保留 `y900.internal.stockdax` 节点；源码/桥接/参数/回退见
+- 用户态原厂 Dolby DAP3（公开 release `y900-device-support-*` 已带
+  `y900-dolby-dap-1.0.0-6-*.pkg.tar.zst`，2.9.0 安装脚本会安装；也可从仓库
+  `packages/y900-dolby-dap/` + `audio/dolby-dap/` 了解/重建）：8 动态 profile + 3 legacy
+  （共 11 文件）、SIGHUP 实时热切 + 原子持久 symlink、PipeWire 扬声器 sink pregain 同步；
+  提供 `y900-dolby.service`，保留 `y900.internal.stockdax` 节点；源码/桥接/参数/回退见
   [`audio/dolby-dap/README.md`](../audio/dolby-dap/README.md)。当前参考机
   `y900-dolby.service` enabled、`y900-stockdax.service` disabled（保留回退）；最终桌面
   登录听感与旋转 profile 联动待用户验收。回退：

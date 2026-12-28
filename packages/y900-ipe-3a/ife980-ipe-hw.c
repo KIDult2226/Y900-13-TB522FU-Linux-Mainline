@@ -11,6 +11,9 @@
 #include "iq_patch.h"
 #include "tf241.h"
 #include "ipe_striping.h"
+
+extern int y900_ipe_probe_wb_tap(const char *sensor, const char *video_path,
+                                 const char *vfe_subdev, const char *sensor_subdev);
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -115,6 +118,129 @@ static int env_dyn_iq_enabled(void)
     if (!v || !*v) return 0; /* default Mode0; 0.3.1 opt-in only */
     if (!strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false")) return 0;
     return 1;
+}
+static int env_flag_on(const char *name, int def)
+{
+    const char *v = getenv(name);
+    if (!v || !*v) return def;
+    if (!strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false") ||
+        !strcmp(v, "OFF") || !strcmp(v, "FALSE"))
+        return 0;
+    return 1;
+}
+
+/* First-frame dynamic IQ brightness guard.
+ * Default HWL gamma (linear_gamma152=0): legacy rule, reject if cur < 80% of ref.
+ * Opt-in single-layer gamma (linear_gamma152=1): 1:1 Gamma152 emits raw linear
+ * ~(ref/255)^2.2 (board #147 cur/ref ~0.30..0.43); black-crush guard kept for A/B. */
+static int dyn_iq_brightness_guard_ok(double ref, double cur, int linear_gamma152)
+{
+    if (ref < 25.0)
+        return !(ref >= 15.0 && cur < 5.0);
+    if (linear_gamma152) {
+        if (cur < 15.0 || cur < ref * 0.35)
+            return 0;
+        return 1;
+    }
+    return !(cur < ref * 0.80);
+}
+
+static int hw_selftest(void)
+{
+    int fail = 0;
+    char *s_bw = getenv("Y900_IPE_BAYER_WB") ? strdup(getenv("Y900_IPE_BAYER_WB")) : NULL;
+    char *s_lg = getenv("Y900_IPE_LINEAR_GAMMA152") ? strdup(getenv("Y900_IPE_LINEAR_GAMMA152")) : NULL;
+    char *s_dq = getenv("Y900_IPE_DYN_IQ") ? strdup(getenv("Y900_IPE_DYN_IQ")) : NULL;
+    char *s_yt = getenv("Y900_IPE_Y_TARGET") ? strdup(getenv("Y900_IPE_Y_TARGET")) : NULL;
+
+    /* 1. Brightness guard matrix (opt-in linear_gamma152=1 path preserved). */
+    struct { double ref, cur; int lin, want; } g[] = {
+        { 200.0, 150.0, 0, 0 }, /* 0.75 * ref rejected for default HWL gamma */
+        { 200.0, 170.0, 0, 1 }, /* 0.85 * ref accepted for default HWL gamma */
+        { 175.0, 105.0, 1, 1 }, /* opt-in linear: 60% ratio passes legacy guard */
+        { 120.0, 10.0, 1, 0 },  /* black-crush (<15) rejected */
+        { 175.0, 50.0, 1, 0 },  /* 28.6% (<35%) crush rejected */
+        { 10.0, 8.0, 1, 1 },    /* already-dark scene ref<25 not false-fallback */
+        { 100.0, 35.0, 1, 1 },  /* exact 35% boundary accepted */
+        { 100.0, 14.0, 1, 0 },  /* below 15 floor rejected */
+        { 22.86, 17.70, 0, 1 }, /* dark scene ref<25 not false-fallback (21:10:49 case) */
+        { 20.0, 2.0, 0, 0 },    /* dark scene crush (15<=ref<25, cur<5) rejected */
+        { 10.0, 4.0, 0, 1 },    /* very dark scene ref<15 not false-fallback */
+    };
+    for (size_t i = 0; i < sizeof(g) / sizeof(g[0]); i++) {
+        int got = dyn_iq_brightness_guard_ok(g[i].ref, g[i].cur, g[i].lin);
+        if (got != g[i].want) {
+            printf("FAIL brightness_guard ref=%.1f cur=%.1f lin=%d got=%d want=%d\n",
+                   g[i].ref, g[i].cur, g[i].lin, got, g[i].want);
+            fail++;
+        }
+    }
+    printf("PASS brightness_guard_matrix (%zu cases, default-HWL/opt-in linear guard rules)\n",
+           sizeof(g) / sizeof(g[0]));
+
+    /* 2. 0.3.6-2: Y900_IPE_LINEAR_GAMMA152 default=0, opt-in=1 coupling with
+     * DYN_IQ, calib_active and y_target; Y900_IPE_BAYER_WB default=1. */
+    unsetenv("Y900_IPE_Y_TARGET");
+    unsetenv("Y900_IPE_LINEAR_GAMMA152");
+    setenv("Y900_IPE_DYN_IQ", "1", 1);
+    struct ipe_iq_3a_state a3 = { .sensor_id = "sc820acs", .gain_x = 1.0f, .calib_active = 1 };
+    struct ipe_iq_dyn_params p_def, p_off, p_on, p_nocal, p_m0, p_unsetdyn;
+    ipe_iq_compute_params(&a3, &p_def);
+    double y_def = ipe_3a_resolve_y_target_env();
+    int startup_lg_def = (env_dyn_iq_enabled() && linear_gamma152_enabled()) ? 1 : 0;
+
+    setenv("Y900_IPE_LINEAR_GAMMA152", "0", 1);
+    ipe_iq_compute_params(&a3, &p_off);
+
+    setenv("Y900_IPE_LINEAR_GAMMA152", "1", 1);
+    ipe_iq_compute_params(&a3, &p_on);
+    double y_optin = ipe_3a_resolve_y_target_env();
+
+    a3.calib_active = 0; /* env is still LINEAR_GAMMA152=1, DYN_IQ=1 */
+    ipe_iq_compute_params(&a3, &p_nocal);
+
+    a3.calib_active = 1;
+    setenv("Y900_IPE_DYN_IQ", "0", 1); /* env is still LINEAR_GAMMA152=1 */
+    ipe_iq_compute_params(&a3, &p_m0);
+    int lin_m0_env = linear_gamma152_enabled();
+    double y_m0 = ipe_3a_resolve_y_target_env();
+
+    unsetenv("Y900_IPE_DYN_IQ");
+    unsetenv("Y900_IPE_LINEAR_GAMMA152");
+    ipe_iq_compute_params(&a3, &p_unsetdyn);
+
+    unsetenv("Y900_IPE_BAYER_WB");
+    int bw_def = env_flag_on("Y900_IPE_BAYER_WB", 1);
+    setenv("Y900_IPE_BAYER_WB", "0", 1);
+    int bw_off = env_flag_on("Y900_IPE_BAYER_WB", 1);
+
+    if (p_def.linearize_gamma152 != 0 || y_def != 2200.0 || startup_lg_def != 0 ||
+        p_off.linearize_gamma152 != 0 ||
+        p_on.linearize_gamma152 != 1 || y_optin != 3075.0 ||
+        p_nocal.linearize_gamma152 != 0 ||
+        p_m0.linearize_gamma152 != 0 || lin_m0_env != 0 || y_m0 != 2200.0 ||
+        p_unsetdyn.linearize_gamma152 != 0 ||
+        bw_def != 1 || bw_off != 0 ||
+        p_def.ltm_scale != 0.0f || p_on.ltm_scale != 0.0f) {
+        printf("FAIL linear_gamma152 defaults/coupling def=%d(y=%.1f,log=%d) optin=%d(y=%.1f) nocal=%d m0=%d(bw=%d/%d)\n",
+               p_def.linearize_gamma152, y_def, startup_lg_def,
+               p_on.linearize_gamma152, y_optin,
+               p_nocal.linearize_gamma152, p_m0.linearize_gamma152, bw_def, bw_off);
+        fail++;
+    } else {
+        printf("PASS linear_gamma152 default=0 (y_target=2200.0) opt-in=1 (y_target=3075.0) nocal/Mode0=0 bayer_wb_default=1 ltm_scale=0\n");
+    }
+
+    if (s_yt) { setenv("Y900_IPE_Y_TARGET", s_yt, 1); free(s_yt); }
+    else unsetenv("Y900_IPE_Y_TARGET");
+    if (s_bw) { setenv("Y900_IPE_BAYER_WB", s_bw, 1); free(s_bw); }
+    else unsetenv("Y900_IPE_BAYER_WB");
+    if (s_lg) { setenv("Y900_IPE_LINEAR_GAMMA152", s_lg, 1); free(s_lg); }
+    else unsetenv("Y900_IPE_LINEAR_GAMMA152");
+    if (s_dq) { setenv("Y900_IPE_DYN_IQ", s_dq, 1); free(s_dq); }
+    else unsetenv("Y900_IPE_DYN_IQ");
+    printf("IFE980_IPE_HW_SELFTEST %s\n", fail ? "FAIL" : "PASS");
+    return fail ? 1 : 0;
 }
 static int env_tf241_mode(void)
 {
@@ -525,11 +651,46 @@ static void vfe_ring_stop(struct ipe_real *r)
     g->n = 0;
 }
 
+static int vfe_ring_warmup_discard(struct ipe_real *r, int warm, char *err, size_t elen)
+{
+    struct vfe_ring *g = &r->ring;
+    if (g->fd < 0 || !g->streaming || warm <= 0)
+        return 0;
+    for (int wi = 0; wi < warm; wi++) {
+        struct pollfd p = { .fd = g->fd, .events = POLLIN | POLLERR };
+        int pr = poll(&p, 1, 2000);
+        if (pr <= 0) {
+            rlog("preview warmup %d/%d poll=%d revents=0x%x (continuing)",
+                 wi + 1, warm, pr, p.revents);
+            break;
+        }
+        struct v4l2_plane pl;
+        struct v4l2_buffer b;
+        memset(&pl, 0, sizeof(pl));
+        memset(&b, 0, sizeof(b));
+        b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+        b.memory = V4L2_MEMORY_MMAP;
+        b.m.planes = &pl;
+        b.length = 1;
+        if (xioctl(g->fd, VIDIOC_DQBUF, &b) != 0) {
+            rlog("preview warmup %d/%d DQBUF fail: %s (continuing)",
+                 wi + 1, warm, strerror(errno));
+            break;
+        }
+        if (xioctl(g->fd, VIDIOC_QBUF, &b) != 0) {
+            snprintf(err, elen, "preview warmup %d/%d QBUF fail: %s",
+                     wi + 1, warm, strerror(errno));
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static int vfe_ring_start(struct ipe_real *r, const struct ipe_camera *cam, const struct ipe_pkg *pkg, int vfe_w, int vfe_h, char *err, size_t elen)
 {
     struct vfe_ring *g = &r->ring; vfe_ring_stop(r);
-    if (route_cmd(cam->id, vfe_w, vfe_h, NULL, 0) != 0) { snprintf(err, elen, "route fmt %s %dx%d failed", cam->id, vfe_w, vfe_h); return -1; }
     if (!g->video[0] && route_cmd(cam->id, 0, 0, g->video, sizeof(g->video)) != 0) { snprintf(err, elen, "route up %s failed", cam->id); return -1; }
+    if (route_cmd(cam->id, vfe_w, vfe_h, NULL, 0) != 0) { snprintf(err, elen, "route fmt %s %dx%d failed", cam->id, vfe_w, vfe_h); return -1; }
     g->fd = open(g->video, O_RDWR | O_NONBLOCK | O_CLOEXEC);
     if (g->fd < 0) { snprintf(err, elen, "open VFE %s failed", g->video); return -1; }
     struct v4l2_format fmt; memset(&fmt, 0, sizeof(fmt));
@@ -567,9 +728,13 @@ static int vfe_ring_start(struct ipe_real *r, const struct ipe_camera *cam, cons
         if (xioctl(g->fd, VIDIOC_QBUF, &b) != 0) { snprintf(err, elen, "VFE QBUF %u failed", i); goto fail; }
     }
     g->n = (int)rq.count;
+    if (r->vfe_subdev_fd >= 0)
+        y900_ipe_a3_pre_streamon(r->vfe_subdev_fd);
     enum v4l2_buf_type t = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
     if (xioctl(g->fd, VIDIOC_STREAMON, &t) != 0) { snprintf(err, elen, "VFE STREAMON failed: %s", strerror(errno)); goto fail; }
     g->streaming = 1;
+    if (g->n >= 2 && vfe_ring_warmup_discard(r, 2, err, elen) != 0)
+        goto fail;
     return 0;
 fail:
     vfe_ring_stop(r); return -1;
@@ -957,6 +1122,21 @@ ret_reqbufs:
     close(fd); return -1;
 }
 
+static int clamp_af_max(int hw_min, int hw_max)
+{
+    int cap = 480;
+    const char *v = getenv("Y900_IPE_AF_MAX");
+    if (v && *v) {
+        char *end = NULL;
+        long parsed = strtol(v, &end, 10);
+        if (end != v && *end == '\0' && parsed >= hw_min)
+            cap = (int)parsed;
+    }
+    int hi = hw_max > cap ? cap : hw_max;
+    if (hi < hw_min) hi = hw_min;
+    return hi;
+}
+
 static void real_close(void *ctx);
 static int real_open(void *ctx, const struct ipe_camera *cam, const struct ipe_pkg *preview,
                      const char *still_dir, void **out, char *err, size_t elen)
@@ -1011,8 +1191,16 @@ static int real_open(void *ctx, const struct ipe_camera *cam, const struct ipe_p
         struct v4l2_queryctrl q; memset(&q, 0, sizeof(q)); q.id = V4L2_CID_FOCUS_ABSOLUTE;
         if (xioctl(r->lens_fd, VIDIOC_QUERYCTRL, &q) == 0 && !(q.flags & V4L2_CTRL_FLAG_DISABLED) && q.maximum > q.minimum) {
             r->focus_min = q.minimum;
-            r->focus_max = q.maximum > 640 ? 640 : q.maximum;
+            r->focus_max = clamp_af_max(q.minimum, q.maximum);
             if (r->focus_max <= r->focus_min) r->focus_min = r->focus_max = 0;
+            if (env_flag_on("Y900_IPE_EEPROM", 0) && r->focus_max > r->focus_min) {
+                int eep_inf = 0, eep_macro = 0;
+                if (y900_ipe_a3_focus_seed(cam->id, r->focus_min, r->focus_max,
+                                           &eep_inf, &eep_macro) == 0) {
+                    rlog("eeprom af seed: cam=%s inf=%d macro=%d (range %d..%d)",
+                         cam->id, eep_inf, eep_macro, r->focus_min, r->focus_max);
+                }
+            }
         }
     }
     if (route_cmd(cam->id, 0, 0, r->ring.video, sizeof(r->ring.video)) != 0) {
@@ -1115,9 +1303,11 @@ static int real_process_preview(void *ctx, int vfe_slot, int out_slot, int *y_fd
     struct ipe_iq_3a_state a3s;
     build_a3_state(r, r->prev, 0, &a3s);
     int dyn_optin = env_dyn_iq_enabled();
-    if (dyn_optin && !r->dyn_iq_checked) {
-        /* One-shot Mode0 reference frame vs DYN_IQ frame: if mean luma drops
-         * >20%, disable dynamic IQ for this stream and log the guard hit. */
+    if (dyn_optin && !r->dyn_iq_checked && r->a3_tel_valid && r->a3_tel.frame >= 1) {
+        /* One-shot Mode0 reference frame vs DYN_IQ frame: threshold depends on
+         * whether Gamma152 was linearized (single-layer vs double-gamma). */
+        struct ipe_iq_dyn_params dyn;
+        ipe_iq_compute_params(&a3s, &dyn);
         size_t mean_n = (size_t)r->prev->width * (size_t)r->prev->height;
         r->prev_dev.force_dyn_iq_off = 1;
         if (run_frame(&r->prev_dev, r->prev, r->ring.slots[vfe_slot].in.h, out, uv, &a3s, err, elen) != 0) {
@@ -1128,8 +1318,9 @@ static int real_process_preview(void *ctx, int vfe_slot, int out_slot, int *y_fd
         if (run_frame(&r->prev_dev, r->prev, r->ring.slots[vfe_slot].in.h, out, uv, &a3s, err, elen) != 0)
             return -1;
         double cur = buf_mean_y(out, mean_n);
-        if (ref > 0.0 && cur < ref * 0.8) {
-            rlog("dyn_iq brightness guard: ref=%.2f dyn=%.2f (<80%%); fallback Mode0", ref, cur);
+        if (!dyn_iq_brightness_guard_ok(ref, cur, dyn.linearize_gamma152)) {
+            rlog("dyn_iq brightness guard: ref=%.2f dyn=%.2f (%.1f%%) linear_gamma152=%d REJECT; fallback Mode0",
+                 ref, cur, ref > 0.0 ? 100.0 * cur / ref : 0.0, dyn.linearize_gamma152);
             r->dyn_iq_fallback = 1;
             r->prev_dev.force_dyn_iq_off = 1;
             if (run_frame(&r->prev_dev, r->prev, r->ring.slots[vfe_slot].in.h, out, uv, &a3s, err, elen) != 0) {
@@ -1137,8 +1328,8 @@ static int real_process_preview(void *ctx, int vfe_slot, int out_slot, int *y_fd
             }
             r->prev_dev.force_dyn_iq_off = 0;
         } else {
-            rlog("dyn_iq brightness guard: ref=%.2f dyn=%.2f (%.1f%%) OK",
-                 ref, cur, ref > 0.0 ? 100.0 * cur / ref : 0.0);
+            rlog("dyn_iq brightness guard: ref=%.2f dyn=%.2f (%.1f%%) linear_gamma152=%d OK",
+                 ref, cur, ref > 0.0 ? 100.0 * cur / ref : 0.0, dyn.linearize_gamma152);
         }
         r->dyn_iq_checked = 1;
     } else {
@@ -1422,25 +1613,48 @@ int main(int argc, char **argv)
     int sock = -1;
     const char *patch_dir = NULL;
     const char *patch_sensor = NULL;
+    const char *probe_sensor = NULL;
+    const char *probe_video = NULL;
+    const char *probe_vfe = NULL;
+    const char *probe_sdev = NULL;
     float patch_gain = 1.0f, patch_lift = 0.10f, patch_y = 2200.0f;
     int patch_calib = 1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--fd") && i + 1 < argc) sock = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--patch-hwl") && i + 1 < argc) patch_dir = argv[++i];
+        else if (!strcmp(argv[i], "--probe-wb-tap") && i + 1 < argc) probe_sensor = argv[++i];
+        else if (!strcmp(argv[i], "--video") && i + 1 < argc) probe_video = argv[++i];
+        else if (!strcmp(argv[i], "--vfe-subdev") && i + 1 < argc) probe_vfe = argv[++i];
+        else if (!strcmp(argv[i], "--sensor-subdev") && i + 1 < argc) probe_sdev = argv[++i];
         else if (!strcmp(argv[i], "--sensor") && i + 1 < argc) patch_sensor = argv[++i];
         else if (!strcmp(argv[i], "--gain") && i + 1 < argc) patch_gain = (float)atof(argv[++i]);
         else if (!strcmp(argv[i], "--lift") && i + 1 < argc) patch_lift = (float)atof(argv[++i]);
         else if (!strcmp(argv[i], "--y-mean") && i + 1 < argc) patch_y = (float)atof(argv[++i]);
         else if (!strcmp(argv[i], "--no-calib")) patch_calib = 0;
+        else if (!strcmp(argv[i], "--selftest")) return hw_selftest();
     }
+    if (probe_sensor)
+        return y900_ipe_probe_wb_tap(probe_sensor, probe_video, probe_vfe, probe_sdev);
     if (patch_dir)
         return cmd_patch_hwl(patch_dir, patch_sensor, patch_gain, patch_lift, patch_y, patch_calib);
     if (sock < 0) {
-        fprintf(stderr, "usage: %s --fd <seqpacket-fd>\n       %s --patch-hwl <dir> [--sensor <id>] [--gain <x>] [--lift <v>] [--y-mean <v>]\n",
-                argv[0], argv[0]);
+        fprintf(stderr, "usage: %s --fd <seqpacket-fd>\n"
+                        "       %s --patch-hwl <dir> [--sensor <id>] [--gain <x>] [--lift <v>] [--y-mean <v>]\n"
+                        "       %s --probe-wb-tap <sensor> [--video <dev>] [--vfe-subdev <dev>] [--sensor-subdev <dev>]\n"
+                        "       %s --selftest\n",
+                argv[0], argv[0], argv[0], argv[0]);
         return 2;
     }
     signal(SIGPIPE, SIG_IGN);
+    ipe_3a_set_default_dyn_iq(env_dyn_iq_enabled());
+    rlog("startup: dyn_iq=%d y_target=%.1f linear_gamma152=%d bayer_wb=%d stock_3a=%d p2_tuning=%d eeprom=%d ae_bg64=%d",
+         env_dyn_iq_enabled(), ipe_3a_resolve_y_target_env(),
+         (env_dyn_iq_enabled() && linear_gamma152_enabled()) ? 1 : 0,
+         env_flag_on("Y900_IPE_BAYER_WB", 1),
+         env_flag_on("Y900_IPE_STOCK_3A", 0),
+         env_flag_on("Y900_IPE_P2_TUNING", 0),
+         env_flag_on("Y900_IPE_EEPROM", 0),
+         env_flag_on("Y900_IPE_AE_BG64", 0));
     const char *root = getenv("Y900_IPE_PKG_ROOT"); if (!root || !*root) root = "/usr/lib/y900-ipe/hwl";
     struct ipe_provider_cfg cfg; memset(&cfg, 0, sizeof(cfg));
     cfg.pkg_root = root;

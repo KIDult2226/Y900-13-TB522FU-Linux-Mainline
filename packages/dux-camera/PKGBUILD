@@ -3,7 +3,7 @@
 # Source cache is staged at ~/.cache/y900-daily/apps/dux-camera/src/dux-camera-src.tar.zst
 # and listed in inventory.json local_sources; see BUILD.md for regeneration.
 pkgname=dux-camera
-pkgver=0.1.0.r46.gcd138e8
+pkgver=0.1.0.r47.g8cf420e
 pkgrel=1
 pkgdesc='Dux native Y900 camera with async system broker, zero-copy preview ring and Iris hardware encoder'
 arch=('aarch64')
@@ -33,7 +33,7 @@ makedepends=(
   'qt6-declarative'
 )
 source=('dux-camera-src.tar.zst')
-sha256sums=('bf89c0a785d5b0c59c0ead293a52843686365527b09c5de0f57e5ba0d652424e')
+sha256sums=('d0df9bc5f7364665e7b3e887163d57d11411afa673ba49ad2252dad462cbf229')
 
 build() {
   cd "$srcdir/dux-camera"

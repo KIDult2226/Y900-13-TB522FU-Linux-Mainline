@@ -12,9 +12,10 @@ Installs the TB522FU stock low-latency speaker topology firmware used by the
 - Size: 28,280 bytes
 - SHA-256: `18a77d5851dc16e75f570367f84c56d74f0a83e21a77665fce033fd80c88402b`
 - Public source: <https://github.com/KIDult2226/y900-porting/tree/main/audio/firmware>
-  (the PKGBUILD pins an immutable raw commit; older release
-  `y900-device-support-20261226` predates this build. Y900/TB522FU-only, no
-  per-unit serial/calibration).
+  (the PKGBUILD pins an immutable raw commit; release
+  `y900-device-support-20261226` now ships this 28,280 B 642c topology as
+  `y900-audio-firmware-1.0.0-8` and in `y900-audio-firmware.tar.zst`.
+  Y900/TB522FU-only, no per-unit serial/calibration).
 - Built from `TB522FU-full.m4 --iir` with the deep-buffer SKTune/awinic
   payload `642c01f2...` extracted from ACDB subgraph `0xb0000008`, plus the full
   companion chain `SAL 0x4012` -> `SP_RX` -> `SPLITTER 0x418e` and

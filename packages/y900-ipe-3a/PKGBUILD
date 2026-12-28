@@ -5,9 +5,9 @@
 # y900-ipe-assets.tar.zst; ife980-ipe-hw and ipe-rotate-jpeg are built from
 # vendored sources here.
 pkgname=y900-ipe-3a
-pkgver=0.3.4
-pkgrel=2
-pkgdesc='Y900 Qualcomm IPE still capture and persistent preview provider (downstream camera modules, tuned HWL, dynamic IQ/TF241, 3A+VFE->IPE->qcom-jenc)'
+pkgver=0.3.7
+pkgrel=6
+pkgdesc='Y900 Qualcomm IPE still capture and persistent preview provider (downstream camera modules, tuned HWL, dynamic IQ/TF241, opt-in Stock 3A worker, P2 tuning/EEPROM/AE_BG64/CAF_SEQ)'
 arch=('aarch64')
 url='local://y900-ipe-3a'
 license=('GPL-2.0-only' 'proprietary')
@@ -41,39 +41,55 @@ source=(
   'ipe_striping.c'
   'ipe_striping.h'
   'uapi-media.tar.zst'
+  'stock_3a_ipc.h'
+  'stock_3a_client.c'
+  'extract-y900-stock-3a.sh'
+  'y900_p2_tuning.h'
+  'y900_eeprom_parse.h'
+  'y900_eeprom_parse.c'
+  'y900-stock-3a-bionic-0.3.7.4.tar.zst'
 )
 sha256sums=(
-  'dee29e775f1462f0266736c365dd2019489207fcc584bed2b7f8b67efa47228c'
+  '2ae19b9d5562e9830dc3429797a531804a564736eb0db27e6ef4943c47e21bee'
   '005412cd8b6c82b40c9271b1122c91429afd8741a68de1f4dd6122531205689d'
   'f7e6466a0a91756be123c764503e2cea3d296cc362ba653e24fd062781510ee1'
   'f0250bed17e733512f010aa19228523e6724ac246569b984110f553625c4e570'
-  'bf9ef1117ac6685bdd21dddcb1328db1ed0bc92418ea73e5923903215d4feefa'
-  '73581aae02e836115b114ba775a4ab06c75196a01956e74ed9746fefca0789e7'
+  'c3b10dc59f40a41a9268a37105ed07996f8d7062f4881358029cc318241f0a11'
+  '3446bd790db31001b2acb0c1641dd27b22b0aaa3b751b937fbbee181bc0dac83'
   'c6f163b85eefabe9498b52c5c5bd7d127e43b99c8ce4c9fe247759f9deb3ce8f'
   'd06864332ddd39f06cc333b19a00112692ecd4c058c784c53eea070603156e34'
-  '4d0a74d8c220708ffea23836b0d169b8396763d0ec82569bc257746dd8fd8975'
-  '22fda95d8a09204e14fb114346789753d26e541461f6573a1894a1b311fbca78'
+  'b2039fa83659d711dfc174b4956250dffe4ff5dfd044ca29d433fb3b29cdfc03'
+  '0e80d20837607727773cd023d05b9f86f86ceab1b3e319760501c86ae94e6339'
   '39efa390d1f0ef941b77cc2b6312d448ebc43cef738a4625787bcb04c1bc60bd'
   'adf988f5f5a4df2e3dedcfc37e45b4180192df9946c11569f57afe51ea7698e6'
   '2ee8bfe01f252c9196c7e11f384d71e95cdd0b6970885d7b2f13b866f081020a'
   '8f38d01d6c77223e34eb20ebd1df1a979e602891125ea96a6558029da3cd6b98'
-  'cb1b3a22b62a3e5a40f3bcfffec2af1d7c89be482118412cb1c0cc53fe0b5af7'
-  '412cc1e1c20380f144737bb5914c794603abeb84d849e79b3f27d0a19ffe7e2c'
+  'b8009b3765e936f2893fbefd0c49893ea6aeefbd4209a5addd19af138843a0a5'
+  '2dbeb0eb39caa145831a33a7780dc4156ca830fe453321b7773630d30c77c1e8'
   '4199ff03a56a086fb28db0286a39de0081745f58a09197185d6e36f0dbed5cfd'
-  '6e792cf9dab34f5db99a7102a3871f00689f471de5ef1cf6109c0f598a2ba532'
-  '7365a7bfda2be46cb4569cb2dd6074b05741f102fdd4065d1ca2cffdb2a65d9b'
+  '49838b1aecaf5169c72e432a723d5c5e11ed73ca145c79b760793108cda09596'
+  'd0ceb487366dc670bfc4cf315d5ef2e5a91734aa0a9d4221d16542c728bc1216'
   'b67dbb7a2a8a4a80571ab63cc5fa34d5395e1da5dfbe4705dbd4c198be3c7dbe'
   '79b52bb42aef11203c0745d5ea479f2a20ca1ac885523471f23eb199037e7dc1'
   '865be67fc19f837263b6afdaa8481881194f0ec52292599b592f681c854f4b2c'
   '90ccb6bd51f86d3724350756479d154d53dacd0fdcdeba2de71a93c14dab1dd1'
   '625a679d4327b0b4664ad6e25f2af185c8d11a84d02d18c9df66e4d37fc22630'
+  '58958709e0908acc76c404b95bf0fad9a945889eca0922a787d9a5909dadb04d'
+  '69305f92ac064c169bd5ec639394e1f21628e5a814432a396c8b93c0f5f5eee1'
+  '827c68a17c1c6f7d2d3d9107d5ef1cfdd0ce09e1ddedc82f8df6be19dd73acff'
+  '8233598ffff157462b13ab16016dbb7c758c657c094dea616e50a4cd9323b284'
+  '4176cbd6c35ca5b9e71aab4d8af050b7afccd62bdd68125bcb496fca23cd1cc6'
+  'e3e3d0d85126c28975207463b02185904369a0fbba42d5a5d352805aec436867'
+  '8d267c1739ae3ca304effe87c43523b6679e8bf6c030983fe31bdac4fd38179c'
 )
 build() {
   cd "$srcdir"
   bash -n y900-ipe
+  bash -n extract-y900-stock-3a.sh
   tar --zstd -xf uapi-media.tar.zst -C "$srcdir"
   cc -O2 -Wall -Wextra -Iuapi -DIPE_3A_NO_MAIN \
     ife980-ipe-hw.c ipe_still_crop.c ipe_provider.c ipe_pkg.c fd_gpu.c ipe_3a.c \
+    stock_3a_client.c y900_eeprom_parse.c \
     iq_patch.c tf241.c ipe_striping.c \
     -o ife980-ipe-hw -lturbojpeg -lm -ldl -pthread
   cc -O2 -Wall -Wextra ipe-rotate-jpeg.c -o ipe-rotate-jpeg -lturbojpeg
@@ -83,17 +99,22 @@ package() {
   install -Dm755 y900-ipe "$pkgdir/usr/bin/y900-ipe"
   install -Dm755 ipe-rotate-jpeg "$pkgdir/usr/lib/y900-ipe/bin/ipe-rotate-jpeg"
   install -Dm755 ife980-ipe-hw "$pkgdir/usr/lib/y900-ipe/bin/ife980-ipe-hw"
+  install -Dm755 extract-y900-stock-3a.sh "$pkgdir/usr/lib/y900-ipe/bin/extract-y900-stock-3a.sh"
   install -Dm644 ipe-rotate-jpeg.c "$pkgdir/usr/share/y900-ipe-3a/ipe-rotate-jpeg.c"
   install -dm755 "$pkgdir/usr/share/y900-ipe-3a/src" "$pkgdir/usr/share/y900-ipe-3a/uapi/media"
   install -m644 ife980-ipe-hw.c ipe_still_crop.c ipe_still_crop.h ipe_provider.c ipe_provider.h ipe_pkg.c ipe_pkg.h \
     fd_gpu.c fd_gpu.h ipe_3a.c ipe_3a_lib.h y900_fd_calib.h \
+    stock_3a_ipc.h stock_3a_client.c y900_p2_tuning.h y900_eeprom_parse.h y900_eeprom_parse.c \
     iq_patch.c iq_patch.h tf241.c tf241.h ipe_striping.c ipe_striping.h \
     -t "$pkgdir/usr/share/y900-ipe-3a/src"
   install -m644 uapi/media/*.h "$pkgdir/usr/share/y900-ipe-3a/uapi/media"
   install -Dm644 README.md "$pkgdir/usr/share/doc/y900-ipe-3a/README.md"
-  mkdir -p "$pkgdir/usr/lib/y900-ipe"
+  mkdir -p "$pkgdir/usr/lib/y900-ipe" "$pkgdir/usr/lib/y900-ipe/stock-3a/runtime"
   tar --zstd --no-same-owner -xf y900-ipe-assets.tar.zst -C "$pkgdir/usr/lib/y900-ipe"
+  tar --zstd --no-same-owner -xf y900-stock-3a-bionic-0.3.7.4.tar.zst -C "$pkgdir/usr/lib/y900-ipe/stock-3a"
   chmod 755 "$pkgdir/usr/lib/y900-ipe/bin/"*
+  chmod 755 "$pkgdir/usr/lib/y900-ipe/stock-3a/stock_3a_worker"
+  chmod 644 "$pkgdir/usr/lib/y900-ipe/stock-3a/runtime/"*.so
   chmod 644 "$pkgdir/usr/lib/y900-ipe/modules/cam_ovl.ko" \
     "$pkgdir/usr/lib/y900-ipe/modules/camera_qcs9100.ko" \
     "$pkgdir/usr/lib/y900-ipe/cam-ipe-pcoff.dtbo"

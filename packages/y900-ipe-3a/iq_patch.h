@@ -131,6 +131,11 @@ int ipe_iq_patch_gamma152_linear(const struct ipe_iq_index *idx, uint8_t *dmi);
 int ipe_iq_patch_ltm203_curve(const struct ipe_iq_index *idx, uint8_t *dmi,
                               const uint8_t *orig_dmi, float scale);
 
+/* Env toggle Y900_IPE_LINEAR_GAMMA152 (default 0, 1 opts in, 0/off/false disables).
+ * Returns 0 whenever Y900_IPE_DYN_IQ=0 (Mode0).  Board #147: frozen HWL already
+ * re-encodes sRGB in Gamma152, so 1:1 Gamma152 emits raw linear (ref/255)^2.2. */
+int linear_gamma152_enabled(void);
+
 /* Compute smooth, bounded dynamic IPE680 IQ parameters from live 3A telemetry. */
 void ipe_iq_compute_params(const struct ipe_iq_3a_state *a3,
                            struct ipe_iq_dyn_params *out);

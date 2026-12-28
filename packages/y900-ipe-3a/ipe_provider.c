@@ -94,6 +94,8 @@ static int ipe_egl_slot_render(struct fd_gpu_egl_slot *s, int fx, int fy, unsign
 static void ipe_egl_slot_destroy(struct fd_gpu_egl_slot *s) { fd_gpu_egl_slot_destroy(s); }
 #endif
 
+#define IPE_AF_FINE_MAX 16
+
 struct ipe_stream {
     const struct ipe_camera *cam;
     struct ipe_pkg *pkg;
@@ -111,8 +113,15 @@ struct ipe_stream {
     int focus_auto_pending, focus_notify, focus_coarse_step;
     int focus_min, focus_max, focus_pos, focus_best_pos, focus_prev_pos;
     int focus_fine_pos, focus_fine_end, focus_fine_best;
+    int focus_coarse_samples, focus_coarse_drops;
+    int focus_fine_count;
+    int focus_fine_hist_pos[IPE_AF_FINE_MAX];
+    double focus_fine_hist_fom[IPE_AF_FINE_MAX];
     double focus_best_fom, focus_fine_fom;
     float focus_req_x, focus_req_y;
+    double caf_base_fom;
+    int caf_drop_frames;
+    uint64_t caf_last_focus_frame;
     uint64_t stream_frames;
 };
 
@@ -209,7 +218,7 @@ static int broker_slots(const struct ipe_provider *p);
 
 static const struct ipe_camera default_cams[] = {
     { "sc820acs", "hwl_sc820_1664", "hwl_sc820_3264_jenc", 1632, 1224, 1, 0 },
-    { "ov13b10", "hwl_ov13_1408", "hwl_ov13_4224_jenc", 1402, 1040, 0, 0 },
+    { "ov13b10", "hwl_ov13_1408", "hwl_ov13_4224_jenc", 1400, 1040, 0, 0 },
     { "ov02b10", "hwl_ov02_832", "hwl_ov02_1600_jenc", 800, 600, 0, 180 },
 };
 
@@ -238,6 +247,8 @@ static void stream_cleanup(struct ipe_provider *p)
         if (s->dev && p->cfg.backend && p->cfg.backend->close)
             p->cfg.backend->close(s->dev);
         s->dev = NULL;
+        if (s->a3 && p->cfg.a3 && p->cfg.a3->deinit)
+            p->cfg.a3->deinit(s->a3);
         free(s->a3); s->a3 = NULL; s->a3_ready = 0;
         if (s->pkg) { ipe_pkg_free(s->pkg); s->pkg = NULL; }
         if (p->slots_fd >= 0) { close(p->slots_fd); p->slots_fd = -1; }
@@ -321,10 +332,8 @@ static int open_stream(struct ipe_provider *p, const char *cam_id, int sock,
     s->out_uv_fd[0] = s->out_uv_fd[1] = -1;
     p->active = 1;
     p->pingpong = 0;
-    if (p->cfg.backend->start_preview(s->dev, s->active_w, s->active_h, s->src_w,
-                                      IPE_PREVIEW_RING_SLOTS, err, elen) != 0) {
-        stream_cleanup(p); return -1;
-    }
+    /* Initialize 3A and pre-program sensor/VFE controls before STREAMON so
+     * cold-boot VBLANK/exposure/gain and IQ blocks latch cleanly before frame 0. */
     if (p->cfg.a3 && p->cfg.a3->state_size) {
         s->a3 = calloc(1, p->cfg.a3->state_size);
         if (s->a3 && p->cfg.a3->init) {
@@ -339,6 +348,10 @@ static int open_stream(struct ipe_provider *p, const char *cam_id, int sock,
                 p->cfg.backend->update_a3(s->dev, &tel);
             }
         }
+    }
+    if (p->cfg.backend->start_preview(s->dev, s->active_w, s->active_h, s->src_w,
+                                      IPE_PREVIEW_RING_SLOTS, err, elen) != 0) {
+        stream_cleanup(p); return -1;
     }
     if (p->cfg.enable_gpu) {
         char gerr[256] = "";
@@ -391,6 +404,53 @@ int ipe_provider_open(struct ipe_provider *p, const char *cam_id, int sock,
     return open_stream(p, cam_id, sock, err, elen);
 }
 
+static int env_flag_default(const char *name, int def)
+{
+    const char *v = getenv(name);
+    if (!v || !*v) return def;
+    if (!strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false") ||
+        !strcmp(v, "OFF") || !strcmp(v, "FALSE"))
+        return 0;
+    return 1;
+}
+
+static int clamp_af_max(int hw_min, int hw_max)
+{
+    int cap = 480;
+    const char *v = getenv("Y900_IPE_AF_MAX");
+    if (v && *v) {
+        char *end = NULL;
+        long parsed = strtol(v, &end, 10);
+        if (end != v && *end == '\0' && parsed >= hw_min)
+            cap = (int)parsed;
+    }
+    int hi = hw_max > cap ? cap : hw_max;
+    if (hi < hw_min) hi = hw_min;
+    return hi;
+}
+
+static double measure_focus_fom(struct ipe_provider *p,
+                                const struct ipe_vfe_frame *f,
+                                float vx, float vy)
+{
+    struct ipe_stream *s = &p->st;
+    if (p->cfg.a3 && env_flag_default("Y900_IPE_HW_CAF", 1) &&
+        s->vfe_fd >= 0 && p->cfg.a3->caf_fom_roi && caf_roi_in_grid(vx, vy)) {
+        double caf = p->cfg.a3->caf_fom_roi(s->vfe_fd, vx, vy);
+        if (caf > 0.0)
+            return caf;
+    }
+    if (f && f->map && p->cfg.a3) {
+        if (p->cfg.a3->sharpness_roi)
+            return p->cfg.a3->sharpness_roi(f->map, s->active_w, s->active_h,
+                                            f->pitch, vx, vy);
+        if (p->cfg.a3->sharpness)
+            return p->cfg.a3->sharpness(f->map, s->active_w, s->active_h,
+                                        f->pitch);
+    }
+    return 0.0;
+}
+
 static void focus_finish(struct ipe_provider *p, int best_pos, int notify)
 {
     struct ipe_stream *s = &p->st;
@@ -403,6 +463,8 @@ static void focus_finish(struct ipe_provider *p, int best_pos, int notify)
     if (notify && p->sock >= 0)
         send_focused(p->sock, s->focus_req_x, s->focus_req_y, (uint32_t)best_pos);
     s->focus_active = 0; s->focus_state = 0; s->focus_notify = 0;
+    s->caf_base_fom = 0.0; s->caf_drop_frames = 0;
+    s->caf_last_focus_frame = s->stream_frames;
     p->stats.focus_count++;
 }
 
@@ -412,6 +474,7 @@ static int focus_start(struct ipe_provider *p, float x, float y, int notify, int
     struct ipe_stream *s = &p->st;
     int lo = 0, hi = 0;
     if (p->cfg.backend->focus_range) p->cfg.backend->focus_range(s->dev, &lo, &hi);
+    hi = clamp_af_max(lo, hi);
     if (hi <= lo) {
         s->focus_auto_pending = 0;
         if (notify && sock >= 0) send_focused(sock, x, y, 0);
@@ -419,9 +482,9 @@ static int focus_start(struct ipe_provider *p, float x, float y, int notify, int
     }
     if (x < 0.0f) x = 0.0f; else if (x > 1.0f) x = 1.0f;
     if (y < 0.0f) y = 0.0f; else if (y > 1.0f) y = 1.0f;
-    int cstep = (hi - lo) / 14;
-    if (cstep < 32) cstep = 32;
-    if (cstep > 48) cstep = 48;
+    int cstep = (hi - lo) / 15;
+    if (cstep < 24) cstep = 24;
+    if (cstep > 40) cstep = 40;
     s->focus_active = 1; s->focus_state = 1;
     s->focus_notify = notify ? 1 : 0;
     s->focus_auto_pending = 0;
@@ -431,6 +494,9 @@ static int focus_start(struct ipe_provider *p, float x, float y, int notify, int
     s->focus_pos = lo; s->focus_best_pos = lo; s->focus_best_fom = -1.0;
     s->focus_fine_pos = lo; s->focus_fine_end = lo; s->focus_fine_best = lo;
     s->focus_fine_fom = -1.0;
+    s->focus_coarse_samples = 0;
+    s->focus_coarse_drops = 0;
+    s->focus_fine_count = 0;
     s->focus_wait = 2;
     if (p->cfg.a3 && p->cfg.a3->set_ae_hold)
         p->cfg.a3->set_ae_hold(1);
@@ -447,41 +513,111 @@ static int focus_tick(struct ipe_provider *p, const struct ipe_vfe_frame *f)
     int flipy = (s->cam->rotate == 180) ? 1 : 0;
     float vx = flipx ? (1.0f - s->focus_req_x) : s->focus_req_x;
     float vy = flipy ? (1.0f - s->focus_req_y) : s->focus_req_y;
-    double fom = 0.0;
-    if (f->map && p->cfg.a3) {
-        if (p->cfg.a3->sharpness_roi)
-            fom = p->cfg.a3->sharpness_roi(f->map, s->active_w, s->active_h, f->pitch, vx, vy);
-        else if (p->cfg.a3->sharpness)
-            fom = p->cfg.a3->sharpness(f->map, s->active_w, s->active_h, f->pitch);
-    }
-    int cstep = s->focus_coarse_step > 0 ? s->focus_coarse_step : 40;
+    double fom = measure_focus_fom(p, f, vx, vy);
+    int cstep = s->focus_coarse_step > 0 ? s->focus_coarse_step : 32;
     if (s->focus_state == 1) {
-        if (fom > s->focus_best_fom) { s->focus_best_fom = fom; s->focus_best_pos = s->focus_pos; }
-        if (s->focus_pos + cstep <= s->focus_max) {
-            s->focus_pos += cstep;
-            if (p->cfg.backend->set_focus) p->cfg.backend->set_focus(s->dev, s->focus_pos);
-            s->focus_wait = 2;
+        s->focus_coarse_samples++;
+        if (fom > s->focus_best_fom) {
+            s->focus_best_fom = fom;
+            s->focus_best_pos = s->focus_pos;
+            s->focus_coarse_drops = 0;
+        } else if (s->focus_best_fom > 1e-3 && s->focus_coarse_samples >= 3 &&
+                   fom < s->focus_best_fom * 0.88) {
+            s->focus_coarse_drops++;
         } else {
-            s->focus_fine_pos = s->focus_best_pos - cstep;
-            if (s->focus_fine_pos < s->focus_min) s->focus_fine_pos = s->focus_min;
-            s->focus_fine_end = s->focus_best_pos + cstep;
-            if (s->focus_fine_end > s->focus_max) s->focus_fine_end = s->focus_max;
-            s->focus_fine_best = s->focus_fine_pos;
+            s->focus_coarse_drops = 0;
+        }
+        if (s->focus_coarse_drops >= 2 || s->focus_pos + cstep > s->focus_max) {
+            int fstart = s->focus_best_pos - cstep;
+            if (fstart < s->focus_min) fstart = s->focus_min;
+            int fend = s->focus_best_pos + cstep;
+            if (fend > s->focus_max) fend = s->focus_max;
+            int jump = abs(fstart - s->focus_pos);
+            s->focus_fine_pos = fstart;
+            s->focus_fine_end = fend;
+            s->focus_fine_best = fstart;
             s->focus_fine_fom = -1.0;
+            s->focus_fine_count = 0;
             if (p->cfg.backend->set_focus) p->cfg.backend->set_focus(s->dev, s->focus_fine_pos);
-            s->focus_wait = 1; s->focus_state = 2;
+            s->focus_wait = (jump > 80) ? 2 : 1;
+            s->focus_state = 2;
+        } else {
+            int next = s->focus_pos + cstep;
+            int jump = abs(next - s->focus_pos);
+            s->focus_pos = next;
+            if (p->cfg.backend->set_focus) p->cfg.backend->set_focus(s->dev, s->focus_pos);
+            s->focus_wait = (jump > 80) ? 2 : 1;
         }
     } else if (s->focus_state == 2) {
+        if (s->focus_fine_count < IPE_AF_FINE_MAX) {
+            s->focus_fine_hist_pos[s->focus_fine_count] = s->focus_fine_pos;
+            s->focus_fine_hist_fom[s->focus_fine_count] = fom;
+            s->focus_fine_count++;
+        }
         if (fom > s->focus_fine_fom) { s->focus_fine_fom = fom; s->focus_fine_best = s->focus_fine_pos; }
         if (s->focus_fine_pos + 8 <= s->focus_fine_end) {
             s->focus_fine_pos += 8;
             if (p->cfg.backend->set_focus) p->cfg.backend->set_focus(s->dev, s->focus_fine_pos);
             s->focus_wait = 1;
         } else {
-            focus_finish(p, s->focus_fine_best, s->focus_notify);
+            int final_pos = s->focus_fine_best;
+            int best_idx = -1;
+            double best_val = -1.0;
+            for (int i = 0; i < s->focus_fine_count; i++) {
+                if (s->focus_fine_hist_fom[i] > best_val) {
+                    best_val = s->focus_fine_hist_fom[i];
+                    best_idx = i;
+                }
+            }
+            if (best_idx > 0 && best_idx + 1 < s->focus_fine_count) {
+                final_pos = af_parabolic_peak(
+                    s->focus_fine_hist_pos[best_idx - 1], s->focus_fine_hist_fom[best_idx - 1],
+                    s->focus_fine_hist_pos[best_idx],     s->focus_fine_hist_fom[best_idx],
+                    s->focus_fine_hist_pos[best_idx + 1], s->focus_fine_hist_fom[best_idx + 1],
+                    s->focus_min, s->focus_max);
+            }
+            focus_finish(p, final_pos, s->focus_notify);
         }
     }
     return 0;
+}
+
+static void caf_monitor_tick(struct ipe_provider *p, const struct ipe_vfe_frame *f)
+{
+    struct ipe_stream *s = &p->st;
+    if (!env_flag_default("Y900_IPE_CAF_MONITOR", 0))
+        return;
+    if (s->focus_active || s->focus_auto_pending || s->stream_frames <= 30)
+        return;
+    int lo = 0, hi = 0;
+    if (p->cfg.backend && p->cfg.backend->focus_range)
+        p->cfg.backend->focus_range(s->dev, &lo, &hi);
+    hi = clamp_af_max(lo, hi);
+    if (hi <= lo)
+        return;
+    uint64_t since = s->stream_frames >= s->caf_last_focus_frame
+                         ? (s->stream_frames - s->caf_last_focus_frame) : 0;
+    if (s->caf_base_fom <= 0.0 && since >= 2) {
+        double fom = measure_focus_fom(p, f, 0.5f, 0.5f);
+        if (fom > 1e-3)
+            s->caf_base_fom = fom;
+        return;
+    }
+    if (since < 45 || s->caf_base_fom <= 0.0)
+        return;
+    double fom = measure_focus_fom(p, f, 0.5f, 0.5f);
+    if (fom < s->caf_base_fom * 0.70) {
+        s->caf_drop_frames++;
+        if (s->caf_drop_frames >= 5) {
+            s->caf_drop_frames = 0;
+            s->caf_base_fom = 0.0;
+            focus_start(p, 0.5f, 0.5f, 0, p->sock);
+        }
+    } else {
+        s->caf_drop_frames = 0;
+        if (fom > s->caf_base_fom)
+            s->caf_base_fom = fom;
+    }
 }
 
 int ipe_provider_step(struct ipe_provider *p)
@@ -506,7 +642,10 @@ int ipe_provider_step(struct ipe_provider *p)
     s->stream_frames++;
     if (s->focus_auto_pending && !s->focus_active && s->stream_frames >= 12)
         focus_start(p, 0.5f, 0.5f, 0, p->sock);
+    int was_focusing = s->focus_active;
     focus_tick(p, &f);
+    if (!was_focusing && !s->focus_active)
+        caf_monitor_tick(p, &f);
     int out_slot = p->pingpong & 1;
     p->pingpong ^= 1;
     int y_fd = -1, uv_fd = -1, src_w = s->src_w, src_h = s->src_h;

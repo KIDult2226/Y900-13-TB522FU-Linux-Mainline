@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static uint32_t rd32(const uint8_t *p)
@@ -33,6 +34,25 @@ static void wr16(uint8_t *p, uint16_t v)
 static float clampf(float v, float lo, float hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static int iq_env_flag(const char *name, int def)
+{
+    const char *v = getenv(name);
+    if (!v || !*v) return def;
+    if (!strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false") ||
+        !strcmp(v, "OFF") || !strcmp(v, "FALSE"))
+        return 0;
+    return 1;
+}
+
+int linear_gamma152_enabled(void)
+{
+    /* Default 0 (#147): frozen IPE680 HWL already de-gammas VFE sRGB and
+     * re-encodes sRGB in Gamma152.  Explicit Mode0 also forces Gamma152 off. */
+    if (!iq_env_flag("Y900_IPE_DYN_IQ", 1))
+        return 0;
+    return iq_env_flag("Y900_IPE_LINEAR_GAMMA152", 0);
 }
 
 static uint32_t enc_s12_q7(float v)
@@ -443,7 +463,24 @@ int ipe_iq_patch_gamma152(const struct ipe_iq_index *idx, uint8_t *dmi,
 
 int ipe_iq_patch_gamma152_linear(const struct ipe_iq_index *idx, uint8_t *dmi)
 {
-    return ipe_iq_patch_gamma152(idx, dmi, 1.0f, 0.0f, 0.0f);
+    if (!idx || !idx->valid_flags || !dmi)
+        return -EINVAL;
+    /* Exact Q10 identity on knots pts[i] = 4*i (0..1024 scale, i=0..256).
+     * base[0]=0, base[128]=512, base[255]=1020 and delta=4 everywhere:
+     * base[i] + delta[i] == base[i+1] for all i=0..254, and a 10-bit input
+     * v = 4*seg + frac maps to base[seg] + delta*frac/4 = v with zero rounding
+     * jitter (full-scale endpoint of last segment = 1024 = Q10 unity). */
+    for (int ch = 0; ch < 3; ch++) {
+        uint32_t doff = idx->gamma152_dmi_off[ch];
+        if ((size_t)doff + 1024u > idx->dmi_len)
+            return -ERANGE;
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t base = (4u * i) & 0x3ffu;
+            uint32_t delta = 4u;
+            wr32(dmi + doff + (size_t)i * 4u, base | (delta << 10));
+        }
+    }
+    return 0;
 }
 
 int ipe_iq_patch_ltm203_curve(const struct ipe_iq_index *idx, uint8_t *dmi,
@@ -477,37 +514,66 @@ void ipe_iq_compute_params(const struct ipe_iq_3a_state *a3,
     int calib = a3 ? a3->calib_active : 1;
     int is_still = a3 ? a3->is_still : 0;
     int is_sc820 = (a3 && a3->sensor_id && !strcmp(a3->sensor_id, "sc820acs"));
+    int is_ov13 = (a3 && a3->sensor_id && !strcmp(a3->sensor_id, "ov13b10"));
     int is_ov02 = (a3 && a3->sensor_id && !strcmp(a3->sensor_id, "ov02b10"));
 
-    /* 0.3.1: only neutralize IPE680 CC141 for chroma (sc820acs green cast).
-     * Do NOT linearize Gamma152 or scale LTM203 sel6/7 by default: board A/B
-     * proved the packed LTM203 bitfields cannot be treated as uint16 scalars
-     * (sharp banding/black crush), and removing IPE gamma without a verified
-     * equivalent IFE980 GLUT160 curve darkened images by ~50%.  Keep IPE
-     * gamma/LTM untouched so Mode1 brightness matches Mode0 within ±10%;
-     * brightness guard in ife980-ipe-hw.c falls back to Mode0 if it drops >20%. */
+    /* 0.3.6-2: single-layer gamma decoupling is opt-in (default 0).  Board #147
+     * proved frozen IPE680 HWL already de-gammas VFE sRGB and re-encodes sRGB in
+     * Gamma152, so a 1:1 Gamma152 emits raw linear ~(ref/255)^2.2.  Explicit
+     * Y900_IPE_LINEAR_GAMMA152=1 (Mode1 + calib_active=1 only) keeps the 1:1 LUT,
+     * AE g_y_target=3075.0 and the single-gamma brightness guard below.  LTM203
+     * sel6/7 stay untouched (packed bitfields). */
     out->neutralize_cc141 = calib ? 1 : 0;
-    out->linearize_gamma152 = 0;
+    out->linearize_gamma152 = calib ? linear_gamma152_enabled() : 0;
 
-    /* CE121 chroma gain: normalize to 1.00 (neutral 0x80) at base ISO instead of
-     * frozen sc820/ov02 0x85 boost; roll off gently above 4x gain to suppress
-     * high-ISO color noise. */
-    float ce = (logg > 2.0f) ? clampf(1.0f - 0.05f * (logg - 2.0f), 0.85f, 1.0f) : 1.0f;
-    out->ce121_u = ce;
-    out->ce121_v = ce;
+    /* Per-sensor CE121 chroma gain curves: normalized to 1.00 (neutral 0x80)
+     * at <=4x gain, rolling off above 4x to suppress high-ISO color noise. */
+    float ce;
+    if (is_sc820)
+        ce = (logg > 2.0f) ? clampf(1.0f - 0.11f * (logg - 2.0f), 0.78f, 1.0f) : 1.0f;
+    else if (is_ov13)
+        ce = (logg > 2.0f) ? clampf(1.0f - 0.075f * (logg - 2.0f), 0.85f, 1.0f) : 1.0f;
+    else
+        ce = (logg > 2.0f) ? clampf(1.0f - 0.09f * (logg - 2.0f), 0.82f, 1.0f) : 1.0f;
+    float ce_u = ce, ce_v = ce;
+    const char *ce_trim_env = getenv("Y900_IPE_CE_TRIM");
+    if (ce_trim_env && *ce_trim_env) {
+        float tu = 1.0f, tv = 1.0f;
+        if (sscanf(ce_trim_env, "%f,%f", &tu, &tv) == 2 &&
+            isfinite(tu) && isfinite(tv)) {
+            ce_u = clampf(ce_u * clampf(tu, 0.7f, 1.3f), 0.50f, 1.30f);
+            ce_v = clampf(ce_v * clampf(tv, 0.7f, 1.3f), 0.50f, 1.30f);
+        }
+    }
+    out->ce121_u = ce_u;
+    out->ce121_v = ce_v;
 
-    /* HNR111: gentle upward scaling with analog gain; hardware Q7 LUT is
-     * clamped to 0x80 (128) in ipe_iq_patch_hnr111_strength(). */
-    float hnr = clampf(0.85f + 0.12f * logg, 0.75f, 1.35f);
+    /* Per-sensor HNR111: ov13b10 lighter at low ISO for crisp detail; sc820acs
+     * stronger above 4x gain. Hardware Q7 LUT is clamped to 0x80 (128). */
+    float hnr_base = is_ov13 ? 0.80f : 0.85f;
+    float hnr = clampf(hnr_base + 0.12f * logg, 0.75f, 1.35f);
+    if (is_sc820 && gain_x > 4.0f)
+        hnr += 0.08f;
     if (is_still && gain_x <= 2.0f)
         hnr *= 0.90f;
     out->hnr_scale = clampf(hnr, 0.70f, 1.40f);
 
-    /* ASF352 sharpening: roll off gently with gain while keeping full-res
-     * stills crisp (0.3.1 dropped to ~0.41x at indoor 11-15x gain). */
-    float asf_base = is_still ? 1.22f : 1.12f;
-    float asf_min  = is_still ? 0.88f : 0.78f;
-    float asf = clampf(asf_base - 0.07f * logg, asf_min, 1.25f);
+    /* Per-sensor ASF352 sharpening curves: taper cleanly toward 16x gain. */
+    float asf_base, asf_min, asf_slope;
+    if (is_sc820) {
+        asf_base = is_still ? 1.18f : 1.10f;
+        asf_min  = is_still ? 0.82f : 0.75f;
+        asf_slope = 0.09f;
+    } else if (is_ov13) {
+        asf_base = is_still ? 1.22f : 1.12f;
+        asf_min  = is_still ? 0.90f : 0.80f;
+        asf_slope = 0.08f;
+    } else {
+        asf_base = is_still ? 1.18f : 1.10f;
+        asf_min  = is_still ? 0.85f : 0.76f;
+        asf_slope = 0.085f;
+    }
+    float asf = clampf(asf_base - asf_slope * logg, asf_min, 1.25f);
     if ((is_sc820 || is_ov02) && y_mean < 400.0f)
         asf *= 0.95f;
     out->asf_scale = clampf(asf, 0.75f, 1.25f);

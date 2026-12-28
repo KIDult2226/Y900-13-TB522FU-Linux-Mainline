@@ -40,8 +40,8 @@
 - 校验：`sha256sum -c SHA256SUMS`；各子目录 `README.md` 列出安装路径与设备系列说明。
 
 - 公开预编译包：所有 Y900 硬件/服务包（`braun`、`dux-camera`、`y900-fd-3a`、
-  `y900-porting-services`、`power-profiles-daemon`、`y900-dolby-dap`、
-  `y900-audio-firmware`、`tb522fu-desktop-policy`、`dux-lenovo-extras`）的
+  `y900-ipe-3a`、`y900-porting-services`、`power-profiles-daemon`、`y900-dolby-dap`、
+  `y900-audio-firmware`、`v4l2loopback-y900`、`tb522fu-desktop-policy`、`dux-lenovo-extras`）的
   `.pkg.tar.zst` 与固件/runtime 一起在公开 release
   [`y900-device-support-20261226`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226)
   发布；源码/配方在公开仓库 `packages/`（见 [packages/README.md](../packages/README.md)）。

@@ -13,6 +13,7 @@
 #include <linux/videodev2.h>
 #include <math.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,11 +21,18 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "y900_fd_calib.h"
+#include "y900_p2_tuning.h"
+#include "y900_eeprom_parse.h"
+#include "stock_3a_ipc.h"
 #include "ipe_provider.h"
+#include "ipe_3a_lib.h"
 
 #define CID_EXPOSURE_ID 0x00980911u
 #define CID_ANALOGUE_GAIN_ID 0x009E0903u
@@ -40,9 +48,39 @@
 #define CID_ABF451_STRENGTH 0x00981906u
 #define CID_WB141 0x00981907u
 #define CID_CAF_STATS 0x00981908u
+#define CID_BLS_GAIN 0x00981909u
+#define CID_PDPC_CFG 0x0098190au
+#define CID_ABF451_LUT 0x0098190bu
+#define CID_CAF_SEQ 0x0098190cu
+#define CID_AE_BG_GRID 0x0098190du
+#define CID_AE_BG64_PAGE 0x0098190eu
+#define CID_AE_BG64_DATA 0x0098190fu
+
+#define P2_CAP_BLS_GAIN     (1 << 0)
+#define P2_CAP_PDPC_CFG     (1 << 1)
+#define P2_CAP_ABF451_LUT   (1 << 2)
+#define P2_CAP_CAF_SEQ      (1 << 3)
+#define P2_CAP_AE_BG_GRID   (1 << 4)
+#define P2_CAP_AE_BG64_PAGE (1 << 5)
+#define P2_CAP_AE_BG64_DATA (1 << 6)
+
+#define ABF451_LUT_WORDS 103u
+#define ABF451_D860_MASK 0x00111101u
+#define PDPC_CFG_MASK    0x0001b301u
 
 #define AE_BG_CELLS 256
 #define AE_BG_WORDS_PER_CELL 20
+#define AE_BG64_W 64
+#define AE_BG64_H 48
+#define AE_BG64_CELLS (AE_BG64_W * AE_BG64_H)
+#define AE_BG64_PAGE_CELLS 256
+#define AE_BG64_PAGES (AE_BG64_CELLS / AE_BG64_PAGE_CELLS)
+#define AE_BG64_WORDS (AE_BG64_CELLS * AE_BG_WORDS_PER_CELL)
+#define CAF_GRID_W 4
+#define CAF_GRID_H 3
+#define CAF_CELLS 12
+#define CAF_CELL_WORDS 24
+#define AF_FINE_HIST_MAX 16
 #define LSC_NODES Y900_FD_LSC_NODES
 #define LSC_CHANNELS 4
 
@@ -52,6 +90,8 @@ static int g_lsc_enabled = 1;
 static int g_awb_enabled = 1;
 static int g_ae_enabled = 1;
 static double g_y_target = 2200.0;
+static int g_y_target_cli_set = 0;
+static int g_dyn_iq_default = 1; /* standalone 3A helper Mode1 unless Y900_IPE_DYN_IQ=0 */
 static int g_init_ct = 0;
 static double g_init_r = 0.0, g_init_b = 0.0;
 static int g_ae_hold = 0;
@@ -198,6 +238,36 @@ static bool query_range(int fd, uint32_t id, int *min, int *max, int *def)
     return true;
 }
 
+static bool probe_ctrl_exists(int fd, uint32_t id)
+{
+    if (fd < 0)
+        return false;
+    struct v4l2_query_ext_ctrl q;
+    memset(&q, 0, sizeof(q));
+    q.id = id;
+    if (xioctl(fd, VIDIOC_QUERY_EXT_CTRL, &q) == 0 &&
+        !(q.flags & V4L2_CTRL_FLAG_DISABLED))
+        return true;
+    struct v4l2_queryctrl qc;
+    memset(&qc, 0, sizeof(qc));
+    qc.id = id;
+    return xioctl(fd, VIDIOC_QUERYCTRL, &qc) == 0 &&
+           !(qc.flags & V4L2_CTRL_FLAG_DISABLED);
+}
+
+static int probe_p2_caps(int vfe_fd)
+{
+    int caps = 0;
+    if (probe_ctrl_exists(vfe_fd, CID_BLS_GAIN))     caps |= P2_CAP_BLS_GAIN;
+    if (probe_ctrl_exists(vfe_fd, CID_PDPC_CFG))     caps |= P2_CAP_PDPC_CFG;
+    if (probe_ctrl_exists(vfe_fd, CID_ABF451_LUT))   caps |= P2_CAP_ABF451_LUT;
+    if (probe_ctrl_exists(vfe_fd, CID_CAF_SEQ))      caps |= P2_CAP_CAF_SEQ;
+    if (probe_ctrl_exists(vfe_fd, CID_AE_BG_GRID))   caps |= P2_CAP_AE_BG_GRID;
+    if (probe_ctrl_exists(vfe_fd, CID_AE_BG64_PAGE)) caps |= P2_CAP_AE_BG64_PAGE;
+    if (probe_ctrl_exists(vfe_fd, CID_AE_BG64_DATA)) caps |= P2_CAP_AE_BG64_DATA;
+    return caps;
+}
+
 /* Find /dev node by sysfs video4linux name (exact or prefix). */
 static int __attribute__((unused)) find_dev_node(const char *want, bool prefix, char *out, size_t outlen)
 {
@@ -238,6 +308,285 @@ static int __attribute__((unused)) find_dev_node(const char *want, bool prefix, 
 static double clampd(double v, double lo, double hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static int env_flag_default(const char *name, int def)
+{
+    const char *v = getenv(name);
+    if (!v || !*v) return def;
+    if (!strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false") ||
+        !strcmp(v, "OFF") || !strcmp(v, "FALSE"))
+        return 0;
+    return 1;
+}
+
+double ipe_3a_select_y_target(int dyn_iq, int linear_gamma152,
+                              int has_explicit, double explicit_target)
+{
+    if (has_explicit && isfinite(explicit_target) &&
+        explicit_target >= 400.0 && explicit_target <= 8000.0)
+        return explicit_target;
+    if (dyn_iq && linear_gamma152)
+        return IPE_3A_SINGLE_GAMMA_Y_TARGET;
+    return 2200.0;
+}
+
+static double env_explicit_y_target(int *has_explicit)
+{
+    const char *s = getenv("Y900_IPE_Y_TARGET");
+    if (has_explicit) *has_explicit = 0;
+    if (!s || !*s) return 0.0;
+    char *end = NULL;
+    double v = strtod(s, &end);
+    if (end == s || !end || *end != '\0' || !isfinite(v) || v < 400.0 || v > 8000.0)
+        return 0.0;
+    if (has_explicit) *has_explicit = 1;
+    return v;
+}
+
+static double compute_y_target_from_env(int allow_cli)
+{
+    int has_explicit = 0;
+    double explicit_target = env_explicit_y_target(&has_explicit);
+    if (allow_cli && g_y_target_cli_set) {
+        has_explicit = 1;
+        explicit_target = g_y_target;
+    }
+    int dyn_iq = env_flag_default("Y900_IPE_DYN_IQ", g_dyn_iq_default);
+    /* Default 0 (#147): linear_gamma152=1 outputs raw linear (ref/255)^2.2. */
+    int lin_gamma = env_flag_default("Y900_IPE_LINEAR_GAMMA152", 0);
+    return ipe_3a_select_y_target(dyn_iq, lin_gamma, has_explicit, explicit_target);
+}
+
+double ipe_3a_resolve_y_target_env(void)
+{
+    return compute_y_target_from_env(0);
+}
+
+void ipe_3a_set_default_dyn_iq(int enabled)
+{
+    g_dyn_iq_default = enabled ? 1 : 0;
+}
+
+static int linear_gamma152_active(void)
+{
+    return g_calib_enabled && env_flag_default("Y900_IPE_DYN_IQ", g_dyn_iq_default) &&
+           env_flag_default("Y900_IPE_LINEAR_GAMMA152", 0) ? 1 : 0;
+}
+
+static int __attribute__((unused)) clamp_af_max(int hw_min, int hw_max)
+{
+    int cap = 480;
+    const char *v = getenv("Y900_IPE_AF_MAX");
+    if (v && *v) {
+        char *end = NULL;
+        long parsed = strtol(v, &end, 10);
+        if (end != v && *end == '\0' && parsed >= hw_min)
+            cap = (int)parsed;
+    }
+    int hi = hw_max > cap ? cap : hw_max;
+    if (hi < hw_min) hi = hw_min;
+    return hi;
+}
+
+/* Decode Titan 980 HAF10 4x3x24-u32 CAF stats with Gaussian ROI weighting
+ * against the active crop [0.125, 0.875] (CAFParseStatsAdvanced layout). */
+static double caf_stats_fom_roi(const uint32_t *stats, float cx, float cy)
+{
+    if (!stats || !caf_roi_in_grid(cx, cy))
+        return 0.0;
+    double rcx = clampd((double)cx, 0.0, 1.0);
+    double rcy = clampd((double)cy, 0.0, 1.0);
+    const double inv_2s2 = 1.0 / (2.0 * 0.22 * 0.22);
+    double wsum = 0.0, wtot = 0.0;
+    for (int i = 0; i < CAF_CELLS; i++) {
+        int row = i / CAF_GRID_W;
+        int col = i % CAF_GRID_W;
+        const uint32_t *w = stats + i * CAF_CELL_WORDS;
+        double cell_fom = 0.0;
+        int active_banks = 0;
+        for (int b = 0; b < 6; b++) {
+            uint64_t q0 = ((uint64_t)w[4 * b + 1] << 32) | (uint64_t)w[4 * b];
+            uint64_t cnt = (q0 >> 39) & 0x7fffffULL;
+            uint64_t sum = q0 & 0x1fffffffffULL;
+            uint64_t q1 = ((uint64_t)w[4 * b + 3] << 32) | (uint64_t)w[4 * b + 2];
+            uint64_t sharp = q1 & 0xffffffffffULL;
+            if (cnt > 0) {
+                double my = (double)sum / (double)cnt;
+                double ms = (double)sharp / (double)cnt;
+                cell_fom += ms / fmax(my, 16.0);
+                active_banks++;
+            }
+        }
+        if (active_banks > 0) {
+            double cx_cell = 0.125 + (((double)col + 0.5) / (double)CAF_GRID_W) * 0.75;
+            double cy_cell = 0.125 + (((double)row + 0.5) / (double)CAF_GRID_H) * 0.75;
+            double dx = rcx - cx_cell;
+            double dy = rcy - cy_cell;
+            double gw = exp(-((dx * dx + dy * dy) * inv_2s2));
+            wsum += gw * cell_fom;
+            wtot += gw;
+        }
+    }
+    if (wtot <= 0.0 || wsum <= 0.0)
+        return 0.0;
+    return wsum / wtot;
+}
+
+static int g_caf_seq_fd = -1;
+static int g_caf_seq_supported = 0;
+
+static double measure_caf_roi(int vfe_fd, float cx, float cy)
+{
+    if (vfe_fd < 0)
+        return 0.0;
+    uint32_t buf[CAF_CELLS * CAF_CELL_WORDS];
+    if (env_flag_default("Y900_IPE_CAF_PAIRED", 1)) {
+        if (g_caf_seq_fd != vfe_fd) {
+            g_caf_seq_fd = vfe_fd;
+            g_caf_seq_supported = probe_ctrl_exists(vfe_fd, CID_CAF_SEQ) ? 1 : 0;
+        }
+        if (g_caf_seq_supported) {
+            bool paired = false;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                uint32_t s1 = 0, s2 = 0;
+                if (!get_ext_bytes(vfe_fd, CID_CAF_SEQ, &s1, sizeof(s1)))
+                    return 0.0;
+                memset(buf, 0, sizeof(buf));
+                if (!get_ext_bytes(vfe_fd, CID_CAF_STATS, buf, sizeof(buf)))
+                    return 0.0;
+                if (!get_ext_bytes(vfe_fd, CID_CAF_SEQ, &s2, sizeof(s2)))
+                    return 0.0;
+                if (s1 == s2) {
+                    paired = true;
+                    break;
+                }
+            }
+            if (!paired)
+                return 0.0;
+            return caf_stats_fom_roi(buf, cx, cy);
+        }
+    }
+    memset(buf, 0, sizeof(buf));
+    if (!get_ext_bytes(vfe_fd, CID_CAF_STATS, buf, sizeof(buf)))
+        return 0.0;
+    return caf_stats_fom_roi(buf, cx, cy);
+}
+
+static double __attribute__((unused))
+measure_caf_or_nv12(int vfe_fd, const unsigned char *buf, int w, int h, int bpl,
+                    float cx, float cy)
+{
+    if (env_flag_default("Y900_IPE_HW_CAF", 1) && vfe_fd >= 0 &&
+        caf_roi_in_grid(cx, cy)) {
+        double caf = measure_caf_roi(vfe_fd, cx, cy);
+        if (caf > 0.0)
+            return caf;
+    }
+    return sharpness_nv12_roi(buf, w, h, bpl, cx, cy);
+}
+
+static uint32_t clamp_wb_q10(double g)
+{
+    long q = lround(g * 1024.0);
+    if (q < 512) q = 512;
+    if (q > 4096) q = 4096;
+    return (uint32_t)q;
+}
+
+/* Kernel camss-vfe-980-fd.c expects WB141 words in { G, B, R } Q10 order. */
+static void pack_wb141(double rgain, double bgain, uint32_t wb[3])
+{
+    wb[0] = 1024u;
+    wb[1] = clamp_wb_q10(bgain);
+    wb[2] = clamp_wb_q10(rgain);
+}
+
+static void awb_debias_wb141(double g_sum, double r_sum, double b_sum,
+                             double applied_r, double applied_b,
+                             double *rt, double *bt)
+{
+    if (rt) *rt = (g_sum / r_sum) * applied_r;
+    if (bt) *bt = (g_sum / b_sum) * applied_b;
+}
+
+static void read_rgb_trim(double *r_mult, double *b_mult)
+{
+    double r = 1.0, g = 1.0, b = 1.0;
+    const char *env = getenv("Y900_IPE_RGB_TRIM");
+    if (env && *env) {
+        double pr = 1.0, pg = 1.0, pb = 1.0;
+        if (sscanf(env, "%lf,%lf,%lf", &pr, &pg, &pb) == 3 &&
+            isfinite(pr) && isfinite(pg) && isfinite(pb)) {
+            r = clampd(pr, 0.8, 1.25);
+            g = clampd(pg, 0.8, 1.25);
+            b = clampd(pb, 0.8, 1.25);
+        }
+    }
+    if (r_mult) *r_mult = r / g;
+    if (b_mult) *b_mult = b / g;
+}
+
+static double awb_alpha_for(uint64_t frame, const struct y900_fd_calib *cal, double gain_x)
+{
+    double alpha = frame <= 4 ? 0.50 : 0.25;
+    if (gain_x > 6.0 && cal && cal->name && !strcmp(cal->name, "sc820acs"))
+        alpha *= clampd(6.0 / gain_x, 0.35, 1.0);
+    return alpha;
+}
+
+static double awb_y_min_for(const struct y900_fd_calib *cal, double gain_x)
+{
+    if (gain_x > 6.0 && cal && cal->name && !strcmp(cal->name, "sc820acs"))
+        return 60.0;
+    return 40.0;
+}
+
+/* Softly pull off-locus AWB gain estimates toward the calibrated Planckian
+ * locus in log-gain space; tightens automatically on sc820acs above 6x gain. */
+static void awb_apply_planckian_constraint(const struct y900_fd_calib *cal,
+                                           double gain_x, double *rt, double *bt)
+{
+    if (!cal || cal->locus_count <= 0 || !rt || !bt || *rt <= 1e-6 || *bt <= 1e-6)
+        return;
+    double lx = log(*rt);
+    double ly = log(*bt);
+    double best_d = 1e9;
+    double best_px = lx, best_py = ly;
+    if (cal->locus_count == 1) {
+        best_px = log(1.0 / cal->locus[0].rg);
+        best_py = log(1.0 / cal->locus[0].bg);
+        best_d = hypot(lx - best_px, ly - best_py);
+    } else {
+        for (int i = 0; i + 1 < cal->locus_count; i++) {
+            double x0 = log(1.0 / cal->locus[i].rg);
+            double y0 = log(1.0 / cal->locus[i].bg);
+            double x1 = log(1.0 / cal->locus[i + 1].rg);
+            double y1 = log(1.0 / cal->locus[i + 1].bg);
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            double len2 = dx * dx + dy * dy;
+            double t = len2 > 1e-12
+                           ? clampd(((lx - x0) * dx + (ly - y0) * dy) / len2, 0.0, 1.0)
+                           : 0.0;
+            double px = x0 + t * dx;
+            double py = y0 + t * dy;
+            double d = hypot(lx - px, ly - py);
+            if (d < best_d) {
+                best_d = d;
+                best_px = px;
+                best_py = py;
+            }
+        }
+    }
+    int is_sc820_hg = (gain_x > 6.0 && cal->name && !strcmp(cal->name, "sc820acs"));
+    double thresh = is_sc820_hg ? 0.12 : 0.18;
+    double max_pull = is_sc820_hg ? 0.75 : 0.65;
+    if (best_d > thresh) {
+        double w = clampd((best_d - thresh) / (0.55 - thresh), 0.0, 1.0) * max_pull;
+        *rt = exp((1.0 - w) * lx + w * best_px);
+        *bt = exp((1.0 - w) * ly + w * best_py);
+    }
 }
 
 /* Align an exposure line count to the nearest 10 ms (50 Hz half-period). */
@@ -325,6 +674,50 @@ static int lsc_index_at(const struct y900_fd_calib *cal, double ct)
 static int lsc_index_hysteresis(const struct y900_fd_calib *cal, double ct,
                                 int cur_idx, double hyst);
 
+static double lsc_band_mid(const struct y900_fd_calib *cal, int i)
+{
+    const struct y900_fd_lsc_map *m = &cal->lsc[i];
+    if (i == 0 && m->ct_min == 0)
+        return (double)cal->locus[0].ct;
+    if (i == cal->lsc_count - 1 && m->ct_max >= 9000)
+        return fmax((double)m->ct_min, (double)cal->locus[cal->locus_count - 1].ct);
+    return 0.5 * ((double)m->ct_min + (double)m->ct_max);
+}
+
+static void lsc_interp_at(const struct y900_fd_calib *cal, double ct,
+                          uint16_t out[4][Y900_FD_LSC_NODES])
+{
+    if (!cal || cal->lsc_count <= 0)
+        return;
+    int n = cal->lsc_count;
+    if (n == 1 || ct <= lsc_band_mid(cal, 0)) {
+        memcpy(out, cal->lsc[0].mesh, sizeof(cal->lsc[0].mesh));
+        return;
+    }
+    if (ct >= lsc_band_mid(cal, n - 1)) {
+        memcpy(out, cal->lsc[n - 1].mesh, sizeof(cal->lsc[n - 1].mesh));
+        return;
+    }
+    for (int i = 0; i + 1 < n; i++) {
+        double m0 = lsc_band_mid(cal, i);
+        double m1 = lsc_band_mid(cal, i + 1);
+        if (ct <= m1) {
+            double t = (m1 > m0) ? clampd((ct - m0) / (m1 - m0), 0.0, 1.0) : 0.0;
+            const struct y900_fd_lsc_map *a = &cal->lsc[i];
+            const struct y900_fd_lsc_map *b = &cal->lsc[i + 1];
+            for (int ch = 0; ch < LSC_CHANNELS; ch++) {
+                for (int k = 0; k < Y900_FD_LSC_NODES; k++) {
+                    double v = (double)a->mesh[ch][k] * (1.0 - t) +
+                               (double)b->mesh[ch][k] * t;
+                    out[ch][k] = (uint16_t)lround(clampd(v, 1024.0, 16383.0));
+                }
+            }
+            return;
+        }
+    }
+    memcpy(out, cal->lsc[n - 1].mesh, sizeof(cal->lsc[n - 1].mesh));
+}
+
 static void ccm_at(const struct y900_fd_calib *cal, double ct, double m[3][3])
 {
     const struct y900_fd_ccm_pt *a = &cal->ccm[0], *b = &cal->ccm[cal->ccm_count - 1];
@@ -349,7 +742,7 @@ static void ccm_at(const struct y900_fd_calib *cal, double ct, double m[3][3])
     }
 }
 
-static bool program_cc131(int vfe_fd, double rgain, double bgain, double ct)
+static void pack_cc131_words(double rgain, double bgain, double ct, uint32_t words[10])
 {
     double ccm[3][3], m[3][3];
     ccm_at(g_cal, ct, ccm);
@@ -358,8 +751,7 @@ static bool program_cc131(int vfe_fd, double rgain, double bgain, double ct)
         for (int c = 0; c < 3; c++)
             m[r][c] = ccm[r][c] * wb[c] * 256.0;
     const int order[3] = { 1, 2, 0 }; /* hardware input columns G,B,R */
-    uint32_t words[10];
-    memset(words, 0, sizeof(words));
+    memset(words, 0, sizeof(uint32_t) * 10);
     for (int ci = 0; ci < 3; ci++) {
         int in_ch = order[ci];
         int32_t cg = s12(m[1][in_ch]);
@@ -369,6 +761,12 @@ static bool program_cc131(int vfe_fd, double rgain, double bgain, double ct)
         words[ci * 2 + 1] = (uint32_t)cr;
     }
     words[9] = 1;
+}
+
+static bool program_cc131(int vfe_fd, double rgain, double bgain, double ct)
+{
+    uint32_t words[10];
+    pack_cc131_words(rgain, bgain, ct, words);
     return set_ext_bytes(vfe_fd, CID_CC131, words, sizeof(words));
 }
 
@@ -404,12 +802,81 @@ static bool program_glut160(int vfe_fd, double shadow_lift, double contrast)
     return set_ctrl(vfe_fd, CID_GLUT160_ENABLE, 1);
 }
 
-static bool program_lsc(int vfe_fd, int lsc_idx)
+static void compute_eff_wb(double rgain, double bgain, double *eff_r, double *eff_b)
 {
-    if (lsc_idx < 0 || lsc_idx >= g_cal->lsc_count)
-        return false;
-    const struct y900_fd_lsc_map *map = &g_cal->lsc[lsc_idx];
-    size_t sz = sizeof(map->mesh);
+    double r_trim = 1.0, b_trim = 1.0;
+    read_rgb_trim(&r_trim, &b_trim);
+    if (eff_r) *eff_r = clampd(rgain * r_trim, 0.5, 4.0);
+    if (eff_b) *eff_b = clampd(bgain * b_trim, 0.5, 4.0);
+}
+
+static int awb_should_program(double cur_ct, double new_ct,
+                              double last_r, double last_b,
+                              double eff_r, double eff_b, uint64_t frame)
+{
+    return fabs(new_ct - cur_ct) >= 150.0 || frame <= 6 ||
+           fabs(eff_r - last_r) >= 0.015 || fabs(eff_b - last_b) >= 0.015;
+}
+
+static int lsc_interp_should_update(double last_ct, double ct,
+                                    uint64_t last_frame, uint64_t frame, int force)
+{
+    if (force)
+        return 1;
+    if (fabs(ct - last_ct) < 60.0)
+        return 0;
+    if (frame <= 6 || (frame >= last_frame && frame - last_frame >= 4))
+        return 1;
+    return 0;
+}
+
+struct wb_ccm_plan {
+    int bayer_wb;
+    uint32_t wb141[3];         /* {G, B, R} Q10 */
+    double ccm_rgain, ccm_bgain; /* WB multipliers folded into CC131 */
+    double applied_r, applied_b; /* effective WB applied via WB141 */
+};
+
+static void build_wb_ccm_plan(double rgain, double bgain, int bayer_wb,
+                              struct wb_ccm_plan *plan)
+{
+    double eff_r = 1.0, eff_b = 1.0;
+    compute_eff_wb(rgain, bgain, &eff_r, &eff_b);
+    memset(plan, 0, sizeof(*plan));
+    plan->bayer_wb = bayer_wb ? 1 : 0;
+    if (plan->bayer_wb) {
+        pack_wb141(eff_r, eff_b, plan->wb141);
+        plan->ccm_rgain = 1.0;
+        plan->ccm_bgain = 1.0;
+        plan->applied_r = (double)plan->wb141[2] / 1024.0;
+        plan->applied_b = (double)plan->wb141[1] / 1024.0;
+    } else {
+        plan->wb141[0] = 1024u;
+        plan->wb141[1] = 1024u;
+        plan->wb141[2] = 1024u;
+        plan->ccm_rgain = eff_r;
+        plan->ccm_bgain = eff_b;
+        plan->applied_r = 1.0;
+        plan->applied_b = 1.0;
+    }
+}
+
+static void program_wb_and_ccm(int vfe_fd, double rgain, double bgain, double ct,
+                               double *applied_r, double *applied_b)
+{
+    struct wb_ccm_plan plan;
+    build_wb_ccm_plan(rgain, bgain, env_flag_default("Y900_IPE_BAYER_WB", 1), &plan);
+    if (!set_ext_bytes(vfe_fd, CID_WB141, plan.wb141, sizeof(plan.wb141)))
+        fprintf(stderr, "warn: WB141 %s failed\n", plan.bayer_wb ? "bayer" : "unity");
+    if (!program_cc131(vfe_fd, plan.ccm_rgain, plan.ccm_bgain, ct))
+        fprintf(stderr, "warn: CC131 failed\n");
+    if (applied_r) *applied_r = plan.applied_r;
+    if (applied_b) *applied_b = plan.applied_b;
+}
+
+static bool program_lsc_mesh(int vfe_fd, const uint16_t mesh[4][Y900_FD_LSC_NODES])
+{
+    size_t sz = sizeof(uint16_t) * 4 * Y900_FD_LSC_NODES;
     struct v4l2_ext_control qc;
     struct v4l2_ext_controls qcs;
     memset(&qc, 0, sizeof(qc));
@@ -436,12 +903,12 @@ static bool program_lsc(int vfe_fd, int lsc_idx)
     unsigned char *buf = calloc(1, send);
     if (!buf)
         return false;
-    memcpy(buf, map->mesh, sz);
+    memcpy(buf, mesh, sz);
     bool ok = set_ext_bytes(vfe_fd, CID_LSC502_MESH, buf, send);
     free(buf);
     if (!ok) {
-        fprintf(stderr, "LSC502 mesh failed idx=%d size=%u errno=%d (%s)\n",
-                lsc_idx, send, errno, strerror(errno));
+        fprintf(stderr, "LSC502 mesh failed size=%u errno=%d (%s)\n",
+                send, errno, strerror(errno));
         return false;
     }
     if (!set_ctrl(vfe_fd, CID_LSC502_ENABLE, g_lsc_enabled ? 1 : 0)) {
@@ -449,6 +916,13 @@ static bool program_lsc(int vfe_fd, int lsc_idx)
         return false;
     }
     return true;
+}
+
+static bool program_lsc(int vfe_fd, int lsc_idx)
+{
+    if (lsc_idx < 0 || lsc_idx >= g_cal->lsc_count)
+        return false;
+    return program_lsc_mesh(vfe_fd, g_cal->lsc[lsc_idx].mesh);
 }
 
 static void update_abf(int vfe_fd, double gain_x, int *last_abf)
@@ -466,21 +940,30 @@ struct ae_result {
     double y_mean, sat_frac, r_sum, g_sum, b_sum, awb_w;
     double cell_ys[256];
     int cell_y_count;
+    uint16_t bg_r_avg, bg_gr_avg, bg_gb_avg, bg_b_avg;
+    uint32_t hist_bins[16];
+    int grid_w, grid_h, cell_count;
     bool valid;
 };
 
-static struct ae_result measure_ae(int vfe_fd, const double *weights, uint32_t *stats)
+static struct ae_result decode_ae_grid(const uint32_t *stats, int grid_w, int grid_h,
+                                       const double *weights, double y_min)
 {
     struct ae_result r;
     memset(&r, 0, sizeof(r));
-    if (!get_ext_bytes(vfe_fd, CID_AE_BG_STATS, stats,
-                       AE_BG_CELLS * AE_BG_WORDS_PER_CELL * sizeof(uint32_t))) {
-        return r;
-    }
+    int cells = grid_w * grid_h;
+    int y_stride = cells > 256 ? (cells / 256) : 1;
     double wy = 0.0, wt = 0.0, rsum = 0.0, gsum = 0.0, bsum = 0.0, aww = 0.0;
+    double wr_sum = 0.0, wgr_sum = 0.0, wgb_sum = 0.0, wb_sum = 0.0, bg_cnt = 0.0;
     uint64_t total_pix = 0, sat_pix = 0;
-    for (int cell = 0; cell < AE_BG_CELLS; cell++) {
-        const uint32_t *b = stats + cell * AE_BG_WORDS_PER_CELL;
+    double cx_mid = 0.5 * (double)(grid_w - 1);
+    double cy_mid = 0.5 * (double)(grid_h - 1);
+    double cx_den = cx_mid > 0.0 ? cx_mid : 1.0;
+    double cy_den = cy_mid > 0.0 ? cy_mid : 1.0;
+    int swap_rb = (g_cal && g_cal->swap_rb) ? 1 : 0;
+
+    for (int cell = 0; cell < cells; cell++) {
+        const uint32_t *b = stats + (size_t)cell * AE_BG_WORDS_PER_CELL;
         uint32_t c14 = b[14], c15 = b[15], c16 = b[16], c17 = b[17], c18 = b[18], c19 = b[19];
         uint32_t cnt_r = c14 ? c14 : (b[1] >> 16);
         uint32_t cnt_gr = c15 ? c15 : (b[3] >> 16);
@@ -491,24 +974,44 @@ static struct ae_result measure_ae(int vfe_fd, const double *weights, uint32_t *
         if (!cnt_y)
             continue;
         double y_cell = (double)b[8] / (double)cnt_y;
-        if (r.cell_y_count < 256)
+        if ((cell % y_stride) == 0 && r.cell_y_count < 256)
             r.cell_ys[r.cell_y_count++] = y_cell;
-        double w = weights[cell];
+        int hbin = (int)(y_cell / 1024.0);
+        if (hbin < 0) hbin = 0;
+        if (hbin > 15) hbin = 15;
+        r.hist_bins[hbin] += cnt_y;
+        double w;
+        if (weights) {
+            w = weights[cell];
+        } else {
+            double gx = (double)(cell % grid_w);
+            double gy = (double)(cell / grid_w);
+            double dx = (gx - cx_mid) / cx_den;
+            double dy = (gy - cy_mid) / cy_den;
+            w = 1.0 + 1.5 * exp(-(dx * dx + dy * dy) * 2.0);
+        }
         wy += y_cell * w;
         wt += w;
         sat_pix += sat_y;
         total_pix += cnt_y;
-        if (cnt_r && cnt_gr && cnt_gb && cnt_b &&
-            y_cell > 40.0 && y_cell < 12000.0 && sat_y * 10 < cnt_y) {
+        if (cnt_r && cnt_gr && cnt_gb && cnt_b) {
             double rc = (double)b[0] / (double)cnt_r;
-            double gc = 0.5 * ((double)b[2] / (double)cnt_gr +
-                               (double)b[4] / (double)cnt_gb);
+            double grc = (double)b[2] / (double)cnt_gr;
+            double gbc = (double)b[4] / (double)cnt_gb;
             double bc = (double)b[6] / (double)cnt_b;
-            if (g_cal->swap_rb) {
+            if (swap_rb) {
                 double t = rc; rc = bc; bc = t;
             }
-            rsum += rc; gsum += gc; bsum += bc;
-            aww += 1.0;
+            wr_sum += rc;
+            wgr_sum += grc;
+            wgb_sum += gbc;
+            wb_sum += bc;
+            bg_cnt += 1.0;
+            if (y_cell > y_min && y_cell < 12000.0 && sat_y * 10 < cnt_y) {
+                double gc = 0.5 * (grc + gbc);
+                rsum += rc; gsum += gc; bsum += bc;
+                aww += 1.0;
+            }
         }
     }
     if (wt <= 0.0 || total_pix == 0)
@@ -516,8 +1019,47 @@ static struct ae_result measure_ae(int vfe_fd, const double *weights, uint32_t *
     r.y_mean = fmax(1.0, wy / wt);
     r.sat_frac = (double)sat_pix / (double)total_pix;
     r.r_sum = rsum; r.g_sum = gsum; r.b_sum = bsum; r.awb_w = aww;
+    if (bg_cnt > 0.0) {
+        r.bg_r_avg  = (uint16_t)lround(clampd(wr_sum  / bg_cnt, 0.0, 16383.0));
+        r.bg_gr_avg = (uint16_t)lround(clampd(wgr_sum / bg_cnt, 0.0, 16383.0));
+        r.bg_gb_avg = (uint16_t)lround(lround(clampd(wgb_sum / bg_cnt, 0.0, 16383.0)));
+        r.bg_b_avg  = (uint16_t)lround(clampd(wb_sum  / bg_cnt, 0.0, 16383.0));
+    }
+    r.grid_w = grid_w;
+    r.grid_h = grid_h;
+    r.cell_count = cells;
     r.valid = true;
     return r;
+}
+
+static struct ae_result measure_ae(int vfe_fd, const double *weights,
+                                   uint32_t *stats, double y_min)
+{
+    struct ae_result r;
+    memset(&r, 0, sizeof(r));
+    if (!get_ext_bytes(vfe_fd, CID_AE_BG_STATS, stats,
+                       AE_BG_CELLS * AE_BG_WORDS_PER_CELL * sizeof(uint32_t))) {
+        return r;
+    }
+    return decode_ae_grid(stats, 16, 16, weights, y_min);
+}
+
+static struct ae_result measure_ae_bg64(int vfe_fd, uint32_t *bg64_buf, double y_min)
+{
+    struct ae_result r;
+    memset(&r, 0, sizeof(r));
+    if (!bg64_buf)
+        return r;
+    const size_t page_words = (size_t)AE_BG64_PAGE_CELLS * AE_BG_WORDS_PER_CELL;
+    const size_t page_bytes = page_words * sizeof(uint32_t);
+    for (int page = 0; page < AE_BG64_PAGES; page++) {
+        if (!set_ctrl(vfe_fd, CID_AE_BG64_PAGE, page))
+            return r;
+        if (!get_ext_bytes(vfe_fd, CID_AE_BG64_DATA,
+                           bg64_buf + (size_t)page * page_words, page_bytes))
+            return r;
+    }
+    return decode_ae_grid(bg64_buf, AE_BG64_W, AE_BG64_H, NULL, y_min);
 }
 
 static int cmp_double(const void *a, const void *b)
@@ -530,8 +1072,13 @@ struct a3_state {
     int exp_min, exp_max, gain_min, gain_max, gain_unity;
     double line_us;
     int cur_exp, cur_gain;
+    double cur_isp_dg;
     double cur_r, cur_b;
     double cur_ct;
+    double last_lsc_ct;
+    uint64_t last_lsc_frame;
+    double last_prog_r, last_prog_b;
+    double applied_wb_r, applied_wb_b;
     int cur_lsc;
     double cur_lift, cur_contrast;
     double last_lift;
@@ -541,7 +1088,759 @@ struct a3_state {
     double last_ae_write_ms;
     double weights[256];
     uint32_t stats[AE_BG_CELLS * AE_BG_WORDS_PER_CELL];
+    /* 0.3.7 Stock 3A worker RPC state */
+    struct stock_3a_client *stock3a;
+    pid_t stock3a_pid;
+    char stock3a_sock[108];
+    int stock3a_en;
+    int stock3a_fallback;
+    int stock3a_err_streak;
+    int stock3a_timeout_ms;
+    int stock3a_last_rc;
+    int stock3a_isp_dg_warned;
+    /* 0.3.7 P2 tuning & EEPROM state */
+    int p2_en, eep_en, bg64_en;
+    int p2_caps;
+    uint16_t bls_base_q10[4];
+    uint16_t bls_raw14[4];
+    uint16_t bls_offset[4];
+    int abf_custom_active;
+    int last_abf_tier;
+    int last_pdpc_tier;
+    uint32_t pdpc_cfg_val;
+    uint32_t abf_geom_saved[5];
+    int abf_geom_valid;
+    uint32_t abf_d860_val;
+    uint32_t abf_last_d91c, abf_last_d920;
+    uint32_t abf_last_dmi[Y900_P2_ABF_LUT_ENTRIES];
+    int abf_cache_valid;
+    struct y900_eep_parsed eep;
+    int eep_valid;
+    double wb_eep_r_scale, wb_eep_b_scale;
+    uint32_t *bg64_buf;
 };
+
+struct y900_p2_tel_cache {
+    int active;
+    int p2_en;
+    int caps;
+    uint16_t bls_q10[4];
+    uint16_t bls_raw14[4];
+    uint16_t bls_off[4];
+    int has_bls;
+    uint32_t pdpc_cfg;
+    int has_pdpc;
+    int abf_custom;
+    int abf_geom_valid;
+    uint32_t abf_geom[5];
+    uint32_t abf_d860;
+    uint32_t abf_d91c, abf_d920;
+    uint32_t abf_dmi[Y900_P2_ABF_LUT_ENTRIES];
+};
+
+static struct y900_p2_tel_cache g_p2_tel;
+
+static struct {
+    int loaded;
+    int valid;
+    struct y900_eep_parsed data;
+} g_eep_cache[3];
+
+static int sensor_idx_from_name(const char *name)
+{
+    if (name && !strcmp(name, "ov13b10")) return 0;
+    if (name && !strcmp(name, "sc820acs")) return 1;
+    if (name && !strcmp(name, "ov02b10")) return 2;
+    return -1;
+}
+
+static const struct y900_p2_sensor_tuning *p2_tuning_for(const char *name)
+{
+    if (name && !strcmp(name, "ov13b10")) return &y900_p2_tuning_ov13b10;
+    if (name && !strcmp(name, "sc820acs")) return &y900_p2_tuning_sc820acs;
+    if (name && !strcmp(name, "ov02b10")) return &y900_p2_tuning_ov02b10;
+    return NULL;
+}
+
+static void split_stock_gain(const struct a3_state *a,
+                             float aec_ag, float aec_dg,
+                             int *out_sensor_gain, uint16_t out_isp_q10[4],
+                             double *out_isp_dg)
+{
+    double min_ag = (a->gain_unity > 0) ? (double)a->gain_min / a->gain_unity : 1.0;
+    double max_ag = (a->gain_unity > 0) ? (double)a->gain_max / a->gain_unity : 16.0;
+    double ag = (isfinite(aec_ag) && aec_ag > 0.0f) ? (double)aec_ag : min_ag;
+    double dg = (isfinite(aec_dg) && aec_dg > 0.0f) ? (double)aec_dg : 1.0;
+    double total = ag * dg;
+
+    double sensor_ag = clampd(total, min_ag, max_ag);
+    int gain_ctrl = (int)lround(clampd(sensor_ag * a->gain_unity,
+                                       (double)a->gain_min, (double)a->gain_max));
+    double actual_ag = (a->gain_unity > 0) ? (double)gain_ctrl / (double)a->gain_unity : 1.0;
+
+    double excess_dg = clampd(total / fmax(actual_ag, 1e-6), 1.0, 31.999);
+    double max_bls_comp = 1.0;
+    for (int ch = 0; ch < 4; ch++) {
+        double c = 16383.0 / fmax(1.0, 16383.0 - (double)a->bls_raw14[ch]);
+        if (c > max_bls_comp) max_bls_comp = c;
+    }
+    if (excess_dg * max_bls_comp > 31.999)
+        excess_dg = 31.999 / max_bls_comp;
+
+    for (int ch = 0; ch < 4; ch++) {
+        double bls_comp = 16383.0 / fmax(1.0, 16383.0 - (double)a->bls_raw14[ch]);
+        long q = lround(excess_dg * bls_comp * 1024.0);
+        if (q < 1024) q = 1024;
+        if (q > 0x7fffL) q = 0x7fffL;
+        out_isp_q10[ch] = (uint16_t)q;
+    }
+    if (out_sensor_gain) *out_sensor_gain = gain_ctrl;
+    if (out_isp_dg) *out_isp_dg = excess_dg;
+}
+
+static bool program_bls_gain(int vfe_fd, const uint16_t q10[4],
+                             const uint16_t bls_raw14[4], const uint16_t offset[4])
+{
+    uint16_t tbl[3][4];
+    for (int ch = 0; ch < 4; ch++) {
+        tbl[0][ch] = q10[ch];
+        tbl[1][ch] = bls_raw14[ch];
+        tbl[2][ch] = offset[ch];
+    }
+    return set_ext_bytes(vfe_fd, CID_BLS_GAIN, tbl, sizeof(tbl));
+}
+
+static bool program_pdpc_cfg(int vfe_fd, uint32_t val)
+{
+    uint32_t v = val & PDPC_CFG_MASK;
+    return set_ext_bytes(vfe_fd, CID_PDPC_CFG, &v, sizeof(v));
+}
+
+static bool program_abf451_lut_rmw(int vfe_fd, struct a3_state *a,
+                                   const struct y900_p2_abf_tier *tier,
+                                   uint32_t d860_val)
+{
+    uint32_t cfg[ABF451_LUT_WORDS];
+    memset(cfg, 0, sizeof(cfg));
+
+    struct v4l2_ext_control c = {
+        .id = CID_ABF451_LUT, .size = sizeof(cfg), .ptr = cfg,
+    };
+    struct v4l2_ext_controls cs = {
+        .which = V4L2_CTRL_WHICH_CUR_VAL, .count = 1, .controls = &c,
+    };
+    if (xioctl(vfe_fd, VIDIOC_G_EXT_CTRLS, &cs) != 0)
+        return false;
+
+    static const size_t k_geom_idx[5] = { 4, 6, 7, 18, 19 };
+    if (!a->abf_geom_valid) {
+        for (int k = 0; k < 5; k++)
+            a->abf_geom_saved[k] = cfg[k_geom_idx[k]];
+        a->abf_geom_valid = 1;
+    }
+
+    uint32_t use_d860 = d860_val ? d860_val : cfg[0];
+    cfg[0] = use_d860 & ABF451_D860_MASK;
+    cfg[20] = tier->d91c;
+    cfg[21] = tier->d920;
+    memcpy(&cfg[23], y900_p2_abf_d928_const, Y900_P2_ABF_D928_WORDS * sizeof(uint32_t));
+    memcpy(&cfg[39], tier->dmi_sel1, Y900_P2_ABF_LUT_ENTRIES * sizeof(uint32_t));
+
+    for (int k = 0; k < 5; k++)
+        cfg[k_geom_idx[k]] = a->abf_geom_saved[k];
+
+    cs.which = V4L2_CTRL_WHICH_CUR_VAL;
+    if (xioctl(vfe_fd, VIDIOC_S_EXT_CTRLS, &cs) != 0)
+        return false;
+
+    a->abf_custom_active = 1;
+    a->abf_d860_val = cfg[0];
+    a->abf_last_d91c = tier->d91c;
+    a->abf_last_d920 = tier->d920;
+    memcpy(a->abf_last_dmi, tier->dmi_sel1, sizeof(a->abf_last_dmi));
+    a->abf_cache_valid = 1;
+    return true;
+}
+
+static bool replay_abf451_lut_cached(int vfe_fd, const uint32_t geom[5],
+                                     uint32_t d860_val, uint32_t d91c, uint32_t d920,
+                                     const uint32_t dmi[Y900_P2_ABF_LUT_ENTRIES])
+{
+    uint32_t cfg[ABF451_LUT_WORDS];
+    memset(cfg, 0, sizeof(cfg));
+    struct v4l2_ext_control c = {
+        .id = CID_ABF451_LUT, .size = sizeof(cfg), .ptr = cfg,
+    };
+    struct v4l2_ext_controls cs = {
+        .which = V4L2_CTRL_WHICH_CUR_VAL, .count = 1, .controls = &c,
+    };
+    if (xioctl(vfe_fd, VIDIOC_G_EXT_CTRLS, &cs) != 0)
+        return false;
+    static const size_t k_geom_idx[5] = { 4, 6, 7, 18, 19 };
+    cfg[0] = (d860_val ? d860_val : cfg[0]) & ABF451_D860_MASK;
+    cfg[20] = d91c;
+    cfg[21] = d920;
+    memcpy(&cfg[23], y900_p2_abf_d928_const, Y900_P2_ABF_D928_WORDS * sizeof(uint32_t));
+    memcpy(&cfg[39], dmi, Y900_P2_ABF_LUT_ENTRIES * sizeof(uint32_t));
+    for (int k = 0; k < 5; k++)
+        cfg[k_geom_idx[k]] = geom[k];
+    cs.which = V4L2_CTRL_WHICH_CUR_VAL;
+    return xioctl(vfe_fd, VIDIOC_S_EXT_CTRLS, &cs) == 0;
+}
+
+static int select_bls_tier_idx(const struct y900_p2_bls_inst *inst, double gain_x)
+{
+    if (!inst || !inst->tier_count)
+        return 0;
+    int best = 0;
+    double best_dist = 1e9;
+    for (uint32_t i = 0; i < inst->tier_count; i++) {
+        double lo = inst->tiers[i].gain_min;
+        double hi = inst->tiers[i].gain_max;
+        if (gain_x >= lo && gain_x <= hi)
+            return (int)i;
+        double d = gain_x < lo ? (lo - gain_x) : (gain_x - hi);
+        if (d < best_dist) {
+            best_dist = d;
+            best = (int)i;
+        }
+    }
+    return best;
+}
+
+static int select_abf_tier_idx(const struct y900_p2_abf_inst *inst, double gain_x)
+{
+    if (!inst || !inst->tier_count)
+        return 0;
+    int best = 0;
+    double best_dist = 1e9;
+    for (uint32_t i = 0; i < inst->tier_count; i++) {
+        double lo = inst->tiers[i].gain_min;
+        double hi = inst->tiers[i].gain_max;
+        if (gain_x >= lo && gain_x <= hi)
+            return (int)i;
+        double d = gain_x < lo ? (lo - gain_x) : (gain_x - hi);
+        if (d < best_dist) {
+            best_dist = d;
+            best = (int)i;
+        }
+    }
+    return best;
+}
+
+static void rotate_bls_raw14(const uint16_t raw[4], int bayer_swap, uint16_t out[4])
+{
+    /* Track B ext #4: raw [f1,f2,f3,f4] -> [f2,f3,f4,f1]; bayer 2/3 swaps [0]<->[1]. */
+    out[0] = raw[1];
+    out[1] = raw[2];
+    out[2] = raw[3];
+    out[3] = raw[0];
+    if (bayer_swap) {
+        uint16_t t = out[0];
+        out[0] = out[1];
+        out[1] = t;
+    }
+}
+
+static void update_p2_tel_cache(const struct a3_state *a)
+{
+    g_p2_tel.active = (a->p2_en || a->cur_isp_dg > 1.001) ? 1 : 0;
+    g_p2_tel.p2_en = a->p2_en;
+    g_p2_tel.caps = a->p2_caps;
+    if (a->p2_caps & P2_CAP_BLS_GAIN) {
+        memcpy(g_p2_tel.bls_q10, a->bls_base_q10, sizeof(g_p2_tel.bls_q10));
+        memcpy(g_p2_tel.bls_raw14, a->bls_raw14, sizeof(g_p2_tel.bls_raw14));
+        memcpy(g_p2_tel.bls_off, a->bls_offset, sizeof(g_p2_tel.bls_off));
+        g_p2_tel.has_bls = 1;
+    } else {
+        g_p2_tel.has_bls = 0;
+    }
+    g_p2_tel.pdpc_cfg = a->pdpc_cfg_val;
+    g_p2_tel.has_pdpc = (a->p2_en && (a->p2_caps & P2_CAP_PDPC_CFG)) ? 1 : 0;
+    g_p2_tel.abf_custom = a->abf_custom_active;
+    g_p2_tel.abf_geom_valid = a->abf_geom_valid;
+    if (a->abf_geom_valid)
+        memcpy(g_p2_tel.abf_geom, a->abf_geom_saved, sizeof(g_p2_tel.abf_geom));
+    if (a->abf_cache_valid) {
+        g_p2_tel.abf_d860 = a->abf_d860_val;
+        g_p2_tel.abf_d91c = a->abf_last_d91c;
+        g_p2_tel.abf_d920 = a->abf_last_d920;
+        memcpy(g_p2_tel.abf_dmi, a->abf_last_dmi, sizeof(g_p2_tel.abf_dmi));
+    }
+}
+
+static void apply_p2_for_gain(struct a3_state *a, int vfe_fd, double total_gain,
+                              int force)
+{
+    if (!a->p2_en)
+        return;
+    const struct y900_p2_sensor_tuning *p2 = p2_tuning_for(g_cal ? g_cal->name : NULL);
+    if (!p2)
+        return;
+    int bayer_swap = env_flag_default("Y900_IPE_BLS_BAYER_SWAP", 0);
+    if ((a->p2_caps & P2_CAP_BLS_GAIN) && p2->bls && p2->bls_inst_count > 0) {
+        uint32_t inst_idx = (p2->bls_inst_count > 1) ? 1u : 0u;
+        const char *bi = getenv("Y900_IPE_BLS_INST");
+        if (bi && *bi) {
+            int parsed = atoi(bi);
+            if (parsed >= 0 && (uint32_t)parsed < p2->bls_inst_count)
+                inst_idx = (uint32_t)parsed;
+        }
+        const struct y900_p2_bls_inst *binst = &p2->bls[inst_idx];
+        int bt = select_bls_tier_idx(binst, total_gain);
+        rotate_bls_raw14(binst->tiers[bt].bls_raw_14b, bayer_swap, a->bls_raw14);
+        a->bls_offset[0] = a->bls_offset[1] = a->bls_offset[2] = a->bls_offset[3] = 0;
+        uint16_t q10[4];
+        int dummy_g = 0;
+        double dummy_dg = 1.0;
+        split_stock_gain(a, (float)total_gain, 1.0f, &dummy_g, q10, &dummy_dg);
+        if (force || memcmp(q10, a->bls_base_q10, sizeof(q10)) != 0) {
+            memcpy(a->bls_base_q10, q10, sizeof(q10));
+            if (!program_bls_gain(vfe_fd, a->bls_base_q10, a->bls_raw14, a->bls_offset) && force)
+                fprintf(stderr, "warn: BLS_GAIN (+0x1009) write failed\n");
+        }
+    }
+    if ((a->p2_caps & P2_CAP_PDPC_CFG) && force) {
+        uint32_t mask = 0u;
+        const char *pm = getenv("Y900_IPE_PDPC_MASK");
+        if (pm && *pm)
+            mask = (uint32_t)strtoul(pm, NULL, 0) & PDPC_CFG_MASK;
+        a->pdpc_cfg_val = mask;
+        if (!program_pdpc_cfg(vfe_fd, a->pdpc_cfg_val))
+            fprintf(stderr, "warn: PDPC_CFG (+0x100a) write failed\n");
+    }
+    if ((a->p2_caps & P2_CAP_ABF451_LUT) && p2->abf && p2->abf_inst_count > 0) {
+        const struct y900_p2_abf_inst *ainst = &p2->abf[0];
+        int at = select_abf_tier_idx(ainst, total_gain);
+        if (force || at != a->last_abf_tier) {
+            if (program_abf451_lut_rmw(vfe_fd, a, &ainst->tiers[at], a->abf_d860_val))
+                a->last_abf_tier = at;
+            else if (force)
+                fprintf(stderr, "warn: ABF451_LUT (+0x100b) RMW failed\n");
+        }
+    }
+    update_p2_tel_cache(a);
+}
+
+static void compute_eep_wb_scale(const struct y900_eep_parsed *eep,
+                                 double *out_r_scale, double *out_b_scale)
+{
+    double rs = 1.0, bs = 1.0;
+    if (eep && eep->awb.present && eep->awb.has_golden &&
+        eep->awb.r_over_g > 0.05f && eep->awb.b_over_g > 0.05f &&
+        eep->awb.golden_r_over_g > 0.05f && eep->awb.golden_b_over_g > 0.05f) {
+        rs = clampd((double)eep->awb.golden_r_over_g / (double)eep->awb.r_over_g,
+                    0.80, 1.25);
+        bs = clampd((double)eep->awb.golden_b_over_g / (double)eep->awb.b_over_g,
+                    0.80, 1.25);
+    }
+    if (out_r_scale) *out_r_scale = rs;
+    if (out_b_scale) *out_b_scale = bs;
+}
+
+static bool compat_contains(const char *buf, size_t len, const char *want)
+{
+    size_t pos = 0;
+    while (pos < len) {
+        size_t slen = strnlen(buf + pos, len - pos);
+        if (slen == 0) {
+            pos++;
+            continue;
+        }
+        if (strcmp(buf + pos, want) == 0)
+            return true;
+        pos += slen + 1;
+    }
+    return false;
+}
+
+static bool find_nvmem_for_sensor(int sidx, char *out_path, size_t out_len)
+{
+    const char *want_compat = NULL;
+    const char *want_prefix = NULL;
+    if (sidx == 0) want_compat = "atmel,24c64";
+    else if (sidx == 1) want_compat = "atmel,24c32";
+    else if (sidx == 2) want_prefix = "ov02b10-otp";
+    else return false;
+
+    DIR *dir = opendir("/sys/bus/nvmem/devices");
+    if (!dir)
+        return false;
+    struct dirent *de;
+    bool found = false;
+    while ((de = readdir(dir)) != NULL) {
+        if (de->d_name[0] == '.')
+            continue;
+        if (want_prefix) {
+            if (strncmp(de->d_name, want_prefix, strlen(want_prefix)) == 0) {
+                snprintf(out_path, out_len,
+                         "/sys/bus/nvmem/devices/%s/nvmem", de->d_name);
+                if (access(out_path, R_OK) == 0) {
+                    found = true;
+                    break;
+                }
+            }
+            continue;
+        }
+        char cpath[512];
+        snprintf(cpath, sizeof(cpath),
+                 "/sys/bus/nvmem/devices/%s/of_node/compatible", de->d_name);
+        int cfd = open(cpath, O_RDONLY | O_CLOEXEC);
+        if (cfd < 0)
+            continue;
+        char cbuf[256];
+        memset(cbuf, 0, sizeof(cbuf));
+        ssize_t n = read(cfd, cbuf, sizeof(cbuf) - 1);
+        close(cfd);
+        if (n > 0 && compat_contains(cbuf, (size_t)n, want_compat)) {
+            snprintf(out_path, out_len,
+                     "/sys/bus/nvmem/devices/%s/nvmem", de->d_name);
+            if (access(out_path, R_OK) == 0) {
+                found = true;
+                break;
+            }
+        }
+    }
+    closedir(dir);
+    return found;
+}
+
+static bool y900_eep_load_cached(const char *sensor_name, struct y900_eep_parsed *out)
+{
+    int sidx = sensor_idx_from_name(sensor_name);
+    if (sidx < 0)
+        return false;
+    if (!g_eep_cache[sidx].loaded) {
+        g_eep_cache[sidx].loaded = 1;
+        g_eep_cache[sidx].valid = 0;
+        char nvpath[512];
+        if (!find_nvmem_for_sensor(sidx, nvpath, sizeof(nvpath))) {
+            fprintf(stderr, "y900-ipe-3a: eeprom nvmem not found for %s\n",
+                    sensor_name);
+            return false;
+        }
+        size_t cap = (sidx == 0) ? 8192u : ((sidx == 1) ? 4096u : Y900_OV02B10_OTP_SIZE);
+        uint8_t *buf = calloc(1, cap);
+        if (!buf)
+            return false;
+        int fd = open(nvpath, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            fprintf(stderr, "y900-ipe-3a: eeprom open failed for %s (%s)\n",
+                    sensor_name, strerror(errno));
+            free(buf);
+            return false;
+        }
+        size_t got = 0;
+        while (got < cap) {
+            ssize_t r = read(fd, buf + got, cap - got);
+            if (r < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (r == 0)
+                break;
+            got += (size_t)r;
+        }
+        close(fd);
+        struct y900_eep_opts opts;
+        y900_eep_default_opts(&opts);
+        int rc = y900_eep_parse((enum y900_eep_sensor)sidx, buf, got, &opts,
+                                &g_eep_cache[sidx].data);
+        /* Zero temporary buffer immediately; never log raw hex or serials. */
+        memset(buf, 0, cap);
+        free(buf);
+        if (rc != Y900_EEP_OK) {
+            fprintf(stderr, "y900-ipe-3a: eeprom parse failed sensor=%s bytes=%zu rc=%d\n",
+                    sensor_name, got, rc);
+            return false;
+        }
+        g_eep_cache[sidx].valid = 1;
+        double rs = 1.0, bs = 1.0;
+        compute_eep_wb_scale(&g_eep_cache[sidx].data, &rs, &bs);
+        printf("y900-ipe-3a: eeprom loaded sensor=%s bytes=%zu awb=%u has_golden=%u "
+               "wb_scale=%.4f/%.4f af=%u lsc=%u\n",
+               sensor_name, got,
+               (unsigned)g_eep_cache[sidx].data.awb.present,
+               (unsigned)g_eep_cache[sidx].data.awb.has_golden,
+               rs, bs,
+               (unsigned)g_eep_cache[sidx].data.af.present,
+               (unsigned)g_eep_cache[sidx].data.lsc.present);
+        fflush(stdout);
+    }
+    if (!g_eep_cache[sidx].valid)
+        return false;
+    if (out)
+        *out = g_eep_cache[sidx].data;
+    return true;
+}
+
+static void stock_3a_teardown(struct a3_state *a)
+{
+    if (a->stock3a) {
+        stock_3a_close(a->stock3a);
+        a->stock3a = NULL;
+    }
+    if (a->stock3a_pid > 0) {
+        int status = 0;
+        pid_t w = 0;
+        for (int i = 0; i < 10; i++) {
+            w = waitpid(a->stock3a_pid, &status, WNOHANG);
+            if (w == a->stock3a_pid || w < 0)
+                break;
+            usleep(10000);
+        }
+        if (w == 0) {
+            kill(a->stock3a_pid, SIGTERM);
+            for (int i = 0; i < 10; i++) {
+                w = waitpid(a->stock3a_pid, &status, WNOHANG);
+                if (w == a->stock3a_pid || w < 0)
+                    break;
+                usleep(10000);
+            }
+        }
+        if (w == 0) {
+            kill(a->stock3a_pid, SIGKILL);
+            (void)waitpid(a->stock3a_pid, &status, 0);
+        }
+        a->stock3a_pid = 0;
+    }
+    if (a->stock3a_sock[0]) {
+        unlink(a->stock3a_sock);
+        a->stock3a_sock[0] = '\0';
+    }
+}
+
+static bool stock_3a_sensor_meta(const char *name, uint32_t *out_id,
+                                 const char **out_tuned_base,
+                                 uint32_t *out_w, uint32_t *out_h)
+{
+    if (name && !strcmp(name, "ov13b10")) {
+        *out_id = STOCK_3A_SENSOR_OV13B10;
+        *out_tuned_base = "com.qti.tuned.txd_ov13b10_main.bin";
+        *out_w = 4208u; *out_h = 3120u;
+        return true;
+    }
+    if (name && !strcmp(name, "sc820acs")) {
+        *out_id = STOCK_3A_SENSOR_SC820ACS;
+        *out_tuned_base = "com.qti.tuned.ofilm_sc820acs_front.bin";
+        *out_w = 3264u; *out_h = 2448u;
+        return true;
+    }
+    if (name && !strcmp(name, "ov02b10")) {
+        *out_id = STOCK_3A_SENSOR_OV02B10;
+        *out_tuned_base = "com.qti.tuned.qtech_ov02b10.bin";
+        *out_w = 1600u; *out_h = 1200u;
+        return true;
+    }
+    return false;
+}
+
+static bool stock_3a_spawn_and_init(struct a3_state *a)
+{
+    uint32_t sensor_id = 0, sw = 0, sh = 0;
+    const char *tuned_base = NULL;
+    if (!stock_3a_sensor_meta(g_cal ? g_cal->name : NULL,
+                              &sensor_id, &tuned_base, &sw, &sh)) {
+        fprintf(stderr, "y900-ipe-3a: stock3a unsupported sensor; fallback builtin\n");
+        return false;
+    }
+
+    const char *bin = getenv("Y900_IPE_STOCK_3A_BIN");
+    if (!bin || !*bin)
+        bin = "/usr/lib/y900-ipe/stock-3a/stock_3a_worker";
+    const char *root = getenv("Y900_IPE_STOCK_3A_ROOT");
+    if (!root || !*root)
+        root = "/usr/lib/y900-stock-3a";
+    const char *linker = getenv("Y900_IPE_STOCK_3A_LINKER");
+    char linker_buf[256];
+    if (!linker || !*linker) {
+        snprintf(linker_buf, sizeof(linker_buf), "%s/system/bin/linker64", root);
+        if (access(linker_buf, R_OK) == 0)
+            linker = linker_buf;
+        else if (access("/usr/lib/y900-dolby/bin/linker64", R_OK) == 0)
+            linker = "/usr/lib/y900-dolby/bin/linker64";
+        else
+            linker = linker_buf;
+    }
+    int tmo = 50;
+    const char *tmo_env = getenv("Y900_IPE_STOCK_3A_TIMEOUT_MS");
+    if (tmo_env && *tmo_env) {
+        int parsed = atoi(tmo_env);
+        if (parsed >= 5 && parsed <= 500)
+            tmo = parsed;
+    }
+    a->stock3a_timeout_ms = tmo;
+
+    char tuned_path[192];
+    int tn = snprintf(tuned_path, sizeof(tuned_path), "%s/tuning/%s", root, tuned_base);
+    if (tn < 0 || (size_t)tn >= sizeof(tuned_path)) {
+        fprintf(stderr, "y900-ipe-3a: stock3a tuned_bin path too long; fallback builtin\n");
+        return false;
+    }
+    if (access(bin, R_OK) != 0 || access(linker, R_OK) != 0 ||
+        access(tuned_path, R_OK) != 0) {
+        fprintf(stderr,
+                "y900-ipe-3a: stock3a assets missing (bin=%d linker=%d tuned=%d); fallback builtin\n",
+                access(bin, R_OK) == 0, access(linker, R_OK) == 0,
+                access(tuned_path, R_OK) == 0);
+        return false;
+    }
+
+    const char *sock_env = getenv("Y900_IPE_STOCK_3A_SOCK");
+    if (sock_env && *sock_env) {
+        if (strlen(sock_env) >= sizeof(a->stock3a_sock)) {
+            fprintf(stderr, "y900-ipe-3a: stock3a sock path too long; fallback builtin\n");
+            return false;
+        }
+        snprintf(a->stock3a_sock, sizeof(a->stock3a_sock), "%s", sock_env);
+    } else {
+        const char *dir = "/run/y900-ipe";
+        if (mkdir(dir, 0700) != 0 && errno != EEXIST)
+            dir = "/tmp";
+        int sn = snprintf(a->stock3a_sock, sizeof(a->stock3a_sock),
+                          "%s/stock-3a.%ld.sock", dir, (long)getpid());
+        if (sn < 0 || (size_t)sn >= sizeof(a->stock3a_sock)) {
+            a->stock3a_sock[0] = '\0';
+            fprintf(stderr, "y900-ipe-3a: stock3a sock format failed; fallback builtin\n");
+            return false;
+        }
+    }
+    unlink(a->stock3a_sock);
+
+    char ld_path[1024];
+    int ln = snprintf(ld_path, sizeof(ld_path),
+                      "/usr/lib/y900-ipe/stock-3a/runtime:"
+                      "%s/system/lib64/bootstrap:%s/system/lib64:"
+                      "%s/vendor/lib64/camera/components:%s/vendor/lib64",
+                      root, root, root, root);
+    if (ln < 0 || (size_t)ln >= sizeof(ld_path)) {
+        a->stock3a_sock[0] = '\0';
+        return false;
+    }
+
+    pid_t parent_pid = getpid();
+    pid_t pid = fork();
+    if (pid < 0) {
+        fprintf(stderr, "y900-ipe-3a: stock3a fork failed (%s); fallback builtin\n",
+                strerror(errno));
+        a->stock3a_sock[0] = '\0';
+        return false;
+    }
+    if (pid == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        if (getppid() != parent_pid)
+            _exit(127);
+        setenv("LD_LIBRARY_PATH", ld_path, 1);
+        char *const args[] = {
+            (char *)linker,
+            (char *)bin,
+            a->stock3a_sock,
+            (char *)"--exit-on-close",
+            NULL
+        };
+        execv(linker, args);
+        _exit(127);
+    }
+    a->stock3a_pid = pid;
+
+    /* Wait up to 300 ms for the worker SEQPACKET socket to appear. */
+    bool sock_ready = false;
+    for (int i = 0; i < 30; i++) {
+        int st = 0;
+        if (waitpid(pid, &st, WNOHANG) == pid) {
+            a->stock3a_pid = 0;
+            fprintf(stderr, "y900-ipe-3a: stock3a worker exited early; fallback builtin\n");
+            unlink(a->stock3a_sock);
+            a->stock3a_sock[0] = '\0';
+            return false;
+        }
+        if (access(a->stock3a_sock, F_OK) == 0) {
+            sock_ready = true;
+            break;
+        }
+        usleep(10000);
+    }
+    if (!sock_ready) {
+        fprintf(stderr, "y900-ipe-3a: stock3a socket timeout; fallback builtin\n");
+        stock_3a_teardown(a);
+        return false;
+    }
+
+    struct stock_3a_client *cli = stock_3a_connect(a->stock3a_sock, 500);
+    if (!cli) {
+        fprintf(stderr, "y900-ipe-3a: stock3a connect failed; fallback builtin\n");
+        stock_3a_teardown(a);
+        return false;
+    }
+    a->stock3a = cli;
+
+    struct stock_3a_init_req ireq;
+    struct stock_3a_resp iresp;
+    memset(&ireq, 0, sizeof(ireq));
+    memset(&iresp, 0, sizeof(iresp));
+    ireq.sensor_id = sensor_id;
+    ireq.width = sw;
+    ireq.height = sh;
+    ireq.fps_num = 30u;
+    ireq.fps_den = 1u;
+    ireq.enable_pdaf = 0u;
+    snprintf(ireq.tuned_bin, sizeof(ireq.tuned_bin), "%s", tuned_path);
+
+    int rc = stock_3a_init(cli, &ireq, &iresp);
+    if (rc != 0) {
+        fprintf(stderr, "y900-ipe-3a: stock3a init rc=%d; fallback builtin\n", rc);
+        stock_3a_teardown(a);
+        return false;
+    }
+
+    stock_3a_set_timeout(cli, a->stock3a_timeout_ms);
+    if ((iresp.flags & 0x1u) && iresp.exp_ns > 0u && a->line_us > 0.0) {
+        int new_exp = (int)lround((double)iresp.exp_ns / (a->line_us * 1000.0));
+        new_exp = (int)clampd((double)new_exp, (double)a->exp_min, (double)a->exp_max);
+        int new_gain = a->cur_gain;
+        uint16_t q10[4];
+        double isp_dg = 1.0;
+        split_stock_gain(a, iresp.analog_gain, iresp.digital_gain,
+                         &new_gain, q10, &isp_dg);
+        a->cur_exp = new_exp;
+        a->cur_gain = new_gain;
+        a->cur_isp_dg = (a->p2_caps & P2_CAP_BLS_GAIN) ? isp_dg : 1.0;
+        memcpy(a->bls_base_q10, q10, sizeof(q10));
+    }
+    printf("y900-ipe-3a: stock3a active pid=%ld sensor=%s dim=%ux%u timeout=%dms\n",
+           (long)a->stock3a_pid, g_cal->name, sw, sh, a->stock3a_timeout_ms);
+    fflush(stdout);
+    return true;
+}
+
+static void apply_lsc_for_ct(struct a3_state *a, int vfe_fd, double ct, int force)
+{
+    if (env_flag_default("Y900_IPE_LSC_INTERP", 1)) {
+        if (lsc_interp_should_update(a->last_lsc_ct, ct, a->last_lsc_frame,
+                                     a->frame, force || a->last_lsc_ct <= 0.0)) {
+            uint16_t mesh[4][Y900_FD_LSC_NODES];
+            lsc_interp_at(g_cal, ct, mesh);
+            if (program_lsc_mesh(vfe_fd, mesh)) {
+                a->last_lsc_ct = ct;
+                a->last_lsc_frame = a->frame;
+                a->cur_lsc = lsc_index_at(g_cal, ct);
+            } else if (force) {
+                fprintf(stderr, "warn: LSC502 failed\n");
+            }
+        }
+    } else {
+        int new_lsc = lsc_index_hysteresis(g_cal, ct, force ? -1 : a->cur_lsc, 150.0);
+        if (force || new_lsc != a->cur_lsc) {
+            if (program_lsc(vfe_fd, new_lsc)) {
+                a->cur_lsc = new_lsc;
+                a->last_lsc_ct = ct;
+                a->last_lsc_frame = a->frame;
+            } else if (force) {
+                fprintf(stderr, "warn: LSC502 failed\n");
+            }
+        }
+    }
+}
 
 static void a3_init(struct a3_state *a, int sensor_fd, int vfe_fd)
 {
@@ -603,26 +1902,78 @@ static void a3_init(struct a3_state *a, int sensor_fd, int vfe_fd)
         a->cur_b = g_init_b;
     }
     a->cur_lsc = lsc_index_hysteresis(g_cal, a->cur_ct, -1, 150.0);
+    a->last_lsc_ct = 0.0;
+    a->last_lsc_frame = 0;
+    a->last_prog_r = 0.0;
+    a->last_prog_b = 0.0;
+    a->applied_wb_r = 1.0;
+    a->applied_wb_b = 1.0;
     a->cur_lift = g_fixed_lift > -900.0 ? g_fixed_lift : 0.10;
     a->cur_contrast = g_fixed_contrast > -900.0 ? g_fixed_contrast : 0.12;
     a->last_lift = a->cur_lift;
     a->last_abf = -1;
+    a->last_abf_tier = -1;
+    a->last_pdpc_tier = -1;
+    a->cur_isp_dg = 1.0;
+    a->wb_eep_r_scale = 1.0;
+    a->wb_eep_b_scale = 1.0;
+    a->bls_raw14[0] = 1026u;
+    a->bls_raw14[1] = 1025u;
+    a->bls_raw14[2] = 1025u;
+    a->bls_raw14[3] = 1025u;
+    a->bls_base_q10[0] = a->bls_base_q10[1] = a->bls_base_q10[2] = a->bls_base_q10[3] = 1024u;
     a->frame = 0;
     a->last_ae_write_ms = 0.0;
+    a->p2_en = env_flag_default("Y900_IPE_P2_TUNING", 0);
+    a->eep_en = env_flag_default("Y900_IPE_EEPROM", 0);
+    a->bg64_en = env_flag_default("Y900_IPE_AE_BG64", 0);
+    a->stock3a_en = env_flag_default("Y900_IPE_STOCK_3A", 0);
+    a->p2_caps = probe_p2_caps(vfe_fd);
+    g_caf_seq_fd = vfe_fd;
+    g_caf_seq_supported = (a->p2_caps & P2_CAP_CAF_SEQ) ? 1 : 0;
+    if (a->bg64_en && (a->p2_caps & (P2_CAP_AE_BG64_PAGE | P2_CAP_AE_BG64_DATA)) ==
+            (P2_CAP_AE_BG64_PAGE | P2_CAP_AE_BG64_DATA)) {
+        a->bg64_buf = calloc(AE_BG64_WORDS, sizeof(uint32_t));
+    }
+    g_y_target = compute_y_target_from_env(1);
+
+    if (a->eep_en && y900_eep_load_cached(g_cal->name, &a->eep)) {
+        a->eep_valid = 1;
+        compute_eep_wb_scale(&a->eep, &a->wb_eep_r_scale, &a->wb_eep_b_scale);
+        if (g_init_r <= 0.0 && g_init_b <= 0.0 && a->eep.awb.has_golden) {
+            a->cur_r = clampd(a->cur_r * a->wb_eep_r_scale, 0.75, 3.30);
+            a->cur_b = clampd(a->cur_b * a->wb_eep_b_scale, 0.75, 3.30);
+        }
+    }
+
+    if (a->stock3a_en) {
+        if (!stock_3a_spawn_and_init(a))
+            a->stock3a_fallback = 1;
+    }
+
+    printf("y900-ipe-3a: init y_target=%.1f linear_gamma152=%d bayer_wb=%d bayer_wb_post=%d "
+           "stock_3a=%d p2_tuning=%d eeprom=%d ae_bg64=%d p2_caps=0x%x\n",
+           g_y_target, linear_gamma152_active(),
+           env_flag_default("Y900_IPE_BAYER_WB", 1),
+           env_flag_default("Y900_IPE_BAYER_WB_POST", 0),
+           a->stock3a_en, a->p2_en, a->eep_en, a->bg64_en, a->p2_caps);
+    fflush(stdout);
 
     if (!g_calib_enabled)
         return;
-    uint32_t unity_wb[3] = { 1024, 1024, 1024 };
-    if (!set_ext_bytes(vfe_fd, CID_WB141, unity_wb, sizeof(unity_wb)))
-        fprintf(stderr, "warn: WB141 unity failed\n");
     if (!program_glut160(vfe_fd, a->cur_lift, a->cur_contrast))
         fprintf(stderr, "warn: GLUT160 failed\n");
-    if (!program_lsc(vfe_fd, a->cur_lsc))
-        fprintf(stderr, "warn: LSC502 failed\n");
-    if (!program_cc131(vfe_fd, a->cur_r, a->cur_b, a->cur_ct))
-        fprintf(stderr, "warn: CC131 failed\n");
-    double gain_x = (double)a->cur_gain / a->gain_unity;
-    update_abf(vfe_fd, gain_x, &a->last_abf);
+    apply_lsc_for_ct(a, vfe_fd, a->cur_ct, 1);
+    compute_eff_wb(a->cur_r, a->cur_b, &a->last_prog_r, &a->last_prog_b);
+    program_wb_and_ccm(vfe_fd, a->cur_r, a->cur_b, a->cur_ct,
+                       &a->applied_wb_r, &a->applied_wb_b);
+    double gain_x = ((double)a->cur_gain / a->gain_unity) * a->cur_isp_dg;
+    if (a->p2_en) {
+        apply_p2_for_gain(a, vfe_fd, gain_x, 1);
+    }
+    if (!a->abf_custom_active)
+        update_abf(vfe_fd, gain_x, &a->last_abf);
+    update_p2_tel_cache(a);
     if (g_ae_enabled) {
         if (!set_exp_gain_cooldown(sensor_fd, a->cur_exp, a->cur_gain))
             fprintf(stderr, "warn: initial exposure/gain write failed\n");
@@ -640,17 +1991,31 @@ a3_reapply(struct a3_state *a, int sensor_fd, int vfe_fd)
 {
     if (!g_calib_enabled)
         return;
-    uint32_t unity_wb[3] = { 1024, 1024, 1024 };
-    if (!set_ext_bytes(vfe_fd, CID_WB141, unity_wb, sizeof(unity_wb)))
-        fprintf(stderr, "warn: WB141 unity failed\n");
     if (!program_glut160(vfe_fd, a->cur_lift, a->cur_contrast))
         fprintf(stderr, "warn: GLUT160 failed\n");
-    if (!program_lsc(vfe_fd, a->cur_lsc))
-        fprintf(stderr, "warn: LSC502 failed\n");
-    if (!program_cc131(vfe_fd, a->cur_r, a->cur_b, a->cur_ct))
-        fprintf(stderr, "warn: CC131 failed\n");
-    a->last_abf = -1;
-    update_abf(vfe_fd, (double)a->cur_gain / a->gain_unity, &a->last_abf);
+    apply_lsc_for_ct(a, vfe_fd, a->cur_ct, 1);
+    compute_eff_wb(a->cur_r, a->cur_b, &a->last_prog_r, &a->last_prog_b);
+    program_wb_and_ccm(vfe_fd, a->cur_r, a->cur_b, a->cur_ct,
+                       &a->applied_wb_r, &a->applied_wb_b);
+    double total_gain = ((double)a->cur_gain / a->gain_unity) *
+                        (a->cur_isp_dg > 0.0 ? a->cur_isp_dg : 1.0);
+    if ((a->p2_en || a->cur_isp_dg > 1.001) && (a->p2_caps & P2_CAP_BLS_GAIN)) {
+        if (!program_bls_gain(vfe_fd, a->bls_base_q10, a->bls_raw14, a->bls_offset))
+            fprintf(stderr, "warn: BLS_GAIN reapply failed\n");
+    }
+    if (a->p2_en && (a->p2_caps & P2_CAP_PDPC_CFG))
+        program_pdpc_cfg(vfe_fd, a->pdpc_cfg_val);
+    if (a->abf_custom_active && a->abf_geom_valid && a->abf_cache_valid &&
+        (a->p2_caps & P2_CAP_ABF451_LUT)) {
+        if (!replay_abf451_lut_cached(vfe_fd, a->abf_geom_saved, a->abf_d860_val,
+                                      a->abf_last_d91c, a->abf_last_d920,
+                                      a->abf_last_dmi))
+            fprintf(stderr, "warn: ABF451_LUT reapply failed\n");
+    } else {
+        a->last_abf = -1;
+        update_abf(vfe_fd, total_gain, &a->last_abf);
+    }
+    update_p2_tel_cache(a);
     a->last_lift = a->cur_lift;
     a->last_ae_write_ms = 0.0;
     if (g_ae_enabled &&
@@ -661,38 +2026,170 @@ a3_reapply(struct a3_state *a, int sensor_fd, int vfe_fd)
 static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
 {
     a->frame++;
-    struct ae_result ae = measure_ae(vfe_fd, a->weights, a->stats);
+    double sensor_gx = a->gain_unity > 0 ? (double)a->cur_gain / a->gain_unity : 1.0;
+    double isp_dg = a->cur_isp_dg > 0.0 ? a->cur_isp_dg : 1.0;
+    double gain_x = sensor_gx * isp_dg;
+    double y_min = awb_y_min_for(g_cal, gain_x);
+    struct ae_result ae;
+    if (a->bg64_en && a->bg64_buf &&
+        (a->p2_caps & (P2_CAP_AE_BG64_PAGE | P2_CAP_AE_BG64_DATA)) ==
+            (P2_CAP_AE_BG64_PAGE | P2_CAP_AE_BG64_DATA)) {
+        ae = measure_ae_bg64(vfe_fd, a->bg64_buf, y_min);
+    } else {
+        ae = measure_ae(vfe_fd, a->weights, a->stats, y_min);
+    }
     if (!ae.valid) {
         if (verbose)
             fprintf(stderr, "frame %llu: AE_BG stats unavailable\n",
                     (unsigned long long)a->frame);
         return;
     }
-    double gain_x = (double)a->cur_gain / a->gain_unity;
     a->last_y = ae.y_mean;
     a->last_sat = ae.sat_frac;
 
-    if (g_awb_enabled && ae.awb_w >= 4.0 && ae.r_sum > 1.0 && ae.b_sum > 1.0) {
-        double rt = clampd(ae.g_sum / ae.r_sum, 0.75, 2.85);
-        double bt = clampd(ae.g_sum / ae.b_sum, 0.75, 2.85);
+    int stock_used = 0;
+    int stock_rc = 0;
+    if (a->stock3a && !a->stock3a_fallback) {
+        struct stock_3a_stats_req sreq;
+        struct stock_3a_resp sresp;
+        memset(&sreq, 0, sizeof(sreq));
+        memset(&sresp, 0, sizeof(sresp));
+        sreq.frame_id = (uint32_t)a->frame;
+        sreq.grid_w = (uint32_t)(ae.grid_w > 0 ? ae.grid_w : 16);
+        sreq.grid_h = (uint32_t)(ae.grid_h > 0 ? ae.grid_h : 16);
+        sreq.cell_count = (uint32_t)(ae.cell_count > 0 ? ae.cell_count : 256);
+        sreq.cur_exp_ns = (uint32_t)lround(fmax(0.0, (double)a->cur_exp * a->line_us * 1000.0));
+        sreq.cur_analog_gain = (float)sensor_gx;
+        sreq.cur_digital_gain = (float)isp_dg;
+        sreq.bg_r_avg = ae.bg_r_avg;
+        sreq.bg_gr_avg = ae.bg_gr_avg;
+        sreq.bg_gb_avg = ae.bg_gb_avg;
+        sreq.bg_b_avg = ae.bg_b_avg;
+        memcpy(sreq.hist_bins, ae.hist_bins, sizeof(sreq.hist_bins));
+
+        stock_rc = stock_3a_process(a->stock3a, &sreq, &sresp);
+        a->stock3a_last_rc = stock_rc;
+        if (stock_rc == 0) {
+            a->stock3a_err_streak = 0;
+            stock_used = 1;
+            if (g_awb_enabled && (sresp.flags & 0x2u) &&
+                isfinite(sresp.r_gain) && isfinite(sresp.b_gain) &&
+                sresp.r_gain > 0.0f && sresp.b_gain > 0.0f) {
+                double gnorm = (isfinite(sresp.g_gain) && sresp.g_gain > 1e-4f)
+                               ? (double)sresp.g_gain : 1.0;
+                double rt = ((double)sresp.r_gain / gnorm) * a->wb_eep_r_scale;
+                double bt = ((double)sresp.b_gain / gnorm) * a->wb_eep_b_scale;
+                rt = clampd(rt, 0.75, 3.30);
+                bt = clampd(bt, 0.75, 3.30);
+                double rb = rt / bt;
+                if (rb > 3.30) rt = bt * 3.30;
+                else if (rb < 0.30) bt = rt / 0.30;
+                a->cur_r = rt;
+                a->cur_b = bt;
+                double new_ct = (sresp.cct_k >= 1500u && sresp.cct_k <= 12000u)
+                                ? (double)sresp.cct_k
+                                : cct_from_gains(g_cal, a->cur_r, a->cur_b);
+                new_ct = clampd(new_ct, g_cal->locus[0].ct,
+                                g_cal->locus[g_cal->locus_count - 1].ct);
+                a->cur_ct = new_ct;
+                compute_eff_wb(a->cur_r, a->cur_b, &a->last_prog_r, &a->last_prog_b);
+                program_wb_and_ccm(vfe_fd, a->cur_r, a->cur_b, a->cur_ct,
+                                   &a->applied_wb_r, &a->applied_wb_b);
+                apply_lsc_for_ct(a, vfe_fd, new_ct, 0);
+            }
+            double now = mono_ms();
+            if (g_ae_enabled && !g_ae_hold && (sresp.flags & 0x1u) &&
+                sresp.exp_ns > 0u && (now - a->last_ae_write_ms) >= 100.0) {
+                int new_exp = (int)lround((double)sresp.exp_ns / (a->line_us * 1000.0));
+                new_exp = (int)clampd((double)new_exp, (double)a->exp_min, (double)a->exp_max);
+                new_exp = snap_exp_half_cycle(new_exp, a->line_us, a->exp_min, a->exp_max);
+                int new_gain = a->cur_gain;
+                uint16_t q10[4];
+                double new_isp_dg = 1.0;
+                split_stock_gain(a, sresp.analog_gain, sresp.digital_gain,
+                                 &new_gain, q10, &new_isp_dg);
+                if (new_isp_dg > 1.001 && !(a->p2_caps & P2_CAP_BLS_GAIN)) {
+                    if (!a->stock3a_isp_dg_warned) {
+                        fprintf(stderr,
+                                "y900-ipe-3a: isp_dg unavailable without +0x1009 (want %.2fx)\n",
+                                new_isp_dg);
+                        a->stock3a_isp_dg_warned = 1;
+                    }
+                    new_isp_dg = 1.0;
+                }
+                bool sensor_chg = (new_exp != a->cur_exp || new_gain != a->cur_gain);
+                bool dg_chg = fabs(new_isp_dg - a->cur_isp_dg) >= 0.01;
+                if (sensor_chg || dg_chg) {
+                    bool ok_s = !sensor_chg ||
+                                set_exp_gain_cooldown(sensor_fd, new_exp, new_gain);
+                    if (ok_s) {
+                        a->cur_exp = new_exp;
+                        a->cur_gain = new_gain;
+                        a->last_ae_write_ms = now;
+                    }
+                    if ((a->p2_caps & P2_CAP_BLS_GAIN) &&
+                        (a->p2_en || new_isp_dg > 1.001 || a->cur_isp_dg > 1.001)) {
+                        if (program_bls_gain(vfe_fd, q10, a->bls_raw14, a->bls_offset)) {
+                            memcpy(a->bls_base_q10, q10, sizeof(q10));
+                            a->cur_isp_dg = new_isp_dg;
+                        }
+                    } else {
+                        a->cur_isp_dg = 1.0;
+                    }
+                    double total_g = ((double)a->cur_gain / a->gain_unity) * a->cur_isp_dg;
+                    if (a->p2_en)
+                        apply_p2_for_gain(a, vfe_fd, total_g, 0);
+                    if (!a->abf_custom_active)
+                        update_abf(vfe_fd, total_g, &a->last_abf);
+                    update_p2_tel_cache(a);
+                }
+            }
+        } else {
+            int fatal = (stock_rc != -ETIMEDOUT);
+            if (stock_rc == -ETIMEDOUT)
+                a->stock3a_err_streak++;
+            if (fatal || a->stock3a_err_streak >= 3) {
+                fprintf(stderr,
+                        "y900-ipe-3a: stock3a fallback (rc=%d streak=%d); switching to builtin 3A\n",
+                        stock_rc, a->stock3a_err_streak);
+                stock_3a_teardown(a);
+                a->stock3a_fallback = 1;
+                a->cur_isp_dg = 1.0;
+            }
+        }
+    }
+
+    if (!stock_used && g_awb_enabled && ae.awb_w >= 4.0 && ae.r_sum > 1.0 && ae.b_sum > 1.0) {
+        int bayer_wb = env_flag_default("Y900_IPE_BAYER_WB", 1);
+        int bayer_post = bayer_wb && env_flag_default("Y900_IPE_BAYER_WB_POST", 0);
+        double rt = ae.g_sum / ae.r_sum;
+        double bt = ae.g_sum / ae.b_sum;
+        if (bayer_post)
+            awb_debias_wb141(ae.g_sum, ae.r_sum, ae.b_sum,
+                             a->applied_wb_r, a->applied_wb_b, &rt, &bt);
+        rt = clampd(rt, 0.75, 3.30);
+        bt = clampd(bt, 0.75, 3.30);
         double rb = rt / bt;
-        if (rb > 2.85) rt = bt * 2.85;
-        else if (rb < 0.35) bt = rt / 0.35;
-        double alpha = a->frame <= 4 ? 0.50 : 0.25;
+        if (rb > 3.30) rt = bt * 3.30;
+        else if (rb < 0.30) bt = rt / 0.30;
+        awb_apply_planckian_constraint(g_cal, gain_x, &rt, &bt);
+        double alpha = awb_alpha_for(a->frame, g_cal, gain_x);
         a->cur_r = (1.0 - alpha) * a->cur_r + alpha * rt;
         a->cur_b = (1.0 - alpha) * a->cur_b + alpha * bt;
         double new_ct = cct_from_gains(g_cal, a->cur_r, a->cur_b);
         new_ct = clampd(new_ct, g_cal->locus[0].ct,
                         g_cal->locus[g_cal->locus_count - 1].ct);
-        int new_lsc = lsc_index_hysteresis(g_cal, new_ct, a->cur_lsc, 150.0);
-        if (fabs(new_ct - a->cur_ct) >= 150.0 || a->frame <= 6) {
+        double eff_r = a->cur_r, eff_b = a->cur_b;
+        compute_eff_wb(a->cur_r, a->cur_b, &eff_r, &eff_b);
+        if (awb_should_program(a->cur_ct, new_ct, a->last_prog_r, a->last_prog_b,
+                               eff_r, eff_b, a->frame)) {
             a->cur_ct = new_ct;
-            program_cc131(vfe_fd, a->cur_r, a->cur_b, a->cur_ct);
+            a->last_prog_r = eff_r;
+            a->last_prog_b = eff_b;
+            program_wb_and_ccm(vfe_fd, a->cur_r, a->cur_b, a->cur_ct,
+                               &a->applied_wb_r, &a->applied_wb_b);
         }
-        if (new_lsc != a->cur_lsc) {
-            a->cur_lsc = new_lsc;
-            program_lsc(vfe_fd, a->cur_lsc);
-        }
+        apply_lsc_for_ct(a, vfe_fd, new_ct, 0);
     }
 
     if (g_calib_enabled && g_fixed_lift < -900.0 && g_fixed_contrast < -900.0 &&
@@ -714,7 +2211,7 @@ static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
     }
 
     double now = mono_ms();
-    if (g_ae_enabled && !g_ae_hold && (a->frame % 2) == 0 && (now - a->last_ae_write_ms) >= 100.0) {
+    if (!stock_used && g_ae_enabled && !g_ae_hold && (a->frame % 2) == 0 && (now - a->last_ae_write_ms) >= 100.0) {
         double y_target = g_y_target;
         if (ae.sat_frac > 0.015) {
             double backoff = fmax(0.45, 1.0 - (ae.sat_frac - 0.015) * 8.0);
@@ -737,18 +2234,30 @@ static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
                 a->cur_exp = new_exp;
                 a->cur_gain = new_gain;
                 a->last_ae_write_ms = now;
-                update_abf(vfe_fd, (double)a->cur_gain / a->gain_unity, &a->last_abf);
+                double total_g = ((double)a->cur_gain / a->gain_unity) * a->cur_isp_dg;
+                if (a->p2_en)
+                    apply_p2_for_gain(a, vfe_fd, total_g, 0);
+                if (!a->abf_custom_active)
+                    update_abf(vfe_fd, total_g, &a->last_abf);
+                update_p2_tel_cache(a);
             }
         }
     }
 
     if (verbose || (a->frame % 10) == 0) {
+        const char *src = stock_used ? "stock"
+                          : (a->stock3a_fallback ? "fallback" : "builtin");
+        double log_ag = a->gain_unity > 0 ? (double)a->cur_gain / a->gain_unity : 1.0;
         printf("frame=%llu y=%.1f sat=%.4f exp=%d gain=%d (%.2fx) "
-               "awb=%.3f/%.3f awb_cells=%.0f ct=%.0f lsc=%d lift=%.2f contrast=%.2f\n",
+               "awb=%.3f/%.3f awb_cells=%.0f ct=%.0f lsc=%d lift=%.2f contrast=%.2f "
+               "y_target=%.1f linear_gamma152=%d bayer_wb=%d "
+               "src=%s ag=%.2fx isp_dg=%.2fx stock_rc=%d\n",
                (unsigned long long)a->frame, ae.y_mean, ae.sat_frac,
-               a->cur_exp, a->cur_gain, (double)a->cur_gain / a->gain_unity,
+               a->cur_exp, a->cur_gain, log_ag * a->cur_isp_dg,
                a->cur_r, a->cur_b, ae.awb_w, a->cur_ct, a->cur_lsc,
-               a->cur_lift, a->cur_contrast);
+               a->cur_lift, a->cur_contrast, g_y_target, linear_gamma152_active(),
+               env_flag_default("Y900_IPE_BAYER_WB", 1),
+               src, log_ag, a->cur_isp_dg, stock_rc);
         fflush(stdout);
     }
 }
@@ -947,6 +2456,362 @@ static int __attribute__((unused)) selftest(void)
             }
         }
     }
+    /* P0-A: CAF 6-bank decoding, ROI shift, zero-fallback. */
+    {
+        uint32_t stats[CAF_CELLS * CAF_CELL_WORDS];
+        memset(stats, 0, sizeof(stats));
+        if (caf_stats_fom_roi(stats, 0.5f, 0.5f) != 0.0) {
+            printf("FAIL caf zero fallback\n");
+            fail++;
+        }
+        int target_cell = 0 * CAF_GRID_W + 0; /* top-left */
+        int opp_cell = 2 * CAF_GRID_W + 3;    /* bottom-right */
+        for (int b = 0; b < 6; b++) {
+            uint64_t cnt = 100ULL;
+            uint64_t sum = 100ULL * 200ULL;
+            uint64_t sharp = (b == 0) ? 100ULL * 1000ULL : 100ULL * 200ULL;
+            uint64_t q0 = (cnt << 39) | sum;
+            stats[target_cell * CAF_CELL_WORDS + 4 * b + 0] = (uint32_t)(q0 & 0xffffffffULL);
+            stats[target_cell * CAF_CELL_WORDS + 4 * b + 1] = (uint32_t)(q0 >> 32);
+            stats[target_cell * CAF_CELL_WORDS + 4 * b + 2] = (uint32_t)(sharp & 0xffffffffULL);
+            stats[target_cell * CAF_CELL_WORDS + 4 * b + 3] = (uint32_t)(sharp >> 32);
+        }
+        {
+            uint64_t cnt = 100ULL;
+            uint64_t sum = 100ULL * 4ULL; /* my=4 -> clamped to 16.0 */
+            uint64_t sharp = 100ULL * 16ULL;
+            uint64_t q0 = (cnt << 39) | sum;
+            stats[opp_cell * CAF_CELL_WORDS + 0] = (uint32_t)(q0 & 0xffffffffULL);
+            stats[opp_cell * CAF_CELL_WORDS + 1] = (uint32_t)(q0 >> 32);
+            stats[opp_cell * CAF_CELL_WORDS + 2] = (uint32_t)(sharp & 0xffffffffULL);
+            stats[opp_cell * CAF_CELL_WORDS + 3] = (uint32_t)(sharp >> 32);
+        }
+        double fom_tl = caf_stats_fom_roi(stats, 0.22f, 0.25f);
+        double fom_br = caf_stats_fom_roi(stats, 0.78f, 0.75f);
+        double fom_exact_tl = caf_stats_fom_roi(stats, 0.21875f, 0.25f);
+        if (!(fom_tl > 8.0 && fom_br < 3.0 && fom_tl > fom_br * 3.0 &&
+              fom_exact_tl > 8.5 && fom_exact_tl < 10.0)) {
+            printf("FAIL caf roi fom_tl=%.4f fom_br=%.4f exact=%.4f\n",
+                   fom_tl, fom_br, fom_exact_tl);
+            fail++;
+        }
+        memset(stats, 0, sizeof(stats));
+        uint64_t q0 = (50ULL << 39) | 5000ULL;
+        stats[0] = (uint32_t)(q0 & 0xffffffffULL);
+        stats[1] = (uint32_t)(q0 >> 32);
+        if (caf_stats_fom_roi(stats, 0.5f, 0.5f) != 0.0) {
+            printf("FAIL caf zero sharpness fallback\n");
+            fail++;
+        }
+        /* Out-of-grid edge ROI must return 0.0 so caller falls back to NV12. */
+        stats[2] = 100000U;
+        if (caf_roi_in_grid(0.05f, 0.5f) != 0 ||
+            caf_roi_in_grid(0.95f, 0.92f) != 0 ||
+            caf_roi_in_grid(0.125f, 0.875f) != 1 ||
+            caf_stats_fom_roi(stats, 0.05f, 0.5f) != 0.0 ||
+            caf_stats_fom_roi(stats, 0.95f, 0.92f) != 0.0) {
+            printf("FAIL caf edge-grid guard\n");
+            fail++;
+        }
+    }
+    /* P0-A: af_parabolic_peak accuracy, unequal spacing, and clamping. */
+    {
+        int p1 = af_parabolic_peak(192, 64.0, 200, 96.0, 208, 0.0, 0, 420);
+        int p2 = af_parabolic_peak(192, -21.0, 200, 91.0, 208, 75.0, 0, 420);
+        int p3 = af_parabolic_peak(100, 64.0, 108, 96.0, 112, 64.0, 0, 420);
+        int p4 = af_parabolic_peak(100, 10.0, 108, 10.0, 116, 10.0, 0, 420);
+        int p5 = af_parabolic_peak(412, 80.0, 420, 90.0, 428, 88.0, 0, 420);
+        if (p1 != 198 || p2 != 203 || p3 != 106 || p4 != 108 || p5 != 420) {
+            printf("FAIL af_parabolic_peak p=%d,%d,%d,%d,%d\n", p1, p2, p3, p4, p5);
+            fail++;
+        }
+    }
+    /* P0-A: LSC continuous interpolation, sc820acs anchor, monotonicity, legacy switch. */
+    {
+        uint16_t m_a[4][Y900_FD_LSC_NODES], m_b[4][Y900_FD_LSC_NODES];
+        for (int si = 0; si < 3; si++) {
+            const struct y900_fd_calib *c = cals[si];
+            double prev_mid = 0.0;
+            for (int i = 0; i < c->lsc_count; i++) {
+                double mid = lsc_band_mid(c, i);
+                if (mid <= prev_mid) {
+                    printf("FAIL %s lsc mid order i=%d mid=%.1f prev=%.1f\n",
+                           c->name, i, mid, prev_mid);
+                    fail++;
+                }
+                prev_mid = mid;
+                lsc_interp_at(c, mid, m_a);
+                if (memcmp(m_a, c->lsc[i].mesh, sizeof(m_a)) != 0) {
+                    printf("FAIL %s lsc interp center i=%d mid=%.1f\n", c->name, i, mid);
+                    fail++;
+                }
+                lsc_interp_at(c, mid - 0.1, m_a);
+                lsc_interp_at(c, mid + 0.1, m_b);
+                for (int ch = 0; ch < 4; ch++) {
+                    for (int k = 0; k < Y900_FD_LSC_NODES; k++) {
+                        int diff = abs((int)m_a[ch][k] - (int)m_b[ch][k]);
+                        if (diff > 1) {
+                            printf("FAIL %s lsc discontinuity i=%d ch=%d k=%d diff=%d\n",
+                                   c->name, i, ch, k, diff);
+                            fail++;
+                            break;
+                        }
+                    }
+                }
+            }
+            lsc_interp_at(c, 1000.0, m_a);
+            if (memcmp(m_a, c->lsc[0].mesh, sizeof(m_a)) != 0) {
+                printf("FAIL %s lsc low clamp\n", c->name);
+                fail++;
+            }
+            lsc_interp_at(c, 15000.0, m_a);
+            if (memcmp(m_a, c->lsc[c->lsc_count - 1].mesh, sizeof(m_a)) != 0) {
+                printf("FAIL %s lsc high clamp\n", c->name);
+                fail++;
+            }
+            double mid0 = lsc_band_mid(c, 0), mid1 = lsc_band_mid(c, 1);
+            lsc_interp_at(c, 0.5 * (mid0 + mid1), m_a);
+            for (int ch = 0; ch < 4; ch++) {
+                int expect = (int)lround(0.5 * ((double)c->lsc[0].mesh[ch][0] +
+                                                (double)c->lsc[1].mesh[ch][0]));
+                if (abs((int)m_a[ch][0] - expect) > 1) {
+                    printf("FAIL %s lsc midpoint ch=%d got=%u exp=%d\n",
+                           c->name, ch, m_a[ch][0], expect);
+                    fail++;
+                }
+            }
+        }
+        if (fabs(lsc_band_mid(&y900_fd_calib_sc820acs, 0) - 2300.0) > 1e-6 ||
+            fabs(lsc_band_mid(&y900_fd_calib_sc820acs, 3) - 10000.0) > 1e-6) {
+            printf("FAIL sc820acs lsc anchor\n");
+            fail++;
+        }
+        setenv("Y900_IPE_LSC_INTERP", "0", 1);
+        int legacy_off = env_flag_default("Y900_IPE_LSC_INTERP", 1);
+        unsetenv("Y900_IPE_LSC_INTERP");
+        int legacy_def = env_flag_default("Y900_IPE_LSC_INTERP", 1);
+        if (legacy_off != 0 || legacy_def != 1) {
+            printf("FAIL Y900_IPE_LSC_INTERP switch\n");
+            fail++;
+        }
+        if (lsc_interp_should_update(5000.0, 5059.0, 8, 20, 0) != 0 ||
+            lsc_interp_should_update(5000.0, 5060.0, 8, 20, 0) != 1 ||
+            lsc_interp_should_update(5000.0, 5200.0, 8, 10, 0) != 0 ||
+            lsc_interp_should_update(5000.0, 5200.0, 8, 12, 0) != 1 ||
+            lsc_interp_should_update(5000.0, 5200.0, 5, 6, 0) != 1 ||
+            lsc_interp_should_update(5000.0, 5000.0, 10, 10, 1) != 1) {
+            printf("FAIL lsc_interp_should_update deadband/ratelimit\n");
+            fail++;
+        }
+    }
+    /* P0-A: AWB 3.30 clamp (ov13b10 10000K 3.1307), Planckian pull, sc820acs damping. */
+    {
+        const struct y900_fd_calib *ov13 = &y900_fd_calib_ov13b10;
+        const struct y900_fd_calib *sc820 = &y900_fd_calib_sc820acs;
+        double rg = 0.0, bg = 0.0;
+        locus_at(ov13, 10000.0, &rg, &bg);
+        double rt = clampd(1.0 / rg, 0.75, 3.30);
+        double bt = clampd(1.0 / bg, 0.75, 3.30);
+        double rb = rt / bt;
+        if (rb > 3.30) rt = bt * 3.30;
+        else if (rb < 0.30) bt = rt / 0.30;
+        if (fabs(rt - 3.130723) > 0.002 || rt <= 3.0) {
+            printf("FAIL ov13b10 10000K rt=%.4f clipped\n", rt);
+            fail++;
+        }
+        double rt0 = rt, bt0 = bt;
+        awb_apply_planckian_constraint(ov13, 1.0, &rt0, &bt0);
+        if (fabs(rt0 - rt) > 1e-6 || fabs(bt0 - bt) > 1e-6) {
+            printf("FAIL planckian moved on-locus\n");
+            fail++;
+        }
+        double gr_lo = 1.1, gb_lo = 0.85;
+        double gr_hi = 1.1, gb_hi = 0.85;
+        awb_apply_planckian_constraint(sc820, 1.0, &gr_lo, &gb_lo);
+        awb_apply_planckian_constraint(sc820, 10.0, &gr_hi, &gb_hi);
+        double d_orig = hypot(log(1.1 / (1.0 / 0.61434250)), log(0.85 / (1.0 / 0.60899210)));
+        double d_lo = hypot(log(gr_lo / (1.0 / 0.61434250)), log(gb_lo / (1.0 / 0.60899210)));
+        double d_hi = hypot(log(gr_hi / (1.0 / 0.61434250)), log(gb_hi / (1.0 / 0.60899210)));
+        if (!(d_lo < d_orig && d_hi < d_lo)) {
+            printf("FAIL planckian pull d_orig=%.4f d_lo=%.4f d_hi=%.4f\n", d_orig, d_lo, d_hi);
+            fail++;
+        }
+        if (awb_alpha_for(10, sc820, 12.0) >= awb_alpha_for(10, sc820, 2.0) ||
+            awb_y_min_for(sc820, 12.0) != 60.0 ||
+            awb_y_min_for(sc820, 2.0) != 40.0 ||
+            awb_y_min_for(ov13, 12.0) != 40.0) {
+            printf("FAIL sc820acs high-gain damping\n");
+            fail++;
+        }
+        if (awb_should_program(5000.0, 5000.0, 1.60, 1.60, 1.65, 1.60, 20) != 1 ||
+            awb_should_program(5000.0, 5000.0, 1.60, 1.60, 1.60, 1.65, 20) != 1 ||
+            awb_should_program(5000.0, 5000.0, 1.60, 1.60, 1.605, 1.60, 20) != 0 ||
+            awb_should_program(5000.0, 5150.0, 1.60, 1.60, 1.60, 1.60, 20) != 1 ||
+            awb_should_program(5000.0, 5000.0, 1.60, 1.60, 1.60, 1.60, 6) != 1) {
+            printf("FAIL awb_should_program orthogonal/deadband\n");
+            fail++;
+        }
+    }
+    /* P0-A: WB141 {G,B,R} Q10 packing, post-WB141 debias, RGB trim clamp. */
+    {
+        uint32_t wb[3];
+        pack_wb141(2.5, 1.5, wb);
+        if (wb[0] != 1024u || wb[1] != 1536u || wb[2] != 2560u) {
+            printf("FAIL wb141 pack {%u,%u,%u}\n", wb[0], wb[1], wb[2]);
+            fail++;
+        }
+        pack_wb141(6.0, 0.1, wb);
+        if (wb[0] != 1024u || wb[1] != 512u || wb[2] != 4096u) {
+            printf("FAIL wb141 clamp {%u,%u,%u}\n", wb[0], wb[1], wb[2]);
+            fail++;
+        }
+        double dr = 0.0, db = 0.0;
+        awb_debias_wb141(1000.0, 1000.0, 1000.0, 2.0, 1.5, &dr, &db);
+        if (fabs(dr - 2.0) > 1e-6 || fabs(db - 1.5) > 1e-6) {
+            printf("FAIL awb_debias_wb141 %.4f %.4f\n", dr, db);
+            fail++;
+        }
+        setenv("Y900_IPE_RGB_TRIM", "1.5,1.0,0.5", 1);
+        double rm = 0.0, bm = 0.0;
+        read_rgb_trim(&rm, &bm);
+        unsetenv("Y900_IPE_RGB_TRIM");
+        if (fabs(rm - 1.25) > 1e-6 || fabs(bm - 0.80) > 1e-6) {
+            printf("FAIL rgb_trim clamp %.4f %.4f\n", rm, bm);
+            fail++;
+        }
+    }
+    /* P0-2: Y900_IPE_BAYER_WB default=1 vs override=0 (WB141 + CC131). */
+    {
+        const struct y900_fd_calib *saved_cal = g_cal;
+        char *saved_bw = getenv("Y900_IPE_BAYER_WB") ? strdup(getenv("Y900_IPE_BAYER_WB")) : NULL;
+        char *saved_trim = getenv("Y900_IPE_RGB_TRIM") ? strdup(getenv("Y900_IPE_RGB_TRIM")) : NULL;
+        unsetenv("Y900_IPE_RGB_TRIM");
+        g_cal = &y900_fd_calib_ov13b10;
+
+        struct wb_ccm_plan def_p, off_p;
+        uint32_t w_def[10], w_id[10], w_fold[10], w_off[10], w_off_expect[10];
+        unsetenv("Y900_IPE_BAYER_WB");
+        int def_flag = env_flag_default("Y900_IPE_BAYER_WB", 1);
+        build_wb_ccm_plan(1.60, 1.25, def_flag, &def_p);
+        pack_cc131_words(def_p.ccm_rgain, def_p.ccm_bgain, 5000.0, w_def);
+        pack_cc131_words(1.0, 1.0, 5000.0, w_id);
+        pack_cc131_words(1.60, 1.25, 5000.0, w_fold);
+
+        setenv("Y900_IPE_BAYER_WB", "0", 1);
+        int off_flag = env_flag_default("Y900_IPE_BAYER_WB", 1);
+        build_wb_ccm_plan(1.60, 1.25, off_flag, &off_p);
+        pack_cc131_words(off_p.ccm_rgain, off_p.ccm_bgain, 5000.0, w_off);
+        pack_cc131_words(off_p.ccm_rgain, off_p.ccm_bgain, 5000.0, w_off_expect);
+
+        setenv("Y900_IPE_BAYER_WB", "1", 1);
+        int on_flag = env_flag_default("Y900_IPE_BAYER_WB", 1);
+        if (def_flag != 1 || on_flag != 1 || off_flag != 0 ||
+            def_p.bayer_wb != 1 || def_p.wb141[0] != 1024u ||
+            def_p.wb141[1] != 1280u || def_p.wb141[2] != 1638u ||
+            def_p.ccm_rgain != 1.0 || def_p.ccm_bgain != 1.0 ||
+            memcmp(w_def, w_id, sizeof(w_id)) != 0 ||
+            memcmp(w_def, w_fold, sizeof(w_fold)) == 0 ||
+            off_p.bayer_wb != 0 || off_p.wb141[0] != 1024u ||
+            off_p.wb141[1] != 1024u || off_p.wb141[2] != 1024u ||
+            fabs(off_p.ccm_rgain - 1.60) > 1e-9 || fabs(off_p.ccm_bgain - 1.25) > 1e-9 ||
+            off_p.applied_r != 1.0 || off_p.applied_b != 1.0 ||
+            memcmp(w_off, w_fold, sizeof(w_fold)) != 0 ||
+            memcmp(w_off, w_off_expect, sizeof(w_off_expect)) != 0 ||
+            env_flag_default("Y900_IPE_BAYER_WB_POST", 0) != 0) {
+            printf("FAIL bayer_wb default/override WB141 or CC131 packing\n");
+            fail++;
+        } else {
+            printf("PASS bayer_wb default=1 wb141={%u,%u,%u} cc131_wb=unity; override=0 wb141 unity + cc131 fold\n",
+                   def_p.wb141[0], def_p.wb141[1], def_p.wb141[2]);
+        }
+
+        if (saved_bw) { setenv("Y900_IPE_BAYER_WB", saved_bw, 1); free(saved_bw); }
+        else unsetenv("Y900_IPE_BAYER_WB");
+        if (saved_trim) { setenv("Y900_IPE_RGB_TRIM", saved_trim, 1); free(saved_trim); }
+        else unsetenv("Y900_IPE_RGB_TRIM");
+        g_cal = saved_cal;
+    }
+    /* 0.3.6-2: g_y_target coupling (default linear=0 -> 2200.0; opt-in linear=1 -> 3075.0). */
+    {
+        char *saved_yt = getenv("Y900_IPE_Y_TARGET") ? strdup(getenv("Y900_IPE_Y_TARGET")) : NULL;
+        char *saved_dyn = getenv("Y900_IPE_DYN_IQ") ? strdup(getenv("Y900_IPE_DYN_IQ")) : NULL;
+        char *saved_lin = getenv("Y900_IPE_LINEAR_GAMMA152") ? strdup(getenv("Y900_IPE_LINEAR_GAMMA152")) : NULL;
+        int saved_calib_en = g_calib_enabled;
+        int saved_cli_set = g_y_target_cli_set;
+        double sel_target = IPE_3A_SINGLE_GAMMA_Y_TARGET;
+        double m0 = ipe_3a_select_y_target(0, 1, 0, 0.0);
+        double m0l = ipe_3a_select_y_target(0, 0, 0, 0.0);
+        double m1_l0 = ipe_3a_select_y_target(1, 0, 0, 0.0);
+        double m1_l1 = ipe_3a_select_y_target(1, 1, 0, 0.0);
+        double exp_ok = ipe_3a_select_y_target(1, 1, 1, 2450.0);
+        double exp_lo = ipe_3a_select_y_target(1, 1, 1, 100.0);
+        double exp_hi = ipe_3a_select_y_target(1, 1, 1, 9000.0);
+        double exp_nan = ipe_3a_select_y_target(1, 1, 1, NAN);
+        double exp_inf = ipe_3a_select_y_target(0, 1, 1, INFINITY);
+
+        unsetenv("Y900_IPE_Y_TARGET");
+        unsetenv("Y900_IPE_DYN_IQ");
+        unsetenv("Y900_IPE_LINEAR_GAMMA152");
+        g_calib_enabled = 1;
+        g_y_target_cli_set = 0;
+        double env_def = ipe_3a_resolve_y_target_env();
+        int def_lin_flag = env_flag_default("Y900_IPE_LINEAR_GAMMA152", 0);
+        int def_lin_active = linear_gamma152_active();
+
+        setenv("Y900_IPE_LINEAR_GAMMA152", "1", 1);
+        setenv("Y900_IPE_DYN_IQ", "1", 1);
+        double env_optin = ipe_3a_resolve_y_target_env();
+        int optin_lin_active = linear_gamma152_active();
+
+        g_calib_enabled = 0;
+        int nocal_lin_active = linear_gamma152_active();
+        g_calib_enabled = 1;
+
+        setenv("Y900_IPE_DYN_IQ", "0", 1);
+        double env_mode0 = ipe_3a_resolve_y_target_env();
+        int m0_lin_active = linear_gamma152_active();
+
+        setenv("Y900_IPE_DYN_IQ", "1", 1);
+        setenv("Y900_IPE_Y_TARGET", "2900.5", 1);
+        double env_ov = ipe_3a_resolve_y_target_env();
+        setenv("Y900_IPE_Y_TARGET", "NaN", 1);
+        double env_nan = ipe_3a_resolve_y_target_env();
+        setenv("Y900_IPE_Y_TARGET", "50", 1);
+        double env_lo = ipe_3a_resolve_y_target_env();
+        setenv("Y900_IPE_Y_TARGET", "not-a-number", 1);
+        double env_str = ipe_3a_resolve_y_target_env();
+        setenv("Y900_IPE_LINEAR_GAMMA152", "0", 1);
+        double env_nan_l0 = ipe_3a_resolve_y_target_env();
+
+        if (fabs(m0 - 2200.0) > 1e-9 || fabs(m0l - 2200.0) > 1e-9 ||
+            fabs(m1_l0 - 2200.0) > 1e-9 || fabs(m1_l1 - 3075.0) > 1e-9 ||
+            fabs(sel_target - 3075.0) > 1e-9 ||
+            fabs(exp_ok - 2450.0) > 1e-9 || fabs(exp_lo - sel_target) > 1e-9 ||
+            fabs(exp_hi - sel_target) > 1e-9 || fabs(exp_nan - sel_target) > 1e-9 ||
+            fabs(exp_inf - 2200.0) > 1e-9 || fabs(env_def - 2200.0) > 1e-9 ||
+            def_lin_flag != 0 || def_lin_active != 0 ||
+            fabs(env_optin - 3075.0) > 1e-9 || optin_lin_active != 1 ||
+            nocal_lin_active != 0 || m0_lin_active != 0 ||
+            fabs(env_ov - 2900.5) > 1e-9 || fabs(env_nan - sel_target) > 1e-9 ||
+            fabs(env_lo - sel_target) > 1e-9 || fabs(env_str - sel_target) > 1e-9 ||
+            fabs(env_nan_l0 - 2200.0) > 1e-9 || fabs(env_mode0 - 2200.0) > 1e-9) {
+            printf("FAIL y_target coupling def=%.1f optin=%.1f def_act=%d optin_act=%d nocal=%d m0=%d\n",
+                   env_def, env_optin, def_lin_active, optin_lin_active,
+                   nocal_lin_active, m0_lin_active);
+            fail++;
+        } else {
+            printf("PASS y_target/linear_gamma152 default=0 y_target=%.1f; opt-in=1 y_target=%.1f; nocal/Mode0 active=0\n",
+                   env_def, env_optin);
+        }
+        g_calib_enabled = saved_calib_en;
+        g_y_target_cli_set = saved_cli_set;
+        if (saved_yt) { setenv("Y900_IPE_Y_TARGET", saved_yt, 1); free(saved_yt); }
+        else unsetenv("Y900_IPE_Y_TARGET");
+        if (saved_dyn) { setenv("Y900_IPE_DYN_IQ", saved_dyn, 1); free(saved_dyn); }
+        else unsetenv("Y900_IPE_DYN_IQ");
+        if (saved_lin) { setenv("Y900_IPE_LINEAR_GAMMA152", saved_lin, 1); free(saved_lin); }
+        else unsetenv("Y900_IPE_LINEAR_GAMMA152");
+    }
     printf("SELFTEST %s\n", fail ? "FAIL" : "PASS");
     return fail ? 1 : 0;
 }
@@ -986,7 +2851,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--sensor-subdev") && i + 1 < argc) sensor_dev_arg = argv[++i];
         else if (!strcmp(argv[i], "--baseline")) baseline = 1;
         else if (!strcmp(argv[i], "--selftest")) return selftest();
-        else if (!strcmp(argv[i], "--y-target") && i + 1 < argc) g_y_target = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--y-target") && i + 1 < argc) { g_y_target = atof(argv[++i]); g_y_target_cli_set = 1; }
         else if (!strcmp(argv[i], "--max-exp-ms") && i + 1 < argc) g_max_exp_ms = atof(argv[++i]);
         else if (!strcmp(argv[i], "--lift") && i + 1 < argc) g_fixed_lift = atof(argv[++i]);
         else if (!strcmp(argv[i], "--contrast") && i + 1 < argc) g_fixed_contrast = atof(argv[++i]);
@@ -1018,7 +2883,7 @@ int main(int argc, char **argv)
         g_cal = &y900_fd_calib_ov13b10;
         vfe_name = "msm_vfe0_pix";
         video_name = "msm_vfe0_video3";
-        if (!out_w) { out_w = 1402; out_h = 1040; }
+        if (!out_w) { out_w = 1400; out_h = 1040; }
     } else if (!strcmp(sensor_arg, "ov02b10")) {
         g_cal = &y900_fd_calib_ov02b10;
         vfe_name = "msm_vfe2_pix";
@@ -1064,10 +2929,11 @@ int main(int argc, char **argv)
             if (lens_fd >= 0) {
                 int mn, mx, df;
                 if (query_range(lens_fd, CID_FOCUS_ABS_ID, &mn, &mx, &df)) {
-                    af_min = mn; af_max = mx;
+                    af_min = mn;
+                    af_max = clamp_af_max(mn, mx);
+                } else if (af_max > 480) {
+                    af_max = 480;
                 }
-                if (af_max > 512)
-                    af_max = 512;
                 printf("lens=%s range=%d..%d default=%d\n", lens_dev, af_min, af_max, df);
                 if (focus_pos >= 0) {
                     bool ok = set_ctrl(lens_fd, CID_FOCUS_ABS_ID, focus_pos);
@@ -1128,9 +2994,14 @@ int main(int argc, char **argv)
 
     int saved_final = 0, snaps = 0;
     int af_state = 0, af_wait = 0;
-    int af_coarse_pos = af_min, af_coarse_step = 40;
+    int af_coarse_step = (af_max - af_min) / 15;
+    if (af_coarse_step < 24) af_coarse_step = 24;
+    if (af_coarse_step > 40) af_coarse_step = 40;
+    int af_coarse_pos = af_min, af_coarse_samples = 0, af_coarse_drops = 0;
     int af_best_pos = af_min, af_fine_pos = af_min, af_fine_end = af_min;
     int af_fine_step = 8, af_fine_wait = 0, af_fine_best_pos = af_min;
+    int af_fine_hist_pos[AF_FINE_HIST_MAX], af_fine_count = 0;
+    double af_fine_hist_fom[AF_FINE_HIST_MAX];
     double af_best_fom = -1.0, af_fine_best = -1.0;
     for (int f = 0; f < frames; f++) {
         struct pollfd pfd = { .fd = vfd, .events = POLLIN | POLLERR };
@@ -1148,6 +3019,8 @@ int main(int argc, char **argv)
             if (af_state == 0 && f >= 12) {
                 g_ae_hold = 1;
                 af_coarse_pos = af_min;
+                af_coarse_samples = 0;
+                af_coarse_drops = 0;
                 af_best_fom = -1.0;
                 af_best_pos = af_min;
                 set_ctrl(lens_fd, CID_FOCUS_ABS_ID, af_coarse_pos);
@@ -1157,39 +3030,59 @@ int main(int argc, char **argv)
                 if (af_wait > 0) {
                     af_wait--;
                 } else if (b.index < req.count && maps[b.index]) {
-                    double fom = sharpness_nv12(maps[b.index],
-                                                fmt.fmt.pix_mp.width,
-                                                fmt.fmt.pix_mp.height,
-                                                fmt.fmt.pix_mp.plane_fmt[0].bytesperline);
+                    double fom = measure_caf_or_nv12(vfe_fd, maps[b.index],
+                                                     fmt.fmt.pix_mp.width,
+                                                     fmt.fmt.pix_mp.height,
+                                                     fmt.fmt.pix_mp.plane_fmt[0].bytesperline,
+                                                     0.5f, 0.5f);
+                    af_coarse_samples++;
                     if (fom > af_best_fom) {
                         af_best_fom = fom;
                         af_best_pos = af_coarse_pos;
+                        af_coarse_drops = 0;
+                    } else if (af_best_fom > 1e-3 && af_coarse_samples >= 3 &&
+                               fom < af_best_fom * 0.88) {
+                        af_coarse_drops++;
+                    } else {
+                        af_coarse_drops = 0;
                     }
                     printf("AF coarse pos=%d fom=%.3f\n", af_coarse_pos, fom);
-                    if (af_coarse_pos + af_coarse_step <= af_max) {
-                        af_coarse_pos += af_coarse_step;
-                        set_ctrl(lens_fd, CID_FOCUS_ABS_ID, af_coarse_pos);
-                        af_wait = 2;
-                    } else {
-                        af_fine_pos = af_best_pos - af_coarse_step;
-                        if (af_fine_pos < af_min) af_fine_pos = af_min;
-                        af_fine_end = af_best_pos + af_coarse_step;
-                        if (af_fine_end > af_max) af_fine_end = af_max;
+                    if (af_coarse_drops >= 2 || af_coarse_pos + af_coarse_step > af_max) {
+                        int fstart = af_best_pos - af_coarse_step;
+                        if (fstart < af_min) fstart = af_min;
+                        int fend = af_best_pos + af_coarse_step;
+                        if (fend > af_max) fend = af_max;
+                        int jump = abs(fstart - af_coarse_pos);
+                        af_fine_pos = fstart;
+                        af_fine_end = fend;
                         af_fine_best = -1.0;
-                        af_fine_best_pos = af_fine_pos;
+                        af_fine_best_pos = fstart;
+                        af_fine_count = 0;
                         set_ctrl(lens_fd, CID_FOCUS_ABS_ID, af_fine_pos);
-                        af_fine_wait = 2;
+                        af_fine_wait = (jump > 80) ? 2 : 1;
                         af_state = 2;
+                    } else {
+                        int next = af_coarse_pos + af_coarse_step;
+                        int jump = abs(next - af_coarse_pos);
+                        af_coarse_pos = next;
+                        set_ctrl(lens_fd, CID_FOCUS_ABS_ID, af_coarse_pos);
+                        af_wait = (jump > 80) ? 2 : 1;
                     }
                 }
             } else if (af_state == 2) {
                 if (af_fine_wait > 0) {
                     af_fine_wait--;
                 } else if (b.index < req.count && maps[b.index]) {
-                    double fom = sharpness_nv12(maps[b.index],
-                                                fmt.fmt.pix_mp.width,
-                                                fmt.fmt.pix_mp.height,
-                                                fmt.fmt.pix_mp.plane_fmt[0].bytesperline);
+                    double fom = measure_caf_or_nv12(vfe_fd, maps[b.index],
+                                                     fmt.fmt.pix_mp.width,
+                                                     fmt.fmt.pix_mp.height,
+                                                     fmt.fmt.pix_mp.plane_fmt[0].bytesperline,
+                                                     0.5f, 0.5f);
+                    if (af_fine_count < AF_FINE_HIST_MAX) {
+                        af_fine_hist_pos[af_fine_count] = af_fine_pos;
+                        af_fine_hist_fom[af_fine_count] = fom;
+                        af_fine_count++;
+                    }
                     if (fom > af_fine_best) {
                         af_fine_best = fom;
                         af_fine_best_pos = af_fine_pos;
@@ -1198,11 +3091,27 @@ int main(int argc, char **argv)
                     if (af_fine_pos + af_fine_step <= af_fine_end) {
                         af_fine_pos += af_fine_step;
                         set_ctrl(lens_fd, CID_FOCUS_ABS_ID, af_fine_pos);
-                        af_fine_wait = 2;
+                        af_fine_wait = 1;
                     } else {
-                        set_ctrl(lens_fd, CID_FOCUS_ABS_ID, af_fine_best_pos);
+                        int final_pos = af_fine_best_pos;
+                        int best_idx = -1;
+                        double best_val = -1.0;
+                        for (int hi = 0; hi < af_fine_count; hi++) {
+                            if (af_fine_hist_fom[hi] > best_val) {
+                                best_val = af_fine_hist_fom[hi];
+                                best_idx = hi;
+                            }
+                        }
+                        if (best_idx > 0 && best_idx + 1 < af_fine_count) {
+                            final_pos = af_parabolic_peak(
+                                af_fine_hist_pos[best_idx - 1], af_fine_hist_fom[best_idx - 1],
+                                af_fine_hist_pos[best_idx],     af_fine_hist_fom[best_idx],
+                                af_fine_hist_pos[best_idx + 1], af_fine_hist_fom[best_idx + 1],
+                                af_min, af_max);
+                        }
+                        set_ctrl(lens_fd, CID_FOCUS_ABS_ID, final_pos);
                         printf("AF best=%d coarse_fom=%.3f fine_fom=%.3f frames=%d\n",
-                               af_fine_best_pos, af_best_fom, af_fine_best, f);
+                               final_pos, af_best_fom, af_fine_best, f);
                         af_state = 3;
                         g_ae_hold = 0;
                     }
@@ -1257,6 +3166,7 @@ int main(int argc, char **argv)
         }
         if (xioctl(vfd, VIDIOC_QBUF, &b) != 0) { perror("QBUF"); break; }
     }
+    g_ae_hold = 0;
     if (xioctl(vfd, VIDIOC_STREAMOFF, &type) != 0) perror("STREAMOFF");
     printf("FINAL frames=%llu y=%.1f sat=%.4f exp=%d gain=%d awb=%.3f/%.3f ct=%.0f lsc=%d rotate=%d saved_final=%d snaps=%d\n",
            (unsigned long long)a3.frame, a3.last_y, a3.last_sat, a3.cur_exp,
@@ -1280,6 +3190,53 @@ void y900_ipe_a3_select(const char *sensor)
         g_cal = &y900_fd_calib_ov02b10;
     else
         g_cal = &y900_fd_calib_sc820acs;
+}
+void y900_ipe_a3_pre_streamon(int vfe_fd)
+{
+    if (vfe_fd < 0)
+        return;
+    int bg64 = env_flag_default("Y900_IPE_AE_BG64", 0);
+    if (!probe_ctrl_exists(vfe_fd, CID_AE_BG_GRID)) {
+        if (bg64)
+            fprintf(stderr, "y900-ipe-3a: AE_BG_GRID (+0x100d) unavailable; keeping 16x16\n");
+        return;
+    }
+    if (!set_ctrl(vfe_fd, CID_AE_BG_GRID, bg64 ? 1 : 0)) {
+        fprintf(stderr, "y900-ipe-3a: pre-STREAMON AE_BG_GRID=%d failed (%s)\n",
+                bg64 ? 1 : 0, strerror(errno));
+    } else if (bg64) {
+        printf("y900-ipe-3a: pre-STREAMON AE_BG_GRID=1 (64x48) enabled\n");
+        fflush(stdout);
+    }
+}
+int y900_ipe_a3_focus_seed(const char *sensor, int hw_min, int hw_max,
+                           int *out_inf, int *out_macro)
+{
+    if (!sensor || strcmp(sensor, "ov13b10") != 0 || hw_max <= hw_min)
+        return -1;
+    struct y900_eep_parsed eep;
+    if (!y900_eep_load_cached(sensor, &eep))
+        return -1;
+    if (!eep.af.present || eep.af.macro_dac <= eep.af.inf_dac ||
+        eep.af.macro_dac > 1023u)
+        return -1;
+    int inf = (int)eep.af.inf_dac;
+    int mac = (int)eep.af.macro_dac;
+    if (inf < hw_min) inf = hw_min;
+    if (inf > hw_max) inf = hw_max;
+    if (mac < inf) mac = inf;
+    if (mac > hw_max) mac = hw_max;
+    if (out_inf) *out_inf = inf;
+    if (out_macro) *out_macro = mac;
+    return 0;
+}
+static void y900_a3_lib_deinit(void *st)
+{
+    if (!st) return;
+    struct a3_state *a = (struct a3_state *)st;
+    stock_3a_teardown(a);
+    free(a->bg64_buf);
+    a->bg64_buf = NULL;
 }
 static void y900_a3_lib_init(void *st, int sensor_fd, int vfe_fd)
 {
@@ -1317,7 +3274,9 @@ static void y900_a3_lib_telemetry(const void *st, struct ipe_a3_telemetry *out)
     memset(out, 0, sizeof(*out));
     if (!st) return;
     const struct a3_state *a = (const struct a3_state *)st;
-    out->gain_x = a->gain_unity > 0 ? (double)a->cur_gain / (double)a->gain_unity : 1.0;
+    double ag = a->gain_unity > 0 ? (double)a->cur_gain / (double)a->gain_unity : 1.0;
+    double dg = a->cur_isp_dg > 0.0 ? a->cur_isp_dg : 1.0;
+    out->gain_x = ag * dg;
     out->exp_ms = (double)a->cur_exp * a->line_us / 1000.0;
     out->y_mean = a->last_y;
     out->sat_frac = a->last_sat;
@@ -1329,18 +3288,254 @@ static void y900_a3_lib_telemetry(const void *st, struct ipe_a3_telemetry *out)
     out->calib_active = g_calib_enabled ? 1 : 0;
     out->frame = a->frame;
 }
+static double y900_a3_lib_caf_fom_roi(int vfe_fd, float cx, float cy)
+{
+    return measure_caf_roi(vfe_fd, cx, cy);
+}
+static int probe_wait_frames(int vfd, int count)
+{
+    enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+    for (int i = 0; i < count; i++) {
+        struct pollfd pfd = { .fd = vfd, .events = POLLIN | POLLERR };
+        int pr = poll(&pfd, 1, 5000);
+        if (pr <= 0)
+            return -1;
+        struct v4l2_buffer b;
+        struct v4l2_plane pl;
+        memset(&b, 0, sizeof(b));
+        memset(&pl, 0, sizeof(pl));
+        b.type = type;
+        b.memory = V4L2_MEMORY_MMAP;
+        b.m.planes = &pl;
+        b.length = 1;
+        if (xioctl(vfd, VIDIOC_DQBUF, &b) != 0) {
+            if (errno == EAGAIN) { i--; continue; }
+            return -1;
+        }
+        if (xioctl(vfd, VIDIOC_QBUF, &b) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+int y900_ipe_probe_wb_tap(const char *sensor, const char *video_path,
+                          const char *vfe_subdev, const char *sensor_subdev)
+{
+    const char *vfe_name = NULL, *video_name = NULL;
+    int out_w = 0, out_h = 0;
+    if (!sensor || !strcmp(sensor, "sc820acs")) {
+        g_cal = &y900_fd_calib_sc820acs;
+        vfe_name = "msm_vfe1_pix";
+        video_name = "msm_vfe1_video3";
+        out_w = 1632; out_h = 1224;
+        sensor = "sc820acs";
+    } else if (!strcmp(sensor, "ov13b10")) {
+        g_cal = &y900_fd_calib_ov13b10;
+        vfe_name = "msm_vfe0_pix";
+        video_name = "msm_vfe0_video3";
+        out_w = 1400; out_h = 1040;
+    } else if (!strcmp(sensor, "ov02b10")) {
+        g_cal = &y900_fd_calib_ov02b10;
+        vfe_name = "msm_vfe2_pix";
+        video_name = "msm_vfe2_video3";
+        out_w = 800; out_h = 600;
+    } else {
+        fprintf(stderr, "probe-wb-tap: unknown sensor %s\n", sensor);
+        return 2;
+    }
+    char video[64], vfe_dev[64], sensor_dev[64];
+    if (video_path) snprintf(video, sizeof(video), "%s", video_path);
+    else if (find_dev_node(video_name, false, video, sizeof(video)) != 0) {
+        fprintf(stderr, "probe-wb-tap: cannot find %s\n", video_name);
+        return 1;
+    }
+    if (vfe_subdev) snprintf(vfe_dev, sizeof(vfe_dev), "%s", vfe_subdev);
+    else if (find_dev_node(vfe_name, false, vfe_dev, sizeof(vfe_dev)) != 0) {
+        fprintf(stderr, "probe-wb-tap: cannot find %s\n", vfe_name);
+        return 1;
+    }
+    if (sensor_subdev) snprintf(sensor_dev, sizeof(sensor_dev), "%s", sensor_subdev);
+    else if (find_dev_node(sensor, true, sensor_dev, sizeof(sensor_dev)) != 0) {
+        fprintf(stderr, "probe-wb-tap: cannot find %s\n", sensor);
+        return 1;
+    }
+    int vfe_fd = open(vfe_dev, O_RDWR | O_CLOEXEC);
+    int sensor_fd = open(sensor_dev, O_RDWR | O_CLOEXEC);
+    int vfd = open(video, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (vfe_fd < 0 || sensor_fd < 0 || vfd < 0) {
+        perror("probe-wb-tap open");
+        if (vfe_fd >= 0) close(vfe_fd);
+        if (sensor_fd >= 0) close(sensor_fd);
+        if (vfd >= 0) close(vfd);
+        return 1;
+    }
+    int rc = 1, streaming = 0;
+    void *maps[4] = { 0 };
+    size_t lens[4] = { 0 };
+    unsigned nbufs = 0;
+    enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+    struct v4l2_format fmt;
+    memset(&fmt, 0, sizeof(fmt));
+    fmt.type = type;
+    fmt.fmt.pix_mp.width = (uint32_t)out_w;
+    fmt.fmt.pix_mp.height = (uint32_t)out_h;
+    fmt.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_NV12;
+    fmt.fmt.pix_mp.num_planes = 1;
+    if (xioctl(vfd, VIDIOC_S_FMT, &fmt) != 0) {
+        perror("probe-wb-tap S_FMT");
+        goto out;
+    }
+    struct v4l2_requestbuffers req;
+    memset(&req, 0, sizeof(req));
+    req.count = 4;
+    req.type = type;
+    req.memory = V4L2_MEMORY_MMAP;
+    if (xioctl(vfd, VIDIOC_REQBUFS, &req) != 0 || req.count < 1) {
+        perror("probe-wb-tap REQBUFS");
+        goto out;
+    }
+    nbufs = req.count > 4 ? 4 : req.count;
+    for (unsigned i = 0; i < nbufs; i++) {
+        struct v4l2_buffer b;
+        struct v4l2_plane pl;
+        memset(&b, 0, sizeof(b));
+        memset(&pl, 0, sizeof(pl));
+        b.type = type;
+        b.memory = V4L2_MEMORY_MMAP;
+        b.index = i;
+        b.m.planes = &pl;
+        b.length = 1;
+        if (xioctl(vfd, VIDIOC_QUERYBUF, &b) != 0) {
+            perror("probe-wb-tap QUERYBUF");
+            goto out;
+        }
+        lens[i] = pl.length;
+        maps[i] = mmap(NULL, lens[i], PROT_READ | PROT_WRITE, MAP_SHARED, vfd,
+                       pl.m.mem_offset);
+        if (maps[i] == MAP_FAILED) {
+            maps[i] = NULL;
+            perror("probe-wb-tap mmap");
+            goto out;
+        }
+        if (xioctl(vfd, VIDIOC_QBUF, &b) != 0) {
+            perror("probe-wb-tap QBUF");
+            goto out;
+        }
+    }
+    if (xioctl(vfd, VIDIOC_STREAMON, &type) != 0) {
+        perror("probe-wb-tap STREAMON");
+        goto out;
+    }
+    streaming = 1;
+
+    uint32_t wb_unity[3] = { 1024u, 1024u, 1024u };
+    uint32_t wb_b2[3] = { 1024u, 2048u, 1024u };
+    uint32_t wb_r2[3] = { 1024u, 1024u, 2048u };
+    double weights[256];
+    uint32_t stats[AE_BG_CELLS * AE_BG_WORDS_PER_CELL];
+    for (int i = 0; i < 256; i++) weights[i] = 1.0;
+
+    set_ext_bytes(vfe_fd, CID_WB141, wb_unity, sizeof(wb_unity));
+    if (probe_wait_frames(vfd, 12) != 0) {
+        fprintf(stderr, "probe-wb-tap: warmup frame timeout\n");
+        goto restore;
+    }
+    struct ae_result a0 = measure_ae(vfe_fd, weights, stats, 40.0);
+
+    set_ext_bytes(vfe_fd, CID_WB141, wb_b2, sizeof(wb_b2));
+    if (probe_wait_frames(vfd, 4) != 0) {
+        fprintf(stderr, "probe-wb-tap: B2x frame timeout\n");
+        goto restore;
+    }
+    struct ae_result a1 = measure_ae(vfe_fd, weights, stats, 40.0);
+
+    set_ext_bytes(vfe_fd, CID_WB141, wb_r2, sizeof(wb_r2));
+    if (probe_wait_frames(vfd, 4) != 0) {
+        fprintf(stderr, "probe-wb-tap: R2x frame timeout\n");
+        goto restore;
+    }
+    struct ae_result a2 = measure_ae(vfe_fd, weights, stats, 40.0);
+
+    set_ext_bytes(vfe_fd, CID_WB141, wb_unity, sizeof(wb_unity));
+
+    double r0 = a0.awb_w > 0 ? a0.r_sum / a0.awb_w : 0.0;
+    double g0 = a0.awb_w > 0 ? a0.g_sum / a0.awb_w : 0.0;
+    double b0 = a0.awb_w > 0 ? a0.b_sum / a0.awb_w : 0.0;
+    double r1 = a1.awb_w > 0 ? a1.r_sum / a1.awb_w : 0.0;
+    double g1 = a1.awb_w > 0 ? a1.g_sum / a1.awb_w : 0.0;
+    double b1 = a1.awb_w > 0 ? a1.b_sum / a1.awb_w : 0.0;
+    double r2 = a2.awb_w > 0 ? a2.r_sum / a2.awb_w : 0.0;
+    double g2 = a2.awb_w > 0 ? a2.g_sum / a2.awb_w : 0.0;
+    double b2 = a2.awb_w > 0 ? a2.b_sum / a2.awb_w : 0.0;
+
+    double b_ratio = 0.0, r_ratio = 0.0;
+    const char *verdict = "INCONCLUSIVE";
+    if (a0.valid && a1.valid && a2.valid &&
+        a0.awb_w >= 4.0 && a1.awb_w >= 4.0 && a2.awb_w >= 4.0 &&
+        g0 > 1.0 && b0 > 1.0 && r0 > 1.0 && g1 > 1.0 && g2 > 1.0) {
+        b_ratio = (b1 / g1) / (b0 / g0);
+        r_ratio = (r2 / g2) / (r0 / g0);
+        if (b_ratio >= 1.6 && b_ratio <= 2.4 && r_ratio >= 1.6 && r_ratio <= 2.4)
+            verdict = "POST_WB141";
+        else if (b_ratio >= 0.85 && b_ratio <= 1.15 && r_ratio >= 0.85 && r_ratio <= 1.15)
+            verdict = "PRE_WB141";
+    }
+    printf("sensor=%s video=%s vfe=%s sensor_dev=%s\n",
+           sensor, video, vfe_dev, sensor_dev);
+    printf("base: cells=%.0f y=%.1f r=%.2f g=%.2f b=%.2f\n",
+           a0.awb_w, a0.y_mean, r0, g0, b0);
+    printf("b2x:  cells=%.0f y=%.1f r=%.2f g=%.2f b=%.2f\n",
+           a1.awb_w, a1.y_mean, r1, g1, b1);
+    printf("r2x:  cells=%.0f y=%.1f r=%.2f g=%.2f b=%.2f\n",
+           a2.awb_w, a2.y_mean, r2, g2, b2);
+    printf("b_ratio=%.4f r_ratio=%.4f TAP_ORDER=%s\n", b_ratio, r_ratio, verdict);
+    fflush(stdout);
+    rc = 0;
+
+restore:
+    set_ext_bytes(vfe_fd, CID_WB141, wb_unity, sizeof(wb_unity));
+out:
+    if (streaming)
+        xioctl(vfd, VIDIOC_STREAMOFF, &type);
+    for (unsigned i = 0; i < nbufs; i++)
+        if (maps[i]) munmap(maps[i], lens[i]);
+    close(vfd);
+    close(vfe_fd);
+    close(sensor_fd);
+    return rc;
+}
+
 void y900_ipe_a3_apply_telemetry(const struct ipe_a3_telemetry *t, int vfe_fd)
 {
     if (!t || !t->calib_active || vfe_fd < 0 || !g_cal)
         return;
-    uint32_t unity_wb[3] = { 1024, 1024, 1024 };
-    set_ext_bytes(vfe_fd, CID_WB141, unity_wb, sizeof(unity_wb));
+    double ct = t->ct > 0.0 ? t->ct : 5000.0;
     program_glut160(vfe_fd, t->lift, t->contrast);
-    int lsc = lsc_index_at(g_cal, t->ct > 0.0 ? t->ct : 5000.0);
-    program_lsc(vfe_fd, lsc);
+    if (env_flag_default("Y900_IPE_LSC_INTERP", 1)) {
+        uint16_t mesh[4][Y900_FD_LSC_NODES];
+        lsc_interp_at(g_cal, ct, mesh);
+        program_lsc_mesh(vfe_fd, mesh);
+    } else {
+        int lsc = lsc_index_at(g_cal, ct);
+        program_lsc(vfe_fd, lsc);
+    }
     double wr = t->wb_r > 0.1 ? t->wb_r : 1.0;
     double wb = t->wb_b > 0.1 ? t->wb_b : 1.0;
-    program_cc131(vfe_fd, wr, wb, t->ct > 0.0 ? t->ct : 5000.0);
+    program_wb_and_ccm(vfe_fd, wr, wb, ct, NULL, NULL);
+    if (g_p2_tel.active) {
+        if (g_p2_tel.has_bls && (g_p2_tel.caps & P2_CAP_BLS_GAIN))
+            program_bls_gain(vfe_fd, g_p2_tel.bls_q10,
+                             g_p2_tel.bls_raw14, g_p2_tel.bls_off);
+        if (g_p2_tel.has_pdpc && (g_p2_tel.caps & P2_CAP_PDPC_CFG))
+            program_pdpc_cfg(vfe_fd, g_p2_tel.pdpc_cfg);
+        if (g_p2_tel.abf_custom && g_p2_tel.abf_geom_valid &&
+            (g_p2_tel.caps & P2_CAP_ABF451_LUT)) {
+            replay_abf451_lut_cached(vfe_fd, g_p2_tel.abf_geom,
+                                     g_p2_tel.abf_d860, g_p2_tel.abf_d91c,
+                                     g_p2_tel.abf_d920, g_p2_tel.abf_dmi);
+            return;
+        }
+    }
     int abf_last = -1;
     update_abf(vfe_fd, t->gain_x > 0.0 ? t->gain_x : 1.0, &abf_last);
 }
@@ -1353,6 +3548,8 @@ static const struct ipe_a3_ops y900_ipe_a3_ops_impl = {
     .telemetry = y900_a3_lib_telemetry,
     .sharpness_roi = y900_a3_lib_sharpness_roi,
     .set_ae_hold = y900_a3_lib_set_ae_hold,
+    .caf_fom_roi = y900_a3_lib_caf_fom_roi,
+    .deinit = y900_a3_lib_deinit,
 };
 const struct ipe_a3_ops *y900_ipe_a3_ops(void)
 {

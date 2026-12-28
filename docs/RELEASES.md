@@ -17,14 +17,15 @@
 
 公开 release [`y900-device-support-20261226`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226)
 除固件/runtime/模型 tar 外，还直接提供预编译 aarch64 pacman 包：
-`braun`、`dux-camera`、`y900-fd-3a 0.1.11`（公开 release 预编译与 `packages/` 源码同版本；含 VFE dma-buf→EGL 预览、多 context 修复、静态相机 DT media 自动发现及 `qcom-jpeg-enc` sysfs 查找；FD `qcom-jenc` 在 `cam_cpas` 非活跃时的超时回退 CPU 问题仍在跟进）、
-`y900-ipe-3a 0.3.4`（pkgrel 2，Qualcomm IPE 常驻预览与全分辨率 still；安装后默认启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD 并跨升级记住 opt-out；前摄 still 镜像修复、锐度/AF 改进；三摄预览/still 已板端验证）、
+`braun`、`dux-camera 0.1.0.r47.g8cf420e`（r47 Meishe NV21 4 字节宽度对齐防御，公开包与 `packages/` 源码同版本，r47 板端复验 pending）、`y900-fd-3a 0.1.11`（含 VFE dma-buf→EGL 预览、多 context 修复、静态相机 DT media 自动发现及 `qcom-jpeg-enc` sysfs 查找；FD `qcom-jenc` DMA 滞留已由内核 `phase4e-jenc-nrt`（#147）修复）、
+`y900-ipe-3a 0.3.7`（pkgrel 6，Qualcomm IPE 常驻预览与全分辨率 still；0.3.5/0.3.6-2/0.3.7 改动合并、0.3.7-6 ov13b10 1400 宽防 Meishe 斜切；默认启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD 并跨升级记住 opt-out；CP604 板端验证通过）、
 `y900-porting-services 1.0.0-15`、`power-profiles-daemon 0.30-10`、
-`y900-dolby-dap 1.0.0-4`、`y900-audio-firmware 1.0.0-1`、
+`y900-dolby-dap 1.0.0-6`（DAP3 多 profile/热切/pregain 同步）、`y900-audio-firmware 1.0.0-8`（642c 全 companion 拓扑，并同步更新 `y900-audio-firmware.tar.zst`）、
+`v4l2loopback-y900 0.15.4-3`（Y900 sysfs/wemeet 修补，`manual` 模块绑定 `7.4.0-rc7-tb522fu-loom10` ABI）、
 `tb522fu-desktop-policy`、`dux-lenovo-extras`，以及 `tb522fu-camera-loom10.service`、
 `install-y900-public-support.sh`、`safe_pacman_install.py`、`SHA256SUMS`。
 源码/配方在公开仓库 `packages/`；`docs/REPRODUCE.md` 2.9.0 给出不依赖私有源的直装命令。
-注：上述 `20261226` 公开 release 内的音频包仍是旧版；当前 main 配方/音频拓扑已更新为 `y900-audio-firmware 1.0.0-8`（`18a77d58…`）与 `y900-dolby-dap 1.0.0-6`（Y900 已通过 `[y900-local]` prerelease `pacman -U` 验证，尚未重打公开聚合 release）。
+注：`20261226` 公开 release 现已同步到 `y900-ipe-3a 0.3.7-6` / `y900-audio-firmware 1.0.0-8` / `y900-dolby-dap 1.0.0-6` / `dux-camera r47` / `v4l2loopback-y900 0.15.4-3`，与 `main` 配方一致。
 规则见 [`PUBLIC-RELEASE-POLICY.md`](PUBLIC-RELEASE-POLICY.md)（release 必须带二进制资产 + 中英双语 notes；
 硬件资源不得只留私有仓库；Y900 绝不编译）。
 
@@ -37,7 +38,7 @@
 | `wemeet-bin` | `3.26.10.401-9` | 腾讯会议 ARM64 deb repack（含 niri 缩放/屏幕共享补丁）；版本升级需更新 `pkgver`/哈希/patch |
 | `mark-shot-dux` | `0.2.9.r433.g2763594c-1` | `mark-shot` fork 缓存源码 + VAAPI H.264 补丁；更新缓存后手动重建 |
 | `dux-gallery` | `0.1.2-1`（Y900 板端当前 0.1.1-1，v0.1.2 pending-board） | 公共 [`dux-gallery`](https://github.com/KIDult2226/dux-gallery) release `dux-wayland-v0.1.2`（x86_64/aarch64 双架构包 + 源码）；`[y900-local]` 由源码包 + 公开模型 release 构建（CP523 0.1.1 板端 14/14 PASS：QNN HTP 默认、HDR Auto/On/Off）；CP525 v0.1.2 主机 XDNA EP 修复；更新走 release/latest |
-| `dux-camera` / `braun` | `0.1.0.r46.gcd138e8-1` / `2026.12.25.r26-1` | `dux-camera` 最新帧消费/异步特效/SHM 持久纹理/并行照片 develop/qcom-jenc；`braun` 为 `build: manual`，并行 develop/快速 AF/GPU demosaic；版本以 `[y900-local]` 最新累积 release 为准 |
+| `dux-camera` / `braun` | `0.1.0.r47.g8cf420e-1` / `2026.12.25.r26-1` | `dux-camera` 最新帧消费/异步特效/SHM 持久纹理/并行照片 develop/qcom-jenc，r47 增加 Meishe NV21 4 字节宽度对齐防御；`braun` 为 `build: manual`，并行 develop/快速 AF/GPU demosaic；r47 公开包已随 `y900-device-support-20261226` 同步，板端复验 pending |
 | `gnome-clocks` | `51.0-10` | [`KIDult2226/gnome-clocks`](https://github.com/KIDult2226/gnome-clocks/tree/y900) fork `y900` 分支源码构建（节假日跳过 + RTC 唤醒） |
 | `dux-plugin-transfer-shelf` | `1.0.0.r19.gdc5c344e-1` | GitHub `main` git source，手动 dispatch `build-local.yml` 构建 |
 | `cmb-firmbank` / `denial-wine` / `denial-fex-wine` | `12.0.0.7-1` / `12.0.rc1-1` / `2612-1` | 本地缓存 repack；`cmb-firmbank` 需内核 `CONFIG_HIDRAW=y` |
@@ -47,7 +48,7 @@
 | `y900-porting-services` | `1.0.0-15` | 本地 helper 包；1.0.0-4 新增手写笔 UPower/udev 通知、`pen-charge-status` 与旧 NVT hwdb 清理，1.0.0-5 增加自适应 `y900-zram-setup`，1.0.0-6 增加按需 `y900-charge`/`y900-bypass-bar` 旁路后端、动态 active UID/socket 与 polkit/socket 安装，1.0.0-7 将自适应 ZRAM 调到 `MemTotal` 50%（上限 8GiB、下限 1GiB）；1.0.0-8 把 `zram-swap.service` 与 `90-y900-zram.conf` 纳入包并去掉 `Before=swap.target` 修复 systemd ordering cycle；1.0.0-10 移除非原厂阈值 helper/unit，保留手动协议感知旁路（PD/PD_DRP/PD_PPS 高压边界，DCP/CDP/BrickID，HVDCP/QC2/QC3/QC3.5，未知/Type-C 2A/12W，SDP/ACA 拒绝；无 identity 时 PD-only 回退）并只走原厂 `charging_enable` property 9 hold；具体版本以 `[y900-local]` 构建结果为准 |
 | `y900-audio-firmware` | `1.0.0-8` | 公开仓库 `audio/firmware/TB522FU-skt-tplg.bin`（完整 companion 拓扑，deep-buffer SKT `642c01f2…` + SAL `0x4012` + SP_RX + SPLITTER `0x418e`，SHA `18a77d58…`）；配方固定 pinned raw commit 取件；板端 A/B 与声测已通过。
 | `y900-dolby-dap` | `1.0.0-6` | 8 份显式 `dynamic/movie/music/game × landscape/portrait` 参数 + 3 份 legacy（共 11 个文件）、SIGHUP 实时热切 + 原子持久 symlink、PipeWire 扬声器 sink `channelVolumes` → Q4 dB `preg` 同步（filter 节点保持 unity）；源码在 `audio/dolby-dap/`，输入归档在私有 `build-inputs`。|
-| `v4l2loopback-y900` | `0.15.4-2` | 预编译内核模块；内核更新后按同内核树重建（`manual`，需 `allow_manual=true`） |
+| `v4l2loopback-y900` | `0.15.4-3` | Y900 sysfs/wemeet 修补预编译内核模块（`manual`，需 `allow_manual=true`）；公开配方/源码与包已同步到 `y900-device-support-20261226`，绑定 `7.4.0-rc7-tb522fu-loom10` ABI，内核更新后按同内核树重建 |
 | `niri-screenshare` / `dux-handwriting` / `dux-imefocus` | 已发布 | 本地/上游源码配方 |
 
 完整包列表、类别与手工/自动边界见私有仓库 `inventory.json` 和 [PACKAGING-MATRIX.md](PACKAGING-MATRIX.md)。
@@ -57,7 +58,7 @@
 | 仓库 | Release | 资产 | 说明 |
 |---|---|---|---|
 | [dux-gallery](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-wayland-v0.1.2) | `dux-wayland-v0.1.2` | `dux-gallery-0.1.2-1-{aarch64,x86_64}.pkg.tar.zst`、源码包/`PKGBUILD`、`SHA256SUMS`；模型 release `dux-gallery-models-v1`（`dux-gallery-models.tar.zst`，SHA-256 `65243a95…`） | 通用触控相册（非 Dux 官方应用）：NPU→GPU→CPU 设备选择、按需 HDR、中英文 UI |
-| [y900-porting device support](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226) | `y900-device-support-20261226` | 预编译 aarch64 pacman 包（`y900-porting-services`、`y900-fd-3a`、`y900-ipe-3a`、`dux-camera`、`braun`、`power-profiles-daemon`、`y900-dolby-dap`、`y900-audio-firmware`、`tb522fu-desktop-policy`、`dux-lenovo-extras`）+ 音频/CDSP 固件、NPU runtime、wowtype 源码/运行时、`tb522fu-camera-loom10.service`、`install-y900-public-support.sh`、`safe_pacman_install.py`、`SHA256SUMS`；Dux Gallery 模型不在此 release（见 [`dux-gallery` release `dux-gallery-models-v1`](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-gallery-models-v1)） | Y900/TB522FU 硬件/服务公开二进制与固件；中英双语 notes；源码在 `packages/`；设备系列标注见 [DEVICE-SPECIFIC-ASSETS.md](DEVICE-SPECIFIC-ASSETS.md) 与 [PUBLIC-RELEASE-POLICY.md](PUBLIC-RELEASE-POLICY.md) |
+| [y900-porting device support](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261226) | `y900-device-support-20261226` | 预编译 aarch64 pacman 包（`y900-porting-services`、`y900-fd-3a`、`y900-ipe-3a`、`dux-camera`、`braun`、`power-profiles-daemon`、`y900-dolby-dap`、`y900-audio-firmware`、`v4l2loopback-y900`、`tb522fu-desktop-policy`、`dux-lenovo-extras`）+ 音频/CDSP 固件、NPU runtime、wowtype 源码/运行时、`tb522fu-camera-loom10.service`、`install-y900-public-support.sh`、`safe_pacman_install.py`、`SHA256SUMS`；Dux Gallery 模型不在此 release（见 [`dux-gallery` release `dux-gallery-models-v1`](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-gallery-models-v1)） | Y900/TB522FU 硬件/服务公开二进制与固件；中英双语 notes；源码在 `packages/`；设备系列标注见 [DEVICE-SPECIFIC-ASSETS.md](DEVICE-SPECIFIC-ASSETS.md) 与 [PUBLIC-RELEASE-POLICY.md](PUBLIC-RELEASE-POLICY.md) |
 | [PiliPlus](https://github.com/KIDult2226/PiliPlus/releases/tag/v2.2.1%2B5705) | `v2.2.1+5705` | x86_64：`PiliPlus_linux_2.2.1+5705_amd64.{AppImage,deb,rpm,tar.gz}`；ARM64：`PiliPlus_linux_2.2.1+5705_arm64.{deb,tar.gz}` | Linux x86_64 + ARM64 双架构，纯 Wayland + 硬解 |
 | [mark-shot](https://github.com/KIDult2226/mark-shot/releases/tag/dux-v0.2.9-3) | `dux-v0.2.9-3` | `mark-shot-dux-0.2.9-linux-{aarch64,x86_64}.tar.gz`、`SHA256SUMS` | Wayland 触摸截图/钉图/OCR |
 | [mpv-dux-y900](https://github.com/KIDult2226/mpv-dux-y900/releases/tag/y900-20261218) | `y900-20261218` | `mpv-dux-y900-20261218.tar.gz`、`SHA256SUMS` | Dux/Material 3 mpv 配置与面板 LUT/HDR |

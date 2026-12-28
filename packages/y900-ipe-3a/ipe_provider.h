@@ -51,7 +51,59 @@ struct ipe_a3_ops {
     double (*sharpness_roi)(const unsigned char *buf, int w, int h, int bpl,
                             float cx, float cy);
     void (*set_ae_hold)(int hold);
+    /* Optional 0.3.5 hardware CAF stats extension (NULL-safe for mock tests): */
+    double (*caf_fom_roi)(int vfe_fd, float cx, float cy);
+    /* Optional 0.3.7 teardown hook (NULL-safe for mock tests): */
+    void (*deinit)(void *st);
 };
+
+/* HAF10 4x3 CAF grid active crop coverage check ([0.125, 0.875] in X and Y). */
+static inline int caf_roi_in_grid(float cx, float cy)
+{
+    return cx >= 0.125f && cx <= 0.875f && cy >= 0.125f && cy <= 0.875f;
+}
+
+/* 3-point parabolic vertex refinement around middle peak sample x1.
+ * Supports both uniform and non-uniform spacing; clamps shift to [x0, x2]
+ * and rounded actuator code to [lo, hi]. */
+static inline int af_parabolic_peak(int x0, double y0, int x1, double y1,
+                                    int x2, double y2, int lo, int hi)
+{
+    if (!(x0 < x1 && x1 < x2) || !(y1 >= y0 && y1 >= y2))
+        return x1 < lo ? lo : (x1 > hi ? hi : x1);
+    double vx = (double)x1;
+    int d0 = x1 - x0;
+    int d1 = x2 - x1;
+    if (d0 == d1) {
+        double denom = y0 - 2.0 * y1 + y2;
+        if (denom < -1e-9) {
+            double shift = 0.5 * (double)d0 * (y0 - y2) / denom;
+            if (shift < -(double)d0) shift = -(double)d0;
+            else if (shift > (double)d0) shift = (double)d0;
+            vx = (double)x1 + shift;
+        }
+    } else {
+        double dx0 = (double)x0 - (double)x1;
+        double dx2 = (double)x2 - (double)x1;
+        double dy0 = y0 - y1;
+        double dy2 = y2 - y1;
+        double denom = dx0 * dx2 * (dx0 - dx2);
+        if (denom > 1e-9 || denom < -1e-9) {
+            double a = (dx2 * dy0 - dx0 * dy2) / denom;
+            double b = (dx0 * dx0 * dy2 - dx2 * dx2 * dy0) / denom;
+            if (a < -1e-9) {
+                double shift = -b / (2.0 * a);
+                if (shift < dx0) shift = dx0;
+                else if (shift > dx2) shift = dx2;
+                vx = (double)x1 + shift;
+            }
+        }
+    }
+    int res = (int)(vx >= 0.0 ? vx + 0.5 : vx - 0.5);
+    if (res < lo) res = lo;
+    if (res > hi) res = hi;
+    return res;
+}
 
 struct ipe_backend_ops {
     int (*open)(void *ctx, const struct ipe_camera *cam,

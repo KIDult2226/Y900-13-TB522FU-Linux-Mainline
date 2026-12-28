@@ -1,0 +1,7 @@
+post_install() {
+    depmod -a 7.4.0-rc7-tb522fu-loom10 2>/dev/null || depmod -a 2>/dev/null || true
+}
+
+post_upgrade() {
+    post_install "$@"
+}

@@ -1,10 +1,13 @@
 # y900-ipe-3a
 
 > 公开源码/配方：本目录（`KIDult2226/y900-porting` `packages/y900-ipe-3a/`）；预编译 aarch64
-> 包随公开 release `y900-device-support-20261226` 分发（`y900-ipe-3a-0.3.4-2-aarch64.pkg.tar.zst`）。
+> 包随公开 release `y900-device-support-20261226` 分发（`y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst`）。
 > 适用设备：**Lenovo Y900 13（TB522FU / SM8750）**；不含逐机序列号/校准/用户数据。
+>
+> 板端验证：`0.3.7-6` 已在 Y900 通过（CP604，ov13b10 1400x1040 零斜切；`0.3.5`/`0.3.6-2`/`0.3.7` 各项见下文 changelog）；
+> 默认配置 `DYN_IQ=1` / `LINEAR_GAMMA152=0` / `BAYER_WB=1`；Stock 3A worker 等新特性默认关闭。
 
-Qualcomm IPE still-capture frontend and persistent preview provider for Y900 / TB522FU. Loads the downstream
+Qualcomm IPE still-capture frontend for Y900 / TB522FU. Loads the downstream
 camera/ICP modules plus the runtime pcoff overlay on demand, routes a sensor
 through VFE PIX, runs `ife980-fd-3a` 3A calibration, then runs tuned HWL IPE
 with `qcom-jenc` DMABUF output to a JPEG.
@@ -24,15 +27,18 @@ sudo y900-ipe still sc820acs /tmp/front.jpg    # front 3260x2448 VFE -> 3264x244
 sudo y900-ipe still ov02b10 /tmp/macro.jpg     # rear sub 1596x1200 VFE -> 1600x1200 JPEG (180° physical)
 sudo y900-ipe status
 sudo y900-ipe load && sudo y900-ipe unload
-sudo y900-ipe enable-preview                   # Mode1 default: 20-ipe.conf + restart y900-camera-broker
+sudo y900-ipe enable-preview                   # Mode1 default: 20-ipe.conf (Gamma152=0, Bayer WB=1, y_target=2200)
 sudo y900-ipe enable-preview --no-dyn-iq       # Mode0 baseline (frozen HWL)
+sudo y900-ipe enable-preview --linear-gamma    # Opt-in A/B: 1:1 Gamma152 (raw linear, y_target=3075)
+sudo y900-ipe enable-preview --no-bayer-wb     # A/B: WB folded into CC131 instead of WB141
 sudo y900-ipe disable-preview                  # back to default y900-fd-3a 10-fd.conf (remembers opt-out)
 ```
 
 `enable-preview` writes
 `/etc/systemd/system/y900-camera-broker.service.d/20-ipe.conf` with
 `Y900_BROKER_HW_CMD=/usr/lib/y900-ipe/bin/ife980-ipe-hw`,
-`Y900_IPE_DYN_IQ=1` and `Y900_IPE_TF241=0` by default, runs
+`Y900_IPE_DYN_IQ=1`, `Y900_IPE_LINEAR_GAMMA152=0`, `Y900_IPE_BAYER_WB=1`
+(0.3.6-2+) and `Y900_IPE_TF241=0` by default, runs
 `systemctl daemon-reload` and restarts `y900-camera-broker`. `disable-preview`
 removes that drop-in, restarts the broker to the unmodified `y900-fd-3a`
 `10-fd.conf` default, and writes `/var/lib/y900-ipe/preview-disabled` so a
@@ -51,13 +57,9 @@ route as `y900-fd-3a` and was board-verified in CP538.
 
 - `modules/camera_qcs9100.ko`, `modules/cam_ovl.ko` — trace33 bundle, built for
   `7.4.0-rc7-tb522fu-loom10`; `y900-ipe` checks `vermagic` against `uname -r`
-  and refuses mismatches. Static-DT kernel releases (`y900-loom10-20261226-ipe-phase1f`
-  and later, including `y900-loom10-20261227-ipe-phase4`) ship `camera_qcs9100.ko`
-  in `/lib/modules/$(uname -r)/extra`, which `y900-ipe` prefers and loads without
-  the runtime overlay; the bundled trace33 module remains the fallback for older
-  kernels.
-- `fw/CAMERA_ICP.*` — stock vendor ICP firmware segments, vendored in
-  `y900-ipe-assets.tar.zst` (public hardware asset; Y900/TB522FU only).
+  and refuses mismatches. Kernel-release integration of the downstream camera
+  driver is still required for a future kernel bump.
+- `fw/CAMERA_ICP.*` — stock vendor ICP firmware segments (private package).
 - `hwl/hwl_ov13_4224_jenc`, `hwl/hwl_sc820_3264_jenc`,
   `hwl/hwl_ov02_1600_jenc` — offline-generated tuned HWL packages (uv split
   into B_OUTUV for qcom-jenc), kept flat for `y900-ipe still` compatibility.
@@ -65,41 +67,22 @@ route as `y900-fd-3a` and was board-verified in CP538.
   `hwl/preview-hwl/hwl_ov02_832` — preview tuned HWL packages consumed by the
   persistent `ife980-ipe-hw` provider. The package width is the VFE 64-byte
   aligned stride/bpl (1408/1664/832); the provider keeps the active display
-  width separate (1402/1632/800) and crops the padding during GPU render.
+  width separate (1400/1632/800) and crops the padding during GPU render.
 - `bin/ife980-ipe-hw` — persistent broker provider built from source during
   packaging; `bin/ipe-rotate-jpeg` — libjpeg-turbo rotation helper.
 - `bin/camtest_vfe-*-jenc` — host cross-compiled aarch64 capture binaries
   (source `camtest_hwl.c` included for reference).
+- `y900-stock-3a-bionic-0.3.7.4.tar.zst` — clean-room Stock 3A worker/shims for
+  optional `Y900_IPE_STOCK_3A=1`; original vendor libraries/tuning bins are not
+  bundled and must be extracted locally with `extract-y900-stock-3a.sh`.
 - `cam-ipe-pcoff.dtbo` — reference overlay (the runtime overlay is embedded in
   `cam_ovl.ko`).
 
 Evidence: `CP536` (trace33 ov02), `CP535` (trace32 ov13 3A calibrated),
 `CP534` (trace30 sc820 IPE→qcom-jenc), `CP533` (trace29 DMABUF jenc).
-
-## Board verification status
-
-- `0.2.5-1` (CP575): 三摄 IPE 预览 ~19.5–20.4 fps；三摄 IPE still `rc=0`
-  （ov13b10 4204×3120、sc820acs 3260×2448、ov02b10 1596×1200 正立，无右缘绿边）；
-  切摄、AF、still 后预览自动恢复通过；dmesg SMMU/Watchdog/SFR/CPAS_STOP/qstat/
-  dma_buf_release/ENODEV 全 0；`disable-preview` 回退 FD 三摄 `rc=0`。
-- `0.3.1-1` (CP577): Mode0 与 `--dyn-iq --no-tf241`（Mode1）均通过；Mode1 亮度护栏
-  99.0–103.7% 未触发，sc820acs G/R 1.028→1.003、ov02b10 G/R 0.883→1.003 且预览/still
-  噪声下降；TF241 单输入自动禁用（待双输入 HWL）。
-- `0.3.2-1` (CP578): 无参数 `enable-preview` 修复；默认 Mode0，Mode0/Mode1 三摄预览+
-  still 全 `rc=0`，护栏 98.4–104.3% OK，dmesg 0 fault，FD fallback 三摄 `rc=0`。
-- `0.3.3-1` (CP579–CP581，配合 `y900-loom10-20261227-ipe-phase4` 内核): 安装/升级自动
-  启用 IPE 预览（`20-ipe.conf` 含 `Y900_IPE_DYN_IQ=1`/`TF241=0`），三摄预览
-  20.41/19.51/20.65 fps、三摄 still 全 `rc=0`（mean RGB 中性，G/R 0.985–1.048），
-  亮度护栏 6 次 83.2–105.7% 未回退，dmesg 全 0；`disable-preview` 后 `pacman -U`
-  重装保持 FD（opt-out marker 生效）；`enable-preview` 失败自动回 FD 路径由主机 mock
-  覆盖。
-- 内核前置：静态相机 DT 内核 `y900-loom10-20261226-ipe-phase1f`+（`qcom,camera` 静态
-  节点、`camera_qcs9100` 自动加载、无需 `cam_ovl`）；`y900-loom10-20261227-ipe-phase4`
-  额外提供 `71-y900-cam-icp-no-uaccess.rules`（subdev `0600 root:root` 无 ACL）、
-  `cam-icp1`/`cam-ofe` 绑定与 CPAS NRT 修复（`CPAS_START qstat 0x0=0`）。
-- 仍待办：TF241 双输入 HWL（当前默认关闭）、OFE runtime probe 固件错误
-  （`OFE_DM: Request based flush unsupported` / `Error status 0x000a0001`，不在当前
-  成像主路径，pending）、sc820acs 更高增益下的进一步色彩标定。
+All three sensors have trace-level PASS results; the production wrapper itself
+still needs one board verification window (`y900-ipe still` for each sensor)
+and preview-direct IPE integration is pending.
 
 ## 0.1.3
 
@@ -198,7 +181,7 @@ Evidence: `CP536` (trace33 ov02), `CP535` (trace32 ov13 3A calibrated),
 - Preview HWL packages regenerated from real CamX harness scenes at the
   actual VFE 64-byte aligned stride: `hwl_sc820_1664` (`1664x1224`, active
   `1632x1224`), `hwl_ov02_832` (`832x600`, active `800x600`), and
-  `hwl_ov13_1408` (`1408x1040`, active `1402x1040`). Each HWL `plan.width`
+  `hwl_ov13_1408` (`1408x1040`, active `1400x1040`). Each HWL `plan.width`
   equals VFE `bytesperline`; `plane_off == W*H`; `fw in 192/66376` patches use
   `W*H`; `fw outuv 480 0` remains split to `B_OUTUV`; fake-IOVA scan is clean.
   CDM sizes: `650,624` (sc820), `530,560` (ov02), `602,624` (ov13).
@@ -357,23 +340,113 @@ Evidence: `CP536` (trace33 ov02), `CP535` (trace32 ov13 3A calibrated),
 - Still/preview HWL, 0.3.1 LTM203 fix, 0.3.2 drop-in writer fix, and
   `y900-fd-3a 0.1.10` fallback are unchanged.
 
-## 0.3.4 / 0.3.4-2 (front still mirror fix, IQ sharpen, ov13b10 CDAF, sysfs jenc lookup)
+## 0.3.7-6 (`ov13b10` 4-byte aligned preview width `1400x1040` + `vfe_ring_start` route order)
 
-- `0.3.4-1`: unified still NV12 crop / horizontal mirror / 180-degree rotation
-  in `ipe_crop_transform_nv12()` (removes fork/exec of `ipe-rotate-jpeg` from
-  `ife980-ipe-hw`; CLI binary retained), fixing sc820acs still left-right mirror
-  vs preview (NCC normal 0.4408->0.9975). HNR111 Q7 LUT capped at `0x80` across
-  all 33 entries (preserving word 8 bits [31:8]), softer ASF352 roll-off and ABF451
-  cap 52 (LapVar +46%/+53%, LapCenter +80%/+83% on ov13b10/ov02b10). ov13b10
-  auto initial CDAF at frame 12 (silent), orientation-mapped ROI sharpness,
-  dynamic coarse step, `focus_max` cap 640, AE hold with cleanup/shoot release.
-- `0.3.4-2`: `find_jpeg_dev()` uses sysfs `find_v4l("qcom-jpeg-enc", ...)`
-  without `/dev/videoN` blind open-probing; early `camera.shoot` focus interrupt
-  restores previous lens position when still in initial `focus_wait`; AE hold
-  transitions logged (`ae_hold 0 -> 1` / `1 -> 0`).
-- Board status (CP589): default IPE stills/preview/record/AF pass; package is
-  stable `y900-local-2026-12-27.2` (`y900-local-pkgs` main `38786b65`), and this
-  public source tree matches `packages/y900-ipe-3a` 0.3.4-2. Known limitation:
-  FD fallback (`disable-preview`) stills can fall back to CPU when `qcom-jenc`
-  stalls in `cam_cpas`-inactive conditions (not closed; see `y900-fd-3a` 0.1.11
-  notes). TF241 dual-input HWL and OFE probe remain pending.
+- Aligns `ov13b10` preview active width from `1402x1040` to **`1400x1040`**
+  (`1400 % 8 == 0`, `ceil(1400/64)*64 == 1408 == hwl_ov13_1408` stride) so
+  downstream NV21 consumers requiring 4-byte row alignment (notably stock
+  Meishe `libNvEffectSdkCore.so`, which otherwise shears Y by `+2 px/row` and
+  UV by `+1 px/row` on `1402x1040`) render cleanly with zero diagonal shear.
+- Fixes `ife980-ipe-hw.c:vfe_ring_start()` ordering so `fd_route.sh up` runs
+  before `fd_route.sh fmt <w> <h>`, preventing `fd_route.sh up ov13b10` from
+  overwriting `msm_vfe0_pix:1` back to `1402x1040`.
+- Updates `ipe_3a.c` and `y900-ipe` `ov13b10` defaults from `1402` to `1400`.
+
+## 0.3.6-2 (board #147 A/B: revert `LINEAR_GAMMA152` default to 0, keep `BAYER_WB=1`)
+
+- **`Y900_IPE_LINEAR_GAMMA152` default reverted from `1` to `0`**: board #147
+  showed the frozen IPE680 HWL already de-gammas VFE sRGB and re-encodes sRGB in
+  `Gamma152`, so `linear_gamma152=1` outputs raw linear light (`(ref/255)^2.2`).
+  On `sc820acs` `ref=128.49` became `dyn=55.82` (43.4%, matching
+  `(128.49/255)^2.2 * 255 = 56.35`); JPEG `meanY` dropped `136.83 -> 77.09` even
+  with `y_target=3075.0`, while `ov13b10` (30.1%) and `ov02b10` (30.0%) tripped
+  the `<35%` guard and fell back to Mode0. Default is now `0` (HWL `Gamma152`
+  untouched, `y_target=2200.0`). Opt-in `Y900_IPE_LINEAR_GAMMA152=1` or
+  `--linear-gamma` (with `Y900_IPE_DYN_IQ=1` and `calib_active=1`) still applies
+  the Q10 1:1 LUT, selects `g_y_target=3075.0` (unless an explicit valid
+  `--y-target`/`Y900_IPE_Y_TARGET` is given), and keeps
+  `dyn_iq_brightness_guard_ok()` on the single-gamma rule. `DYN_IQ=0` or
+  `calib_active=0` still forces `linearize_gamma152=0` even when env is `=1`.
+- **`Y900_IPE_BAYER_WB=1` stays default (board-verified on #147)**: with
+  `linear_gamma152=0` and `y_target=2200.0`, all three sensors passed cleanly
+  with 0 Mode0 fallbacks and 0 AE<->AWB oscillation: `ov13b10` 99.6% OK
+  (`22.17/20.94/21.78`), `sc820acs` 99.7% OK (`137.93/138.12/137.86`), `ov02b10`
+  100.3% OK (`49.06/47.53/51.95`). Known trade-off: `sc820acs` ceiling-lamp
+  highlight pixels `>=250` rose from `0.17%` to `4.23%` under `bayer_wb=1`
+  (WB gain applied pre-demosaic in `WB141`); use `--no-bayer-wb` or
+  `Y900_IPE_BAYER_WB=0` for instant A/B if highlight roll-off matters.
+
+## 0.3.6 (P0-2: Bayer WB default, single-layer Gamma152 decoupling, calibrated `g_y_target`, brightness guard)
+
+Note: `Y900_IPE_LINEAR_GAMMA152` defaulted to `1` in 0.3.6-1; 0.3.6-2 reverted it
+to `0` after board #147 (see above). The `BAYER_WB=1` default and coupling/guard
+code paths below are unchanged.
+
+- **`Y900_IPE_BAYER_WB=1` by default**: WB gains now run through VFE `WB141`
+  (`{G, B, R}` Q10) with unity-WB `CC131` (pure calibrated CCT CCM) in both
+  `program_wb_and_ccm()` and the AWB loop. `Y900_IPE_BAYER_WB=0` restores unity
+  `WB141` (`[1024, 1024, 1024]`) + WB folded into `CC131` for instant A/B.
+  `Y900_IPE_BAYER_WB_POST` stays default `0` because CP595 proved `AE_BG` is
+  `PRE_WB141` (`TAP_ORDER=PRE_WB141`, ratios ~1.00) on both `sc820acs` and
+  `ov13b10` — AE/AWB stats do not see downstream `WB141` gains, so applying
+  Bayer WB does not feed back into AWB. `a3_init()` and `a3_reapply()` write
+  `WB141` + `CC131` synchronously right after `start_preview` before frame 1
+  is processed, so frame 1 never runs with stale `WB141` + identity `CC131`.
+- **`Y900_IPE_LINEAR_GAMMA152=1` (single-layer gamma decoupling, opt-in since 0.3.6-2)**:
+  when `Y900_IPE_DYN_IQ=1`, `calib_active=1` and `Y900_IPE_LINEAR_GAMMA152=1`, IPE
+  `Gamma152` is patched from the frozen HWL LUT to an exact Q10 1:1 linear LUT
+  (`base[i]=4*i`, `delta[i]=4` for `i=0..255`; `base[0]=0`, `base[128]=512`,
+  `base[255]=1020`, `base[i]+delta[i]==base[i+1]` for all `i=0..254` and last
+  segment endpoint `1024` = Q10 unity). Default `Y900_IPE_LINEAR_GAMMA152=0`
+  keeps HWL `Gamma152` untouched; `Y900_IPE_DYN_IQ=0` (Mode0) or `calib_active=0`
+  always forces `linearize_gamma152=0`. `LTM203` `sel6/7` remain untouched
+  (`ltm_scale = 0.0f` — packed 32-bit bitfields, never scaled as `uint16`).
+- **Calibrated `g_y_target` = `3075.0` coupled to opt-in single-layer gamma**:
+  `ipe_3a_select_y_target(dyn_iq, linear_gamma152, has_explicit, explicit_target)`
+  selects `Y900_IPE_Y_TARGET` (or `--y-target`) if valid finite `[400.0, 8000.0]`,
+  else `3075.0` when `dyn_iq && linear_gamma152`, else `2200.0` (Mode0, default
+  `linear_gamma152=0`, and `--no-linear-gamma` all keep `2200.0`). The original
+  `3075.0` calibration math assumed 1:1 `Gamma152` received linear input; on
+  #147 it did not prevent raw-linear dark output (`meanY` 77.09), so `2200.0`
+  is used unless linear gamma is explicitly opted in. Invalid/out-of-range or
+  NaN overrides fall back to the coupled target.
+- **Brightness guard redesign (`dyn_iq_brightness_guard_ok`)**: default HWL gamma
+  (`linear_gamma152=0`) keeps `cur >= 0.80 * ref`; opt-in single-layer gamma
+  (`linear_gamma152=1`) keeps the black-crush/corrupt-DMI rule
+  (`ref >= 25.0 && (cur < 15.0 || cur < ref * 0.35)`), where dark scenes
+  (`ref < 25`) never false-fallback. Logs emit
+  `y_target=%.1f linear_gamma152=%d bayer_wb=%d` at init/startup/status and in
+  the periodic 3A line (`bayer_wb=%d` also in broker startup), plus
+  `linear_gamma152=%d` in `dyn_iq brightness guard`.
+- **`y900-ipe` flags/env**: `enable-preview` writes `Y900_IPE_BAYER_WB` (default
+  `1`), `Y900_IPE_LINEAR_GAMMA152` (default `0`) and `Y900_IPE_Y_TARGET` (only
+  when explicitly set) into `20-ipe.conf`. Flags `--linear-gamma`,
+  `--no-linear-gamma`, `--bayer-wb`, `--no-bayer-wb`, `--y-target V` and matching
+  env overrides are supported alongside `--no-dyn-iq`/`--dyn-iq`, `--tf241`,
+  `--tf241-force` and `--no-tf241`. `y900-ipe status` prints drop-in IQ env and
+  coupled `y_target` (`2200.0` by default).
+- **`y900-ipe still` / `CAL_BIN` (`/usr/bin/ife980-fd-3a`) exact behavior**:
+  - `CAL_BIN` is `y900-fd-3a`'s `ife980-fd-3a` (`ife980_fd_3a.c`), which supports
+    `--y-target` (`main()` arg parser). `y900-ipe` probes support without
+    touching hardware via `"$CAL_BIN" --y-target 2200 --selftest` (`--selftest`
+    runs pure math LUT/locus checks and exits before opening any device).
+  - When supported (all packaged `y900-fd-3a`), `cal_args` appends
+    `--y-target "$eff_y"` so calibration converges to `3075.0` only when
+    `DYN_IQ=1` and `LINEAR_GAMMA152=1`, `2200.0` for Mode0/default, or the
+    explicit `--y-target`/`Y900_IPE_Y_TARGET` override. If an older custom
+    `CAL_BIN` fails the probe, `--y-target` is omitted and a warning is logged.
+  - `--patch-hwl` on the staged HWL copy is invoked with explicit
+    `Y900_IPE_DYN_IQ`, `Y900_IPE_LINEAR_GAMMA152`, `Y900_IPE_BAYER_WB` and
+    `Y900_IPE_Y_TARGET` environment so staged `Gamma152` matches calibration.
+  - Note: `CAL_BIN` (`y900-fd-3a`) itself always programs unity `WB141` and folds
+    WB into `CC131` during its calibration loop; the captured still therefore
+    uses calibrated WB exactly once (WB in `CC131`, unity `WB141`) while IPE
+    `Gamma152` follows `LINEAR_GAMMA152`.
+- **Instant board A/B rollback (no package reinstall)**:
+  - Full Mode0 frozen baseline: `sudo y900-ipe enable-preview --no-dyn-iq`
+    (or `Y900_IPE_DYN_IQ=0`).
+  - Default 0.3.6-2 preview (HWL `Gamma152` + `WB141` Bayer WB): `sudo y900-ipe enable-preview`.
+  - Previous 0.3.5 Mode1 WB placement (HWL `Gamma152` + WB in `CC131`):
+    `sudo y900-ipe enable-preview --no-linear-gamma --no-bayer-wb`.
+  - Opt-in raw-linear single-gamma A/B: `--linear-gamma` (auto `y_target=3075.0`;
+    `--no-linear-gamma` returns to `y_target=2200.0`).

@@ -29,10 +29,11 @@ UDEV_STOPPED=0
 usage() {
     cat <<'EOF'
 Usage:
-  y900-ipe still <sc820acs|ov13b10|ov02b10> <out.jpg> [--frames N] [--no-calib] [--cal-frames N] [--no-dyn-iq]
+  y900-ipe still <sc820acs|ov13b10|ov02b10> <out.jpg> [--frames N] [--no-calib] [--cal-frames N] [--no-dyn-iq] [--linear-gamma|--no-linear-gamma] [--no-bayer-wb] [--y-target V]
+  y900-ipe probe-wb-tap <sc820acs|ov13b10|ov02b10>
   y900-ipe load
   y900-ipe unload
-  y900-ipe enable-preview [--no-dyn-iq] [--tf241|--tf241-force]
+  y900-ipe enable-preview [--no-dyn-iq] [--linear-gamma|--no-linear-gamma] [--no-bayer-wb] [--y-target V] [--tf241|--tf241-force] [--stock-3a|--no-stock-3a] [--p2-tuning|--no-p2-tuning] [--eeprom|--no-eeprom] [--ae-bg64|--no-ae-bg64]
   y900-ipe disable-preview
   y900-ipe status
 
@@ -41,9 +42,16 @@ installs the 20-ipe.conf systemd drop-in (persistent IPE preview backend) and
 restarts y900-camera-broker; disable-preview removes it and restores the
 default IFE980-FD backend (10-fd.conf from y900-fd-3a).
 Runtime env toggles for ife980-ipe-hw (also configurable via flags above):
-  Y900_IPE_DYN_IQ=1  (default)  Mode1 chroma-only IQ patch (CC141=I + gain-adaptive HNR/ASF/CE; Gamma152/LTM203 preserved)
+  Y900_IPE_DYN_IQ=1  (default)  Mode1 dynamic IQ (CC141=I + Bayer WB + gain-adaptive HNR/ASF/CE; LTM203 untouched)
   Y900_IPE_DYN_IQ=0             Mode0 baseline (frozen HWL; --no-dyn-iq)
-  Y900_IPE_TF241=0  (default)  TF241 temporal NR disabled; 1=auto on dual-input HWL; 2/force=experimental probe
+  Y900_IPE_BAYER_WB=1  (default) WB141 Bayer white balance before CC131; 0 folds WB into CC131 (--no-bayer-wb)
+  Y900_IPE_BAYER_WB_POST=0 (default) AE_BG is PRE_WB141 (do not debias); 1 debiases POST_WB141 stats
+  Y900_IPE_LINEAR_GAMMA152=0 (default) keep HWL Gamma152 (--no-linear-gamma); 1 opts into 1:1 Gamma152 (--linear-gamma, raw linear (ref/255)^2.2)
+  Y900_IPE_Y_TARGET=<400..8000> optional explicit AE y-target override (default 2200.0, 3075.0 only for Mode1+--linear-gamma)
+  Y900_IPE_STOCK_3A=0 (default) built-in 3A; 1 opts into vendor Bionic AEC+AWB worker RPC (--stock-3a/--no-stock-3a)
+  Y900_IPE_P2_TUNING=0 (default) opt-in Track C P2 tuning (+0x1009..+0x100b BLS/PDPC/ABF RMW; --p2-tuning/--no-p2-tuning)
+  Y900_IPE_EEPROM=0 (default) opt-in nvmem EEPROM/OTP golden-ratio AWB/AF seed (--eeprom/--no-eeprom)
+  Y900_IPE_AE_BG64=0 (default) opt-in pre-STREAMON 64x48 AE BG grid (+0x100d..+0x100f; --ae-bg64/--no-ae-bg64)
 still: load IPE modules if needed, route the sensor through VFE PIX, run
 IFE980-FD 3A calibration (unless --no-calib), then capture one or more frames
 through the tuned IPE HWL and qcom-jenc DMABUF and write a JPEG.  Modules loaded
@@ -316,7 +324,7 @@ sensor_cfg() {
     case "$1" in
         ov13b10)
             VFE_W=4204; VFE_H=3120
-            CAL_W=1402; CAL_H=1040; CAL_ROT=0
+            CAL_W=1400; CAL_H=1040; CAL_ROT=0
             HWL=hwl_ov13_4224_jenc; TESTBIN=camtest_vfe-4224-jenc
             ;;
         sc820acs)
@@ -335,12 +343,58 @@ sensor_cfg() {
     esac
 }
 
+SINGLE_GAMMA_Y_TARGET=3075.0
+
+# Match C env_flag_default semantics (0/off/false/OFF/FALSE -> 0, unset/empty -> default).
+flag01() {
+    case "${1:-}" in
+        0|off|false|OFF|FALSE) printf '0' ;;
+        '') printf '%s' "${2:-0}" ;;
+        *) printf '1' ;;
+    esac
+}
+
+# Validate explicit y-target in [400, 8000]; print normalized value and return 0.
+valid_y_target() {
+    [ -n "${1:-}" ] || return 1
+    awk -v v="$1" 'BEGIN {
+        if (v !~ /^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$/) exit 1;
+        n = v + 0;
+        if (n < 400.0 || n > 8000.0) exit 1;
+        printf "%.1f", n;
+    }' 2>/dev/null
+}
+
+# resolve_y_target <dyn_iq 0/1> <linear_gamma152 0/1> [explicit_cli_target]
+resolve_y_target() {
+    local dyn=$1 lin=$2 cli=${3:-} envv=${Y900_IPE_Y_TARGET:-} v
+    if [ -n "$cli" ]; then
+        if v=$(valid_y_target "$cli"); then printf '%s' "$v"; return 0; fi
+    elif [ -n "$envv" ]; then
+        if v=$(valid_y_target "$envv"); then printf '%s' "$v"; return 0; fi
+    fi
+    if [ "$dyn" != "0" ] && [ "$lin" != "0" ]; then
+        printf '%s' "$SINGLE_GAMMA_Y_TARGET"
+    else
+        printf '2200.0'
+    fi
+}
+
+# Return 0 iff CAL_BIN accepts --y-target.  ife980-fd-3a parses argv left-to-right
+# and --selftest runs pure math checks (no camera device open) before exiting 0.
+cal_supports_y_target() {
+    "$CAL_BIN" --y-target 2200 --selftest >/dev/null 2>&1
+}
+
 cmd_still() {
     require_root
     [ $# -ge 2 ] || { usage >&2; exit 2; }
     local sensor=$1 out=$2
     shift 2
-    local frames=1 cal_frames=60 do_calib=1 dyn_iq=${Y900_IPE_DYN_IQ:-1}
+    local frames=1 cal_frames=60 do_calib=1 dyn_iq linear_gamma bayer_wb y_target_cli=""
+    dyn_iq=$(flag01 "${Y900_IPE_DYN_IQ:-1}" 1)
+    linear_gamma=$(flag01 "${Y900_IPE_LINEAR_GAMMA152:-0}" 0)
+    bayer_wb=$(flag01 "${Y900_IPE_BAYER_WB:-1}" 1)
     while [ $# -gt 0 ]; do
         case "$1" in
             --frames) [ $# -ge 2 ] || die "--frames needs a value"; frames=$2; shift 2 ;;
@@ -348,10 +402,19 @@ cmd_still() {
             --no-calib) do_calib=0; shift ;;
             --no-dyn-iq) dyn_iq=0; shift ;;
             --dyn-iq) dyn_iq=1; shift ;;
+            --no-linear-gamma) linear_gamma=0; shift ;;
+            --linear-gamma) linear_gamma=1; shift ;;
+            --no-bayer-wb) bayer_wb=0; shift ;;
+            --bayer-wb) bayer_wb=1; shift ;;
+            --y-target) [ $# -ge 2 ] || die "--y-target needs a value"; y_target_cli=$2; shift 2 ;;
             --help|-h) usage; exit 0 ;;
             *) die "unknown still option '$1'" ;;
         esac
     done
+    local eff_y eff_lin
+    eff_y=$(resolve_y_target "$dyn_iq" "$linear_gamma" "$y_target_cli")
+    eff_lin=0
+    if [ "$dyn_iq" != "0" ] && [ "$linear_gamma" != "0" ]; then eff_lin=1; fi
     case "$frames" in ''|*[!0-9]*) die "--frames must be a positive integer" ;; esac
     case "$cal_frames" in ''|*[!0-9]*) die "--cal-frames must be a positive integer" ;; esac
     sensor_cfg "$sensor"
@@ -381,6 +444,12 @@ cmd_still() {
         local -a cal_args=(--sensor "$sensor" --frames "$cal_frames" --video "$video"
             --out-size "${CAL_W}x${CAL_H}" --out "$WORKDIR/cal.nv12")
         [ "$CAL_ROT" -ne 0 ] && cal_args+=(--rotate "$CAL_ROT")
+        if cal_supports_y_target; then
+            cal_args+=(--y-target "$eff_y")
+        else
+            echo "y900-ipe: warning: CAL_BIN ($CAL_BIN) lacks --y-target; calibration keeps its built-in 2200 target (want $eff_y)" >&2
+        fi
+        echo "y900-ipe: 3A target y_target=${eff_y} linear_gamma152=${eff_lin} bayer_wb=${bayer_wb} (CAL_BIN uses unity WB141 + WB-folded CC131)" >&2
         "$CAL_BIN" "${cal_args[@]}" >"$WORKDIR/cal.log" 2>&1
         rc=$?
         if [ "$rc" -ne 0 ]; then
@@ -399,7 +468,9 @@ cmd_still() {
             cal_lift=$(awk 'match($0, /lift=([0-9.-]+)/, m) { v=m[1] } END { print (v ? v : "0.10") }' "$WORKDIR/cal.log" 2>/dev/null || echo 0.10)
             cal_y=$(awk 'match($0, /y=([0-9.]+)/, m) { v=m[1] } END { print (v ? v : "2200") }' "$WORKDIR/cal.log" 2>/dev/null || echo 2200)
         fi
-        "$BIN_DIR/ife980-ipe-hw" --patch-hwl "$WORKDIR/hwl" \
+        Y900_IPE_DYN_IQ="$dyn_iq" Y900_IPE_LINEAR_GAMMA152="$linear_gamma" \
+        Y900_IPE_BAYER_WB="$bayer_wb" Y900_IPE_Y_TARGET="$eff_y" \
+            "$BIN_DIR/ife980-ipe-hw" --patch-hwl "$WORKDIR/hwl" \
             --sensor "$sensor" --gain "$cal_gain" --lift "$cal_lift" --y-mean "$cal_y" || \
             die "dynamic IQ patch on staged HWL failed"
     fi
@@ -424,6 +495,35 @@ cmd_still() {
     mkdir -p "$(dirname "$out")" 2>/dev/null || true
     install -Dm644 "$jpg" "$out" || die "cannot write $out"
     echo "y900-ipe: wrote $out ($(stat -c%s "$out") bytes)"
+}
+
+cmd_probe_wb_tap() {
+    require_root
+    [ $# -eq 1 ] || { usage >&2; exit 2; }
+    local sensor=$1
+    sensor_cfg "$sensor"
+    resolve_assets
+    [ -x "$FD_ROUTE" ] || die "missing $FD_ROUTE (install y900-fd-3a)"
+    [ -x "$BIN_DIR/ife980-ipe-hw" ] || die "missing $BIN_DIR/ife980-ipe-hw"
+
+    exec 9>"$LOCK_FILE" || die "cannot open lock $LOCK_FILE"
+    have_cmd flock && { flock -n 9 || die "another y900-ipe instance is running"; } || true
+
+    WORKDIR=$(mktemp -d /tmp/y900-ipe.XXXXXX) || die "mktemp failed"
+    trap cleanup_still EXIT INT TERM
+
+    load_modules 1
+    local video rc
+    video=$("$FD_ROUTE" up "$sensor" 2>"$WORKDIR/route.err" | tail -n1) || {
+        cat "$WORKDIR/route.err" >&2 || true
+        die "fd_route up $sensor failed"
+    }
+    ROUTE_ACTIVE=1
+    [ -n "$video" ] && [ -c "$video" ] || die "fd_route did not return a valid video node: ${video:-<empty>}"
+    "$FD_ROUTE" fmt "$sensor" "$CAL_W" "$CAL_H" || die "fd_route fmt ${CAL_W}x${CAL_H} failed"
+    "$BIN_DIR/ife980-ipe-hw" --probe-wb-tap "$sensor" --video "$video"
+    rc=$?
+    exit "$rc"
 }
 
 cmd_load() {
@@ -468,24 +568,89 @@ cmd_enable_preview() {
     if ! static_camera_dt; then
         echo "y900-ipe: warning: static camera DT (/soc@0/qcom,camera) not found; IPE preview requires phase1f+ kernel and a loaded camera_qcs9100" >&2
     fi
-    local dyn_iq="${Y900_IPE_DYN_IQ:-1}" tf241="${Y900_IPE_TF241:-0}"
+    local dyn_iq linear_gamma bayer_wb tf241="${Y900_IPE_TF241:-0}" y_target_cli=""
+    local stock_3a p2_tuning eeprom ae_bg64
+    dyn_iq=$(flag01 "${Y900_IPE_DYN_IQ:-1}" 1)
+    linear_gamma=$(flag01 "${Y900_IPE_LINEAR_GAMMA152:-0}" 0)
+    bayer_wb=$(flag01 "${Y900_IPE_BAYER_WB:-1}" 1)
+    stock_3a=$(flag01 "${Y900_IPE_STOCK_3A:-0}" 0)
+    p2_tuning=$(flag01 "${Y900_IPE_P2_TUNING:-0}" 0)
+    eeprom=$(flag01 "${Y900_IPE_EEPROM:-0}" 0)
+    ae_bg64=$(flag01 "${Y900_IPE_AE_BG64:-0}" 0)
     while [ $# -gt 0 ]; do
         case "$1" in
             --no-dyn-iq) dyn_iq=0; shift ;;
             --dyn-iq) dyn_iq=1; shift ;;
+            --no-linear-gamma) linear_gamma=0; shift ;;
+            --linear-gamma) linear_gamma=1; shift ;;
+            --no-bayer-wb) bayer_wb=0; shift ;;
+            --bayer-wb) bayer_wb=1; shift ;;
+            --y-target) [ $# -ge 2 ] || die "--y-target needs a value"; y_target_cli=$2; shift 2 ;;
             --tf241) tf241=1; shift ;;
             --tf241-force) tf241=2; shift ;;
             --no-tf241) tf241=0; shift ;;
+            --stock-3a) stock_3a=1; shift ;;
+            --no-stock-3a) stock_3a=0; shift ;;
+            --p2-tuning) p2_tuning=1; shift ;;
+            --no-p2-tuning) p2_tuning=0; shift ;;
+            --eeprom) eeprom=1; shift ;;
+            --no-eeprom) eeprom=0; shift ;;
+            --ae-bg64) ae_bg64=1; shift ;;
+            --no-ae-bg64) ae_bg64=0; shift ;;
             --help|-h) usage; exit 0 ;;
             *) die "unknown enable-preview option '$1'" ;;
         esac
     done
-    local tmp
+    if [ "$stock_3a" = "1" ]; then
+        local sroot="${Y900_IPE_STOCK_3A_ROOT:-/usr/lib/y900-stock-3a}"
+        local slinker="${Y900_IPE_STOCK_3A_LINKER:-$sroot/system/bin/linker64}"
+        if [ ! -r "$slinker" ] && [ ! -r /usr/lib/y900-dolby/bin/linker64 ]; then
+            echo "y900-ipe: warning: stock-3a linker64 not found ($slinker); runtime will fall back to built-in 3A" >&2
+        fi
+        if [ ! -r "$sroot/vendor/lib64/camera/components/com.qti.stats.aec.so" ] ||
+           [ ! -r "$sroot/vendor/lib64/camera/components/com.qti.stats.awb.so" ]; then
+            echo "y900-ipe: warning: stock-3a vendor libs missing under $sroot; runtime will fall back to built-in 3A" >&2
+        fi
+    fi
+    local eff_y explicit_y="" tmp
+    eff_y=$(resolve_y_target "$dyn_iq" "$linear_gamma" "$y_target_cli")
+    if [ -n "$y_target_cli" ]; then
+        explicit_y=$(valid_y_target "$y_target_cli" || true)
+        [ -n "$explicit_y" ] || echo "y900-ipe: warning: ignoring invalid --y-target '$y_target_cli' (expected 400..8000)" >&2
+    elif [ -n "${Y900_IPE_Y_TARGET:-}" ]; then
+        explicit_y=$(valid_y_target "$Y900_IPE_Y_TARGET" || true)
+        [ -n "$explicit_y" ] || echo "y900-ipe: warning: ignoring invalid Y900_IPE_Y_TARGET='$Y900_IPE_Y_TARGET' (expected 400..8000)" >&2
+    fi
     tmp=$(mktemp) || die "mktemp failed"
     {
         printf '[Service]\nEnvironment=Y900_BROKER_HW_CMD=%s\n' "$BIN_DIR/ife980-ipe-hw"
         printf 'Environment=Y900_IPE_DYN_IQ=%s\n' "$dyn_iq"
+        printf 'Environment=Y900_IPE_LINEAR_GAMMA152=%s\n' "$linear_gamma"
+        printf 'Environment=Y900_IPE_BAYER_WB=%s\n' "$bayer_wb"
         printf 'Environment=Y900_IPE_TF241=%s\n' "$tf241"
+        if [ "$stock_3a" = "1" ]; then
+            printf 'Environment=Y900_IPE_STOCK_3A=1\n'
+        else
+            printf 'Environment=Y900_IPE_STOCK_3A=0\n'
+        fi
+        if [ "$p2_tuning" = "1" ]; then
+            printf 'Environment=Y900_IPE_P2_TUNING=1\n'
+        else
+            printf 'Environment=Y900_IPE_P2_TUNING=0\n'
+        fi
+        if [ "$eeprom" = "1" ]; then
+            printf 'Environment=Y900_IPE_EEPROM=1\n'
+        else
+            printf 'Environment=Y900_IPE_EEPROM=0\n'
+        fi
+        if [ "$ae_bg64" = "1" ]; then
+            printf 'Environment=Y900_IPE_AE_BG64=1\n'
+        else
+            printf 'Environment=Y900_IPE_AE_BG64=0\n'
+        fi
+        if [ -n "$explicit_y" ]; then
+            printf 'Environment=Y900_IPE_Y_TARGET=%s\n' "$explicit_y"
+        fi
     } > "$tmp" || { rm -f "$tmp"; die "cannot write broker drop-in"; }
     install -d -m 755 "$(dirname "$BROKER_DROPIN")" || { rm -f "$tmp"; die "cannot create drop-in dir"; }
     install -Dm644 "$tmp" "$BROKER_DROPIN" || { rm -f "$tmp"; die "cannot install $BROKER_DROPIN"; }
@@ -499,7 +664,7 @@ cmd_enable_preview() {
         die "failed to restart $BROKER_UNIT; removed drop-in and attempted IFE980-FD restore"
     fi
     rm -f "$DISABLED_MARKER"
-    echo "y900-ipe: broker preview backend enabled ($BIN_DIR/ife980-ipe-hw dyn_iq=${dyn_iq} tf241=${tf241})"
+    echo "y900-ipe: broker preview backend enabled ($BIN_DIR/ife980-ipe-hw dyn_iq=${dyn_iq} tf241=${tf241} y_target=${eff_y} linear_gamma152=${linear_gamma} bayer_wb=${bayer_wb} stock_3a=${stock_3a} p2_tuning=${p2_tuning} eeprom=${eeprom} ae_bg64=${ae_bg64})"
 }
 
 cmd_disable_preview() {
@@ -550,12 +715,46 @@ cmd_status() {
     else
         echo "broker drop-in: absent ($BROKER_DROPIN)"
     fi
+    local st_dyn st_lin st_bw st_s3a st_p2 st_eep st_bg64
+    st_dyn=$(flag01 "${Y900_IPE_DYN_IQ:-1}" 1)
+    st_lin=$(flag01 "${Y900_IPE_LINEAR_GAMMA152:-0}" 0)
+    st_bw=$(flag01 "${Y900_IPE_BAYER_WB:-1}" 1)
+    st_s3a=$(flag01 "${Y900_IPE_STOCK_3A:-0}" 0)
+    st_p2=$(flag01 "${Y900_IPE_P2_TUNING:-0}" 0)
+    st_eep=$(flag01 "${Y900_IPE_EEPROM:-0}" 0)
+    st_bg64=$(flag01 "${Y900_IPE_AE_BG64:-0}" 0)
+    echo "iq defaults: dyn_iq=${st_dyn} y_target=$(resolve_y_target "$st_dyn" "$st_lin" "") linear_gamma152=${st_lin} bayer_wb=${st_bw} (single-gamma target=${SINGLE_GAMMA_Y_TARGET})"
+    echo "0.3.7 defaults: stock_3a=${st_s3a} p2_tuning=${st_p2} eeprom=${st_eep} ae_bg64=${st_bg64}"
+    local sbin="${Y900_IPE_STOCK_3A_BIN:-$LIBDIR/stock-3a/stock_3a_worker}"
+    local sroot="${Y900_IPE_STOCK_3A_ROOT:-/usr/lib/y900-stock-3a}"
+    if [ -r "$sbin" ]; then
+        echo "stock-3a worker: present ($sbin)"
+    else
+        echo "stock-3a worker: absent ($sbin)"
+    fi
+    if [ -d "$sroot" ]; then
+        local lk="absent" bins=0 man="absent"
+        [ -r "$sroot/system/bin/linker64" ] && lk="present"
+        [ -r "$sroot/tuning/com.qti.tuned.txd_ov13b10_main.bin" ] && bins=$((bins + 1))
+        [ -r "$sroot/tuning/com.qti.tuned.ofilm_sc820acs_front.bin" ] && bins=$((bins + 1))
+        [ -r "$sroot/tuning/com.qti.tuned.qtech_ov02b10.bin" ] && bins=$((bins + 1))
+        [ -r "$sroot/SHA256SUMS.vendor" ] && man="present"
+        echo "stock-3a vendor: present ($sroot linker64=$lk tuning_bins=$bins/3 manifest=$man)"
+    else
+        echo "stock-3a vendor: absent ($sroot)"
+    fi
+    if [ -f "$BROKER_DROPIN" ]; then
+        local cfg_s3a
+        cfg_s3a=$(sed -n 's/^Environment=Y900_IPE_STOCK_3A=//p' "$BROKER_DROPIN" 2>/dev/null | tail -n 1)
+        echo "broker stock_3a: ${cfg_s3a:-0}"
+    fi
 }
 
 main() {
     case "${1:-}" in
         ""|-h|--help|help) usage ;;
         still) shift; cmd_still "$@" ;;
+        probe-wb-tap) shift; cmd_probe_wb_tap "$@" ;;
         load) shift; [ $# -eq 0 ] || die "load takes no arguments"; cmd_load ;;
         unload) shift; [ $# -eq 0 ] || die "unload takes no arguments"; cmd_unload ;;
         enable-preview) shift; cmd_enable_preview "$@" ;;
