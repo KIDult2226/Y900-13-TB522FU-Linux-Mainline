@@ -46,7 +46,7 @@
 | `tb522fu-desktop-policy` | `20261225-1` | 提供 ABI/升级策略与 `/etc/pacman.d/tb522fu.conf`；移除 PPD 忽略规则；由 GitHub-hosted 构建 |
 | `y900-porting-services` | `1.0.0-15` | 本地 helper 包；1.0.0-4 新增手写笔 UPower/udev 通知、`pen-charge-status` 与旧 NVT hwdb 清理，1.0.0-5 增加自适应 `y900-zram-setup`，1.0.0-6 增加按需 `y900-charge`/`y900-bypass-bar` 旁路后端、动态 active UID/socket 与 polkit/socket 安装，1.0.0-7 将自适应 ZRAM 调到 `MemTotal` 50%（上限 8GiB、下限 1GiB）；1.0.0-8 把 `zram-swap.service` 与 `90-y900-zram.conf` 纳入包并去掉 `Before=swap.target` 修复 systemd ordering cycle；1.0.0-10 移除非原厂阈值 helper/unit，保留手动协议感知旁路（PD/PD_DRP/PD_PPS 高压边界，DCP/CDP/BrickID，HVDCP/QC2/QC3/QC3.5，未知/Type-C 2A/12W，SDP/ACA 拒绝；无 identity 时 PD-only 回退）并只走原厂 `charging_enable` property 9 hold；具体版本以 `[y900-local]` 构建结果为准 |
 | `y900-audio-firmware` | `1.0.0-8` | 公开仓库 `audio/firmware/TB522FU-skt-tplg.bin`（完整 companion 拓扑，deep-buffer SKT `642c01f2…` + SAL `0x4012` + SP_RX + SPLITTER `0x418e`，SHA `18a77d58…`）；配方固定 pinned raw commit 取件；板端 A/B 与声测已通过。
-| `y900-dolby-dap` | `1.0.0-6` | 12 份显式 `dynamic/movie/music/game × landscape/portrait` 参数、SIGHUP 实时热切 + 原子持久 symlink、PipeWire 扬声器 sink `channelVolumes` → Q4 dB `preg` 同步（filter 节点保持 unity）；源码在 `audio/dolby-dap/`，输入归档在私有 `build-inputs`。|
+| `y900-dolby-dap` | `1.0.0-6` | 8 份显式 `dynamic/movie/music/game × landscape/portrait` 参数 + 3 份 legacy（共 11 个文件）、SIGHUP 实时热切 + 原子持久 symlink、PipeWire 扬声器 sink `channelVolumes` → Q4 dB `preg` 同步（filter 节点保持 unity）；源码在 `audio/dolby-dap/`，输入归档在私有 `build-inputs`。|
 | `v4l2loopback-y900` | `0.15.4-2` | 预编译内核模块；内核更新后按同内核树重建（`manual`，需 `allow_manual=true`） |
 | `niri-screenshare` / `dux-handwriting` / `dux-imefocus` | 已发布 | 本地/上游源码配方 |
 

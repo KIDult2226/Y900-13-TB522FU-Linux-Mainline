@@ -2,7 +2,7 @@
 
 Y900 local package (pkgrel 6) for exact stock Android Dolby DAP2 processing on
 Y900 internal speakers. Installs the glibc LADSPA bridge, Bionic helper and
-vendor runtime closure, 12 DMS profile parameter dumps, PipeWire filter-chain
+vendor runtime closure, 11 DMS profile parameter files (8 new + 3 legacy), PipeWire filter-chain
 config, launcher/switch scripts, and `y900-dolby.service`.
 
 ## Sources (local build inputs)
@@ -15,7 +15,7 @@ config, launcher/switch scripts, and `y900-dolby.service`.
   live profile reload, and helper pidfile/atomic switch support.
 - `y900-dolby-runtime-20261228.tar.zst`: proprietary Y900 runtime inputs
   (Android linker64, rebuilt Bionic helper with pregain control/SIGHUP/pidfile,
-  `libswdapaidl.so` dependency closure, 12 profile dumps), staged on private
+  `libswdapaidl.so` dependency closure, 11 profile files (8 new + 3 legacy)), staged on private
   `build-inputs`; extracted to `usr/` by makepkg.
 - Recipe/build workflow: `build: auto` in `inventory.json`; keep
   `options=(!strip)` so the service's SHA256SUMS checks pass. The bridge now

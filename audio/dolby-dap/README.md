@@ -108,8 +108,8 @@ with a `dvle=0` toggle on the host); it is not an extra external gain stage.
   graph race when the service pulls in `pipewire.service`.
 - Tested LADSPA callback sizes 256 and 512 (arbitrary sizes are buffered);
   helper failure switches to passthrough without killing the PipeWire process.
-- Legacy three dumps load with `apply_fail=0`; after profile export all 12
-  `{profile}-{orientation}`/legacy dumps load with `apply_ok=80 apply_fail=0`.
+- Legacy three dumps load with `apply_fail=0`; after profile export all 11 (8 new
+  `{profile}-{orientation}` + 3 legacy) dumps load with `apply_ok=80 apply_fail=0`.
   Game output differs from Music; Music landscape matches the base dump.
 - Board `y900-dolby-dap 1.0.0-6` (prerelease pacman install): continuous audio
   survived `dynamic/movie/game/music` switches with one unchanged helper PID

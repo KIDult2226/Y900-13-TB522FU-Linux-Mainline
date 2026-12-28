@@ -31,7 +31,7 @@ build() {
 
 package() {
   install -d "$pkgdir"
-  # Private runtime: Android linker/helper/vendor libs + 12 DMS profile dumps.
+  # Private runtime: Android linker/helper/vendor libs + 11 DMS profile files (8 new + 3 legacy).
   cp -a "$srcdir/usr" "$pkgdir/"
 
   install -Dm755 "$srcdir/y900_dap_bridge.so" \
