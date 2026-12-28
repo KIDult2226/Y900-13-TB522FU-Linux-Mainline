@@ -1,0 +1,20 @@
+[Unit]
+Description=Y900 short-window CPU idle latency bias from compositor frames
+After=multi-user.target
+ConditionPathExists=/dev/cpu_dma_latency
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/y900-lpm-bias
+Restart=on-failure
+RestartSec=2
+DeviceAllow=/dev/cpu_dma_latency rw
+DevicePolicy=closed
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch Y900 foreground/background service starts for uclamp layering
+
+[Path]
+PathExists=/dev/shm/y900-uclamp.trigger
+Unit=y900-uclamp-apply.service
+
+[Install]
+WantedBy=multi-user.target

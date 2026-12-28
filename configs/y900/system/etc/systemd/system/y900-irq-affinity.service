@@ -1,0 +1,13 @@
+[Unit]
+Description=Y900 peripheral IRQ affinity balancing (cpu0-3, exclude Prime cpu6-7)
+After=multi-user.target
+ConditionPathExists=/proc/interrupts
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/y900-irq-affinity --quiet
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

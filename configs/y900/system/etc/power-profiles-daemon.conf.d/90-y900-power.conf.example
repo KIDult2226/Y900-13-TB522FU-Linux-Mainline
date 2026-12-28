@@ -1,5 +1,32 @@
 [cpufreq]
-# Y900/TB522FU reference profile tuning (CP290). Restart power-profiles-daemon after edits.
+# Y900/TB522FU tuning. Restart power-profiles-daemon after edits.
 PowerSaverMaxFrequency=40%
-PowerSaverSchedutilRateLimitUs=100
+PowerSaverSchedutilRateLimitUs=3000
 BalancedSchedutilRateLimitUs=100
+InteractiveBoost=false
+PowerSaverGPUMaxFrequency=525000000
+PowerSaverGPUPollingIntervalMs=60
+PowerSaverGPUUpthreshold=80
+PowerSaverGPUDownDifferential=15
+BalancedGPUPollingIntervalMs=20
+BalancedGPUUpthreshold=50
+BalancedGPUDownDifferential=10
+BwmonTune=true
+PowerSaverBwmonThresholdScalePct=125
+PowerSaverBwmonZone1Count=24
+PowerSaverBwmonZone3Count=2
+PowerSaverBwmonSampleMs=8
+CgroupTune=true
+PowerSaverCpuSet=0-5
+PowerSaverOfflineCpus=7
+ThermalMode=auto
+PowerSaverSustainablePowerUw=2500000
+BalancedSustainablePowerUw=4500000
+PerformanceSustainablePowerUw=10000000
+PowerSaverThermalTripMilliC=65000
+BalancedThermalTripMilliC=75000
+PerformanceThermalTripMilliC=90000
+PowerSaverXoThermTripMilliC=48000
+BalancedXoThermTripMilliC=55000
+PerformanceXoThermTripMilliC=75000
+ScxLavd=false

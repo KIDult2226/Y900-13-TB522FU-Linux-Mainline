@@ -144,3 +144,16 @@ AON 注视还需要内核 `y900/aon-cam` 构建出的 `tb522fu_aon_cam.ko`（见
 `audio/loom10-stock/stockdax/pack/y900-stockdax.service`（StockDAX）、
 `droidloom/contrib/y900/`（Monet/idle-stop/memory-pressure/THP、wrapper）、
 `dux-lenovo-extras/power/`（侧键/合盖/锁屏熄屏）。
+
+
+## Scheduler / power templates (pending board, CP621)
+
+- `system/etc/sysctl.d/90-y900-sched.conf`: `kernel.sched_util_clamp_min_rt_default=0`.
+- `system/etc/systemd/user/{niri,dms}.service.d/90-y900-foreground-latency.conf`:
+  foreground `TimerSlackNSec=1` and uclamp trigger.
+- `system/etc/systemd/system/y900-{irq-affinity,lpm-bias,uclamp-apply}.service`,
+  `y900-uclamp-trigger.path`, `system/etc/udev/rules.d/90-y900-irq-affinity.rules`,
+  and `system/porting-services/usr/local/libexec/y900-{irq-affinity,lpm-bias,uclamp-apply,uclamp-set}`.
+- `system/etc/y900-power-tuning.conf`: uclamp/cpuset/LPM tuning defaults.
+- `system/etc/power-profiles-daemon.conf.d/90-y900-power.conf.example`: power-saver
+  schedutil 3000 us, GPU 525 MHz cap, devfreq/bwmon/cgroup/IPA options.

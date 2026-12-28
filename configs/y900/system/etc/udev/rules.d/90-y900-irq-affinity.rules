@@ -1,0 +1,2 @@
+# Rebalance peripheral GIC SPIs when hotplugged PCI/platform/net devices appear.
+ACTION=="add", SUBSYSTEM=="pci|platform|net", RUN+="/usr/local/libexec/y900-irq-affinity --quiet"

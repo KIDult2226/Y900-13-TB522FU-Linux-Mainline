@@ -1,0 +1,95 @@
+#!/usr/bin/python3
+"""Hold a short /dev/cpu_dma_latency constraint while niri reports active frames.
+
+Niri sends one datagram per active render loop to /run/y900-lpm-bias.sock.
+The helper writes 10 us (blocks cpu-sleep-0 and deeper, allows WFI) while
+traffic is fresh and restores the default latency constraint after the
+configured quiet window (default 50 ms), letting the whole cluster enter
+cluster-sleep-0 immediately when the screen goes static.
+"""
+import os
+import selectors
+import signal
+import socket
+import sys
+import time
+
+SOCK_PATH = "/run/y900-lpm-bias.sock"
+CONF = "/etc/y900-power-tuning.conf"
+DEV = "/dev/cpu_dma_latency"
+
+
+def read_window_ms():
+    try:
+        with open(CONF, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("LPM_BIAS_WINDOW_MS="):
+                    return max(1, int(line.split("=", 1)[1]))
+    except (OSError, ValueError):
+        pass
+    return 50
+
+
+class Bias:
+    def __init__(self, fd):
+        self.fd = fd
+        self.active = False
+
+    def set_active(self, active):
+        if active == self.active:
+            return
+        self.active = active
+        # 10 us allows WFI (~1 us) but rejects cpu-sleep-0 (~129 us) and deeper.
+        # -1 is PM_QOS_DEFAULT_VALUE: remove the latency restriction.
+        try:
+            os.lseek(self.fd, 0, os.SEEK_SET)
+            os.write(self.fd, b"10" if active else b"-1")
+        except OSError:
+            pass
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+    try:
+        fd = os.open(DEV, os.O_RDWR)
+    except OSError as exc:
+        print(f"y900-lpm-bias: cannot open {DEV}: {exc}", file=sys.stderr)
+        return 0
+    try:
+        os.unlink(SOCK_PATH)
+    except OSError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    srv.bind(SOCK_PATH)
+    os.chmod(SOCK_PATH, 0o666)
+    srv.setblocking(False)
+    sel = selectors.DefaultSelector()
+    sel.register(srv, selectors.EVENT_READ)
+    window = read_window_ms() / 1000.0
+    bias = Bias(fd)
+    deadline = 0.0
+    while True:
+        timeout = None
+        if bias.active:
+            timeout = max(0.0, deadline - time.monotonic())
+        events = sel.select(timeout)
+        now = time.monotonic()
+        if events:
+            while True:
+                try:
+                    srv.recv(64)
+                except BlockingIOError:
+                    break
+                except OSError:
+                    break
+            deadline = now + window
+            bias.set_active(True)
+        elif bias.active and now >= deadline:
+            bias.set_active(False)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
