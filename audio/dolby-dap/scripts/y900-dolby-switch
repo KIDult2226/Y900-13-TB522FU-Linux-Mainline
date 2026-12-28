@@ -1,22 +1,65 @@
 #!/bin/sh
-# Select one of the stock DAX speaker profiles and restart the DAP service.
+# Select a stock DAX speaker profile and/or tuning orientation.
+# Profile: dynamic|movie|music|game; orientation: landscape|portrait.
+# Switching one keeps the other. The symlink is persistent across reboots;
+# a running helper is reloaded live with SIGHUP (no filter-chain restart).
 set -eu
-name=${1:?usage: y900-dolby-switch landscape|portrait|game}
+name=${1:-}
 case "$name" in
-    landscape|portrait|game) ;;
-    *) echo "unknown profile: $name" >&2; exit 2 ;;
+    dynamic|movie|music|game) set_profile=$name; set_orientation= ;;
+    landscape|portrait) set_profile= ; set_orientation=$name ;;
+    *)
+        echo "usage: y900-dolby-switch dynamic|movie|music|game|landscape|portrait" >&2
+        exit 2
+        ;;
 esac
-prof=/usr/share/y900-dolby/profiles/$name.params
+
+dir=${XDG_CONFIG_HOME:-"$HOME/.config"}/y900-dolby
+link="$dir/profile"
+current=$(basename "$(readlink -f "$link" 2>/dev/null || true)")
+cur_profile=music
+cur_orientation=landscape
+case "$current" in
+    dynamic-*.params) cur_profile=dynamic ;;
+    movie-*.params) cur_profile=movie ;;
+    music-*.params|landscape.params|portrait.params) cur_profile=music ;;
+    game-*.params|game.params) cur_profile=game ;;
+esac
+case "$current" in
+    *portrait.params|portrait.params) cur_orientation=portrait ;;
+esac
+[ -z "${set_profile:-}" ] || cur_profile=$set_profile
+[ -z "${set_orientation:-}" ] || cur_orientation=$set_orientation
+
+prof=/usr/share/y900-dolby/profiles/$cur_profile-$cur_orientation.params
 if [ ! -r "$prof" ]; then
-    echo "missing profile: $prof" >&2
+    echo "y900-dolby-switch: missing profile: $prof" >&2
     exit 1
 fi
-dir=${XDG_CONFIG_HOME:-"$HOME/.config"}/y900-dolby
 mkdir -p "$dir"
-tmp=$dir/.profile.$$
+tmp="$dir/.profile.$$"
 ln -sfn "$prof" "$tmp"
-mv -Tf "$tmp" "$dir/profile"
-if command -v systemctl >/dev/null 2>&1; then
-    systemctl --user try-restart y900-dolby.service 2>/dev/null || true
+mv -Tf "$tmp" "$link"
+
+rt=${XDG_RUNTIME_DIR:-"/run/user/$(id -u)"}
+pidf="$rt/y900-dolby-helper.pid"
+live=0
+if [ -r "$pidf" ]; then
+    pid=$(cat "$pidf" 2>/dev/null || true)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null &&
+       [ "$(cat "/proc/$pid/comm" 2>/dev/null || true)" = "y900-dap-helper" ]; then
+        if kill -HUP "$pid" 2>/dev/null; then
+            live=1
+        fi
+    fi
 fi
-echo "Y900 Dolby DAP profile selected: $name"
+if [ "$live" = 1 ]; then
+    echo "Y900 Dolby DAP profile switched live: $cur_profile/$cur_orientation"
+else
+    # No running helper to reload (idle graph or pre-upgrade process):
+    # restarting is safe here and reloads the selected symlink target.
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user try-restart y900-dolby.service >/dev/null 2>&1 || true
+    fi
+    echo "Y900 Dolby DAP profile selected: $cur_profile/$cur_orientation"
+fi

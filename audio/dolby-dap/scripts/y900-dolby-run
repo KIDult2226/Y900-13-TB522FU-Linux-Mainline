@@ -21,9 +21,13 @@ if [ "$ready" -ne 1 ]; then
     echo "y900-dolby-run: main PipeWire is not ready" >&2
     exit 1
 fi
-prof=${XDG_CONFIG_HOME:-"$HOME/.config"}/y900-dolby/profile
+dir=${XDG_CONFIG_HOME:-"$HOME/.config"}/y900-dolby
+prof="$dir/profile"
 if [ ! -e "$prof" ]; then
-    prof=/usr/share/y900-dolby/profiles/landscape.params
+    mkdir -p "$dir"
+    tmp="$dir/.profile.$$"
+    ln -sfn /usr/share/y900-dolby/profiles/music-landscape.params "$tmp"
+    mv -Tf "$tmp" "$prof"
 fi
 if [ ! -r "$prof" ]; then
     echo "y900-dolby-run: unreadable profile: $prof" >&2

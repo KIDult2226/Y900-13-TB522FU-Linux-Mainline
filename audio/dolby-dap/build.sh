@@ -4,14 +4,18 @@
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 mkdir -p build
+PW_CFLAGS=$(pkg-config --cflags libpipewire-0.3)
+PW_LIBS=$(pkg-config --libs libpipewire-0.3)
 cc -std=gnu11 -O3 -fPIC -shared -Wall -Wextra -Werror \
-    bridge/y900_dap_bridge.c -o build/y900_dap_bridge.so
+    $PW_CFLAGS bridge/y900_dap_bridge.c -o build/y900_dap_bridge.so \
+    $PW_LIBS -lpthread -lm
 if [ -n "${Y900_ARCH_SYSROOT:-}" ]; then
     S=$Y900_ARCH_SYSROOT
     clang --target=aarch64-linux-gnu --sysroot="$S" -fuse-ld=lld -nostdlib \
         -std=gnu11 -O3 -fPIC -shared -Wall -Wextra -Werror \
-        bridge/y900_dap_bridge.c -o build/y900_dap_bridge.aarch64.so \
-        "$S/usr/lib/libc.so.6" "$S/usr/lib/libgcc_s.so.1" "$S/usr/lib/ld-linux-aarch64.so.1"
+        $PW_CFLAGS bridge/y900_dap_bridge.c -o build/y900_dap_bridge.aarch64.so \
+        "$S/usr/lib/libc.so.6" "$S/usr/lib/libgcc_s.so.1" "$S/usr/lib/ld-linux-aarch64.so.1" \
+        $PW_LIBS -lpthread -lm
     file build/y900_dap_bridge.aarch64.so
 fi
 file build/y900_dap_bridge.so

@@ -14,18 +14,29 @@ instead.
 
 - `bridge/y900_dap_bridge.c`: glibc LADSPA stereo plugin. It spawns the Bionic
   helper, exchanges fixed 512-frame F32 stereo blocks over a Unix socketpair,
-  and reports passthrough if the helper dies.
+  and reports passthrough if the helper dies. It also connects a small
+  PipeWire client to the main daemon and mirrors the physical HiFi speaker
+  sink `channelVolumes` into the DAP pre-gain control socket.
 - `helper/y900_dap_helper.c`: Bionic ARM64 helper source. It loads
   `libswdapaidl.so`, creates `Dap2Process(1,0,1,"Dap2Process")` (same flags as
   `DapSwEffectContext`), applies a DMS parameter dump, and processes 48 kHz
-  stereo blocks from stdin/stdout.
+  stereo blocks from stdin/stdout. A 4-byte control pipe on fd 3 accepts
+  signed Q4 dB values for `Dap2Process::setParam('preg')`; `SIGHUP` reloads the
+  parameter symlink live at the next 512-frame block.
 - `config/dolby.conf`: PipeWire filter-chain config. Node names remain
   `y900.internal.stockdax` / `y900.internal.stockdax.out` for compatibility
-  with existing routing and taps.
+  with existing routing and taps. Both filter nodes stay at unity gain.
 - `service/y900-dolby.service`: user service.
-- `scripts/y900-dolby-run`: launches PipeWire with the selected profile.
-- `scripts/y900-dolby-switch`: event-driven profile selector symlink +
-  restart (`landscape`, `portrait`, `game`).
+- `scripts/y900-dolby-run`: waits for the main PipeWire daemon, creates the
+  default `music-landscape` profile symlink when missing, and launches the
+  filter-chain with the stable symlink path.
+- `scripts/y900-dolby-switch`: event-driven profile selector
+  (`dynamic|movie|music|game` and `landscape|portrait`). It atomically updates
+  `~/.config/y900-dolby/profile` and sends SIGHUP to the running helper; when
+  no helper is running it falls back to a service restart. Selection persists
+  across reboots.
+- `scripts/export-profiles.py`: regenerates all profile dumps from the stock
+  `dax-default.xml` profile blocks on top of the extracted Music base dumps.
 
 Proprietary runtime inputs (Android linker, helper binary, vendor `.so`
 closure, generated profile parameter dumps) are **not** committed. They are
@@ -35,17 +46,45 @@ packaged privately via `KIDult2226/y900-local-pkgs` `build-inputs`; the
 ## Profile parameters
 
 Generated from the stock `dax-default.xml` via the stock DMS parameter path
-(`DsContextManager` + `setSelectedProfile` + `setSelectedTuning`):
+(`DsContextManager` + `setSelectedProfile` + `setSelectedTuning`) and updated
+from each XML profile block by `scripts/export-profiles.py`:
 
-- `landscape.params`: profile id 2 `Music`, tuning `speaker_landscape`
-- `portrait.params`: profile id 2 `Music`, tuning `speaker_portrait`
-  (the vendor XML tuning data is identical to landscape; only orientation/id
-  metadata differs)
-- `game.params`: profile id 8 `game`, tuning `speaker_game`
+- `{dynamic,movie,music,game}-landscape.params`
+- `{dynamic,movie,music,game}-portrait.params`
+
+The legacy names `landscape.params` (Music landscape), `portrait.params`
+(Music portrait) and `game.params` (game landscape) are also shipped so older
+rotation scripts keep working. Profile differences come from the XML fields
+`ieq-amount`, `dialog-enhancer-amount`, `volmax-boost`, `surround-boost`,
+`volume-leveler-amount`, `mi-*-steering-enable`, `dialog-enhancer-enable`,
+`volume-leveler-enable`, `graphic-equalizer-enable`,
+`bass-enhancer-enable`, `hearing-protection-enable`, `ieq-enable` and the
+MI enable flags; Music landscape/game are byte-identical to the previous
+v1.0.0-4 base dumps.
 
 Two parameters present in the raw DMS dump (`ieid`, `vbon`) are rejected by
 `Dap2Process::setParam` with `-2`; they are removed from the packaged dumps.
 Output is byte-identical before/after removal and `apply_fail=0`.
+
+## Volume pre-gain sync
+
+Reverse engineering of the stock `libdlbvolaidl.so` / `libdlbpreg.so` shows
+the Android pre-gain path computes a Q4 dB value from the maximum linear
+channel volume:
+
+```
+pregain_q4 = trunc(20 * log10(max_channel_volume) * 16)   # clamp [-2080, 0]
+max_channel_volume <= 0, or <= 0x34a9c652 (~-130 dB)      -> -2080
+max_channel_volume >= 1.0                                 -> 0
+```
+
+The bridge watches the physical speaker sink `channelVolumes` over a separate
+PipeWire client thread and forwards that Q4 value to the helper's control
+pipe; the helper calls `Dap2Process::setParam('preg')` (`0x67657270`) which
+calls `dap_cpdp_pregain_set`. The filter-chain nodes remain at 1.0 and the
+hardware sink keeps the PipeWire volume curve, so attenuation is not applied
+twice. `preg` drives the DAP volume-leveler/compensation state (confirmed
+with a `dvle=0` toggle on the host); it is not an extra external gain stage.
 
 ## Verification done on the workstation and Y900 (offline + native board)
 
@@ -79,11 +118,15 @@ Output is byte-identical before/after removal and `apply_fail=0`.
 
 ## Build the LADSPA plugin
 
+The plugin now needs the PipeWire client headers/libraries.
+
 Host:
 
 ```bash
 cc -std=gnu11 -O3 -fPIC -shared -Wall -Wextra -Werror \
-  bridge/y900_dap_bridge.c -o y900_dap_bridge.so
+  $(pkg-config --cflags libpipewire-0.3) \
+  bridge/y900_dap_bridge.c -o y900_dap_bridge.so \
+  $(pkg-config --libs libpipewire-0.3) -lpthread -lm
 ```
 
 ARM64 (cross compile with an ALARM/glibc aarch64 sysroot):
@@ -93,7 +136,8 @@ Y900_ARCH_SYSROOT=/path/to/aarch64-sysroot ./build.sh
 ```
 
 Production builds are done by the GitHub-hosted `y900-local-pkgs`
-`build-local` workflow inside the native ALARM ARM64 container.
+`build-local` workflow inside the native ALARM ARM64 container
+(`makedepends=('pipewire' 'pkgconf')`).
 
 ## Runtime requirements on Y900
 
