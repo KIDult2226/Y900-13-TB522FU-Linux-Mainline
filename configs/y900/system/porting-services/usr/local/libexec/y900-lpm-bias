@@ -14,7 +14,7 @@ import socket
 import sys
 import time
 
-SOCK_PATH = "/run/y900-lpm-bias.sock"
+SOCK_PATH = "/run/y900-lpm-bias/sock"
 CONF = "/etc/y900-power-tuning.conf"
 DEV = "/dev/cpu_dma_latency"
 
