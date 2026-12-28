@@ -191,11 +191,9 @@ static void apply_volume_linear(struct dap_bridge *p, float volume)
     }
     int old = __atomic_exchange_n(&p->pregain_q4, q4, __ATOMIC_RELAXED);
     if (old != q4 || !p->vol_logged) {
+        p->vol_logged = 1;
         send_pregain(p);
-        if (!p->vol_logged) {
-            p->vol_logged = 1;
-            log_pregain(q4);
-        }
+        log_pregain(q4);
     }
 }
 
