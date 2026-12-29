@@ -1,5 +1,7 @@
 # Y900 / TB522FU audio firmware & driver inputs (device-series specific)
 
+> **Candidate branch `audio-skt-bc25` (not main):** only `TB522FU-skt-tplg.bin` differs from `main`; all other firmware files are unchanged. See `/home/kidult226/Y900/private/build/tb522fu-loom7/audio-20261229/a2/` evidence for static validation.
+
 > **设备系列 / device-series scope**: 仅适用于 **Lenovo Y900 13 (TB522FU, SM8750)**。
 > 这些文件来自该型设备的原厂固件/ADSP 音频链，**不是通用 Linux 固件**，也不包含
 > 单机序列号、逐机校准或用户数据。只应用于你自己的 Y900；原厂固件/算法版权归
@@ -13,7 +15,7 @@
 
 | 文件 | 大小 | SHA-256 | 用途 / 安装路径 |
 |---|---:|---|---|
-| `TB522FU-skt-tplg.bin` | 28,280 B | `18a77d5851dc16e75f570367f84c56d74f0a83e21a77665fce033fd80c88402b` | 完整原厂 companion 拓扑（deep-buffer SKTune `642c01f2…` + `SAL 0x4012` + `SP_RX` + `SPLITTER 0x418e` + `vol_ctrl 0x4057` + IIR MBDRC 默认旁路，含 8 B 对齐的 SET_CFG blob 与 SAL module id/字节序修正）；`/usr/lib/firmware/qcom/sm8750/TB522FU-skt-tplg.bin` |
+| `TB522FU-skt-tplg.bin` | 28,280 B | `8efa4d5add7b8e9f616320d116f0c7ffa68f3ed1ec786946736674d449541e08` | candidate branch `audio-skt-bc25`: full companion topology with factory PCM_LL speaker SKTune bc25341d (subgraphs 0xb00001bb/0xb00001c1, DevicePP_Rx ac000037/35); SAL 0x4012 + SP_RX 0x49fb + SPLITTER 0x418e (max_op=8) + vol_ctrl 0x4057 + IIR MBDRC default bypass; installs to `/usr/lib/firmware/qcom/sm8750/TB522FU-skt-tplg.bin` |
 | `aw88461_acf.bin` | 4,112 B | `6cfebc681b481343c7b7505b1e956e7a3e1f1fefde57c8beec2e02ff4f3a5986` | AW88461 ACF（6 HDR_REG + 6 MONITOR）；`/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/aw88461_acf.bin` |
 | `sp-bank.bin` | 32,712 B | `b086e43ffa631ab826640383a1f4a6b90f78f3511e46a53e107ce69bd235b3c4` | `q6apm` 驱动 `aw_bank.S` 的 SP bank 输入（构建期 `Y900_AUDIO_INPUTS`） |
 | `sp-re.bin` | 48 B | `c84c1bb5a5804e55d32d8d9b52490903c85e72cbaeea8a01560b1f14ca568ed9` | `q6apm` 驱动 `aw_bank.S` 的 SP RE 输入（构建期 `Y900_AUDIO_INPUTS`） |
