@@ -544,5 +544,8 @@
   },
   "lenovoRingLight": {
     "enabled": true
+  },
+  "y900DolbyProfile": {
+    "enabled": true
   }
 }

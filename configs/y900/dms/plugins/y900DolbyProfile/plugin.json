@@ -1,0 +1,16 @@
+{
+  "id": "y900DolbyProfile",
+  "name": "Dolby 场景",
+  "description": "控制中心可编辑部件：切换 Y900 Dolby DAP 场景（动态/电影/音乐/游戏/高响度）、横竖屏调音，并开关后级增强",
+  "version": "0.2.0",
+  "author": "kidult226",
+  "icon": "graphic_eq",
+  "type": "composite",
+  "capabilities": ["control-center"],
+  "components": {
+    "widget": "./DolbyProfileWidget.qml"
+  },
+  "permissions": ["process"],
+  "category": "multimedia",
+  "requires_dms": ">=2.0.0"
+}
