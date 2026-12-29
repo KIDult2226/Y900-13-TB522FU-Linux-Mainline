@@ -1,37 +1,39 @@
 #!/bin/sh
 # Select a stock DAX speaker profile and/or tuning orientation.
-# Profile: dynamic|movie|music|game; orientation: landscape|portrait.
+# Profile: dynamic|movie|music|game|loud; orientation: landscape|portrait.
 # Switching one keeps the other. The symlink is persistent across reboots;
 # a running helper is reloaded live with SIGHUP (no filter-chain restart).
 set -eu
 name=${1:-}
 case "$name" in
-    dynamic|movie|music|game) set_profile=$name; set_orientation= ;;
+    dynamic|movie|music|game|loud) set_profile=$name; set_orientation= ;;
     landscape|portrait) set_profile= ; set_orientation=$name ;;
     *)
-        echo "usage: y900-dolby-switch dynamic|movie|music|game|landscape|portrait" >&2
+        echo "usage: y900-dolby-switch dynamic|movie|music|game|loud|landscape|portrait" >&2
         exit 2
         ;;
 esac
 
+confroot=${Y900_DOLBY_CONFDIR:-/usr/share/y900-dolby}
 dir=${XDG_CONFIG_HOME:-"$HOME/.config"}/y900-dolby
 link="$dir/profile"
 current=$(basename "$(readlink -f "$link" 2>/dev/null || true)")
-cur_profile=music
+cur_profile=game
 cur_orientation=landscape
 case "$current" in
     dynamic-*.params) cur_profile=dynamic ;;
     movie-*.params) cur_profile=movie ;;
     music-*.params|landscape.params|portrait.params) cur_profile=music ;;
     game-*.params|game.params) cur_profile=game ;;
+    loud-*.params) cur_profile=loud ;;
 esac
 case "$current" in
-    *portrait.params|portrait.params) cur_orientation=portrait ;;
+    *portrait.params) cur_orientation=portrait ;;
 esac
 [ -z "${set_profile:-}" ] || cur_profile=$set_profile
 [ -z "${set_orientation:-}" ] || cur_orientation=$set_orientation
 
-prof=/usr/share/y900-dolby/profiles/$cur_profile-$cur_orientation.params
+prof="$confroot/profiles/$cur_profile-$cur_orientation.params"
 if [ ! -r "$prof" ]; then
     echo "y900-dolby-switch: missing profile: $prof" >&2
     exit 1
