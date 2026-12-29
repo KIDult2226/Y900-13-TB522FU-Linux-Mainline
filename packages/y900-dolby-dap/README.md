@@ -343,3 +343,25 @@ The rotation wrapper installed for DAP prefers `y900-dolby.service`, falls
 back to StockDAX, and uses the same landscape/portrait orientation mapping.
 The StockDAX files, unit and profile pack are left untouched by the DAP package;
 `~/.config/y900-dolby/profile` can remain after rollback.
+
+## Board verification (2026-12-29, y900-dolby-dap 1.0.0-7)
+
+Installed from GitHub-hosted prerelease via `pacman -U` on Y900 with
+`y900-audio-firmware 1.0.0-10` and kernel `7.4.0-rc7-tb522fu-loom10 #180`:
+
+- Helper sha256 `ba4c67b6e2ad3f692b1d9e883191ae860ef4100a1b0aaf270f168cd06b5f4d63`,
+  13 profile files, `pacman -Qkk` 0 altered files.
+- Idle SIGHUP: after one playback left helper idle (no playback active),
+  `y900-dolby-switch loud` produced `reload_ok=80 reload_fail=0` in journal
+  within 99 ms with unchanged helper PID.
+- Same-position internal-mic pink16 RMS medians (C off, bc25 firmware):
+  baseline old 642c profile `-39.323 dBFS`; new `game-landscape`
+  `-29.864 dBFS`; `game-portrait` `-24.500 dBFS`; `loud-landscape` post off
+  `-27.407 dBFS`; `game-landscape` post loud `-28.642 dBFS`; `loud-landscape`
+  post loud `-27.141 dBFS`; `loud-landscape` post loud with
+  `waive_profile_volume=1` `-25.419 dBFS` (clipped=0 in all runs).
+- `y900-dolby-post off`/`loud` restarts the service with running config
+  `dolby.conf`/`dolby-loud.conf`; filter nodes remain unity `[1.0,1.0]`,
+  bridge logged `pregain_q4=0/-288/-577/0` for physical sink 100/50/25/100%.
+- Final user-approved board state: `loud-landscape` profile + `post=loud`;
+  `waive_profile_volume` remains runtime switchable and was left at `0`.
