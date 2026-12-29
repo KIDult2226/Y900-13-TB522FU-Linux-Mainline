@@ -2,23 +2,24 @@
 # Y900 local package: exact stock Android Dolby DAP2 speaker processing.
 pkgname=y900-dolby-dap
 pkgver=1.0.0
-pkgrel=6
+pkgrel=7
 pkgdesc='Exact stock Android Dolby DAP2 processing for Y900 internal speakers (Bionic helper + PipeWire LADSPA bridge)'
 arch=('aarch64')
 url='https://github.com/KIDult2226/y900-porting'
 license=('custom')
 depends=('pipewire')
+optdepends=('lsp-plugins-lv2: optional post-DAP loudness chain (y900-dolby-post on)')
 makedepends=('pipewire' 'pkgconf')
 # The service verifies SHA256SUMS generated in package(). Do not let
 # makepkg's post-package strip phase rewrite the plugin, helper or vendor libs.
 options=(!strip)
 source=(
-  'y900-dolby-dap-src-1d71b5cd.tar.gz'
-  'y900-dolby-runtime-20261228.tar.zst'
+  'y900-dolby-dap-src-7e738694.tar.gz'
+  'y900-dolby-runtime-20261229.tar.zst'
 )
 sha256sums=(
-  '1d71b5cd95273f4a6ac032431ecf8d0e59089699ae50a31892a6ec1eadea8a21'
-  '8d362e54270ae3b4363bdb6f658bc68cb9be7c0c8d7935958afd023101577f57'
+  'ed7dcef42d8499a59c450b5c57027954eb98adc491dc84d47645b62f4524c36c'
+  '4103687b108f0f0791af246555473eea8efced5069212a9538d9948b6995b723'
 )
 
 build() {
@@ -31,19 +32,23 @@ build() {
 
 package() {
   install -d "$pkgdir"
-  # Private runtime: Android linker/helper/vendor libs + 11 DMS profile files (8 new + 3 legacy).
+  # Private runtime: Android linker/helper/vendor libs + 13 DMS profile files (10 new + 3 legacy).
   cp -a "$srcdir/usr" "$pkgdir/"
 
   install -Dm755 "$srcdir/y900_dap_bridge.so" \
     "$pkgdir/usr/lib/y900-dolby/y900_dap_bridge.so"
   install -Dm644 "$srcdir/y900-dolby-dap/config/dolby.conf" \
     "$pkgdir/usr/share/y900-dolby/dolby.conf"
+  install -Dm644 "$srcdir/y900-dolby-dap/config/dolby-loud.conf" \
+    "$pkgdir/usr/share/y900-dolby/dolby-loud.conf"
   install -Dm644 "$srcdir/y900-dolby-dap/service/y900-dolby.service" \
     "$pkgdir/usr/lib/systemd/user/y900-dolby.service"
   install -Dm755 "$srcdir/y900-dolby-dap/scripts/y900-dolby-run" \
     "$pkgdir/usr/bin/y900-dolby-run"
   install -Dm755 "$srcdir/y900-dolby-dap/scripts/y900-dolby-switch" \
     "$pkgdir/usr/bin/y900-dolby-switch"
+  install -Dm755 "$srcdir/y900-dolby-dap/scripts/y900-dolby-post" \
+    "$pkgdir/usr/bin/y900-dolby-post"
   install -Dm644 "$srcdir/y900-dolby-dap/README.md" \
     "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm755 "$srcdir/y900-dolby-dap/scripts/export-profiles.py" \
