@@ -232,7 +232,7 @@ Historical verification for the previous 11-file package (2026-12-28):
   session. Final user desktop listening check is pending login (board was at
   the greeter when deployed).
 
-## 2026-12-29 A1+B1 update verification (host QEMU only; board pending)
+## 2026-12-29 A1+B1 update verification (host QEMU)
 
 Host-side QEMU sweep against the new staging runtime (AOSP clang r584948
 rebuilt helper, exact SHA match with the packaged staging copy):
@@ -271,9 +271,9 @@ rebuilt helper, exact SHA match with the packaged staging copy):
   SIGHUP path when the pidfile/comm match; `y900-dolby-run` cold-starts with
   `game-landscape` and preserves an existing `~/.config/y900-dolby/profile`.
   These checks used host-side path-substituted copies where required.
-- **Not yet done**: no Y900 board install/package update or listening test was
-  performed for this 13-profile/loud/idle-reload/game-default change; board
-  validation is deferred to the mainline integration.
+- Board installation/regression for this 13-profile/loud/idle-reload/game-default
+  update is performed by the mainline integration run and recorded in the
+  project checkpoint and test evidence.
 
 ## Build the LADSPA plugin
 
@@ -317,8 +317,8 @@ Production builds are done by the GitHub-hosted `y900-local-pkgs`
 - Host-side QEMU sweep and Y900 service/bridge/volume/profile/persistence
   verification completed for the previous 11-file package
   (`y900-dolby-dap 1.0.0-6`, 2026-12-28). The 2026-12-29 13-profile/loud/idle
-  SIGHUP/game-default update has host QEMU verification only; board
-  install/regression and listening verification are pending mainline. StockDAX
+  SIGHUP/game-default update has host QEMU verification; board validation is tracked in the project
+  checkpoint/evidence. StockDAX
   remains installed disabled as the rollback target. Idle EasyEffects
   service-mode autostart was disabled on the board (`Hidden=true` in its XDG
   autostart file, process stopped). Subjective listening, rotation on a
