@@ -21,12 +21,13 @@ if [ "$ready" -ne 1 ]; then
     echo "y900-dolby-run: main PipeWire is not ready" >&2
     exit 1
 fi
+confroot=${Y900_DOLBY_CONFDIR:-/usr/share/y900-dolby}
 dir=${XDG_CONFIG_HOME:-"$HOME/.config"}/y900-dolby
 prof="$dir/profile"
 if [ ! -e "$prof" ]; then
     mkdir -p "$dir"
     tmp="$dir/.profile.$$"
-    ln -sfn /usr/share/y900-dolby/profiles/music-landscape.params "$tmp"
+    ln -sfn "$confroot/profiles/music-landscape.params" "$tmp"
     mv -Tf "$tmp" "$prof"
 fi
 if [ ! -r "$prof" ]; then
@@ -37,4 +38,25 @@ export Y900_DOLBY_PARAMS="$prof"
 export LADSPA_PATH=/usr/lib/y900-dolby
 export Y900_DOLBY_HELPER=/usr/lib/y900-dolby/bin/y900-dap-helper
 export Y900_DOLBY_LIBDIR=/usr/lib/y900-dolby/lib64
-exec /usr/bin/pipewire -c /usr/share/y900-dolby/dolby.conf
+
+# Optional post-DAP loudness chain. Default is off: use the stock-faithful
+# DAP-only config (dolby.conf). Persistent state is ~/.config/y900-dolby/post
+# ("loud" or "off"), normally managed by y900-dolby-post. An explicit
+# Y900_DOLBY_POST=loud|off overrides the state file for this launch only.
+post=${Y900_DOLBY_POST:-}
+if [ -z "$post" ] || [ "$post" = auto ]; then
+    post=off
+    if [ -r "$dir/post" ]; then
+        post=$(tr -d ' \t\r\n' < "$dir/post" 2>/dev/null || true)
+        [ -n "$post" ] || post=off
+    fi
+fi
+case "$post" in
+    loud|on|1) conf="$confroot/dolby-loud.conf" ;;
+    off|0) conf="$confroot/dolby.conf" ;;
+    *)
+        echo "y900-dolby-run: invalid post setting: $post" >&2
+        exit 1
+        ;;
+esac
+exec /usr/bin/pipewire -c "$conf"

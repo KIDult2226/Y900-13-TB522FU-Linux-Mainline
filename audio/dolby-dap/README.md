@@ -23,13 +23,20 @@ instead.
   stereo blocks from stdin/stdout. A 4-byte control pipe on fd 3 accepts
   signed Q4 dB values for `Dap2Process::setParam('preg')`; `SIGHUP` reloads the
   parameter symlink live at the next 512-frame block.
-- `config/dolby.conf`: PipeWire filter-chain config. Node names remain
-  `y900.internal.stockdax` / `y900.internal.stockdax.out` for compatibility
-  with existing routing and taps. Both filter nodes stay at unity gain.
+- `config/dolby.conf`: default PipeWire filter-chain config (DAP bridge
+  only). Node names remain `y900.internal.stockdax` /
+  `y900.internal.stockdax.out` for compatibility with existing routing and
+  taps. Both filter nodes stay at unity gain.
+- `config/dolby-loud.conf`: optional post-DAP loudness chain (DAP bridge +
+  LSP compressor + true-peak limiter), with the same node names, routing and
+  unity gains.
 - `service/y900-dolby.service`: user service.
 - `scripts/y900-dolby-run`: waits for the main PipeWire daemon, creates the
-  default `music-landscape` profile symlink when missing, and launches the
-  filter-chain with the stable symlink path.
+  default `music-landscape` profile symlink when missing, selects
+  `dolby.conf` (default) or `dolby-loud.conf` from the optional post setting,
+  and launches the filter-chain with the stable symlink path.
+- `scripts/y900-dolby-post`: switches the optional post chain `off`/`loud`
+  and reports the saved/running state.
 - `scripts/y900-dolby-switch`: event-driven profile selector
   (`dynamic|movie|music|game` and `landscape|portrait`). It atomically updates
   `~/.config/y900-dolby/profile` and sends SIGHUP to the running helper; when
@@ -85,6 +92,73 @@ calls `dap_cpdp_pregain_set`. The filter-chain nodes remain at 1.0 and the
 hardware sink keeps the PipeWire volume curve, so attenuation is not applied
 twice. `preg` drives the DAP volume-leveler/compensation state (confirmed
 with a `dvle=0` toggle on the host); it is not an extra external gain stage.
+
+## Optional post-DAP loudness chain (default off)
+
+Two filter-chain configs are shipped with identical node names, speaker
+routing, smart-filter properties and unity capture/playback volumes:
+
+- `/usr/share/y900-dolby/dolby.conf` (default): DAP bridge only, the
+  stock-faithful behaviour.
+- `/usr/share/y900-dolby/dolby-loud.conf`: DAP bridge followed by two
+  installed `lsp-plugins-lv2` LV2 plugins:
+
+```
+y900.internal.stockdax -> y900_dap_bridge -> compressor_lr -> limiter_stereo
+                       -> y900.internal.stockdax.out -> HiFi Speaker sink
+```
+
+Post-chain settings (LSP LV2 1.2.37):
+
+| Stage | Parameter | Value |
+| --- | --- | --- |
+| `compressor_lr` | mode / sidechain | downward, feed-forward, RMS 10 ms, Middle (L+R) |
+| `compressor_lr` | threshold / ratio | -16 dBFS (0.15848932) / 2:1 |
+| `compressor_lr` | knee | 0.25 linear (~-12 dB, wide soft knee) |
+| `compressor_lr` | attack / release | 15 ms / 180 ms |
+| `compressor_lr` | makeup | +7.0 dB (2.23872114) |
+| `limiter_stereo` | mode / ALR | Herm Thin (`mode=0` in 1.2.37 TTL), ALR off |
+| `limiter_stereo` | oversampling | True Peak/24 bit (`ovs=22`) |
+| `limiter_stereo` | threshold / margin | -1.2 dBFS (0.87096359), 0.2 dB under the -1.0 dBFS ceiling |
+| `limiter_stereo` | lookahead / attack / release | 5 ms / 5 ms / 5 ms, 100% stereo link, boost off |
+
+The limiter lookahead adds 5 ms (240 frames at 48 kHz) on top of the DAP
+bridge latency. The internal compressor dry/wet is 100% wet, and both LV2
+nodes have unity trim gains. The bridge stays the only owner of the physical
+speaker-sink `channelVolumes` -> DAP `preg` mirror; the filter-chain nodes
+never use capture/playback volume controls. Downstream ADSP SAL 0x4012 /
+SP_RX/VI / aw88461 protection is untouched. `lsp-plugins-lv2` must be
+installed.
+
+### Switching
+
+```bash
+y900-dolby-post              # show saved state, env override and running config
+y900-dolby-post on           # enable the loud post chain and restart the service
+y900-dolby-post off          # restore stock-faithful DAP-only chain (default)
+y900-dolby-post toggle
+```
+
+`y900-dolby-post` writes `~/.config/y900-dolby/post` (`loud` or `off`).
+A missing state file means `off`, so the default remains the original
+`dolby.conf` graph. If `y900-dolby.service` is active it is restarted by
+`y900-dolby-post` (brief audio interruption); otherwise the setting applies
+at next start. For a single direct launch,
+`Y900_DOLBY_POST=loud|off y900-dolby-run` overrides the state file without
+changing it. No changes are needed to profile switching
+(`y900-dolby-switch dynamic|movie|music|game` and `landscape|portrait`
+remain orthogonal and live-reload via SIGHUP).
+
+Host offline validation (2026-12-29, isolated PipeWire runtime, ARM helper
+under QEMU user mode, Music landscape profile, clean captures): on pink noise
+at -30 dBFS RMS the loud chain added +6.91 dB net RMS with -4.81 dBFS measured
+16x true peak; at -20 dBFS RMS it added +5.27 dB with -1.16 dBFS true peak;
+on the overloaded -6 dBFS RMS pink noise it held true peak at -1.15 dBFS with
+zero >=0 dBFS samples, while the stock-faithful chain reached +0.59 dBFS
+true peak (steady state, +0.64 dBFS including the start transient). Full
+per-signal results, scripts and logs are kept in the private task evidence
+directory. ARM CPU cost of the oversampled limiter, on-device SPL/loudness and
+subjective listening have not yet been measured on Y900.
 
 ## Verification done on the workstation and Y900 (offline + native board)
 
@@ -154,6 +228,9 @@ Production builds are done by the GitHub-hosted `y900-local-pkgs`
 
 - ARM64 (Bionic helper/libs are aarch64 only; the LADSPA plugin is compiled
   for ALARM aarch64).
+- `lsp-plugins-lv2` for the optional `dolby-loud.conf` post chain
+  (`http://lsp-plug.in/plugins/lv2/compressor_lr` and
+  `.../limiter_stereo`). The default `dolby.conf` does not load LV2.
 - `libswdapaidl.so` and its vendor dependency closure (including Android
   linker) under `/usr/lib/y900-dolby/lib64` and `/usr/lib/y900-dolby/bin`.
 - The helper's `PT_INTERP` is `/usr/lib/y900-dolby/bin/linker64`; Bionic's

@@ -1,0 +1,152 @@
+#!/bin/sh
+# Toggle the optional post-DAP LSP loudness chain.
+#
+# off  -> stock-faithful config/dolby.conf (DAP bridge only; default)
+# loud -> config/dolby-loud.conf (DAP bridge + LSP compressor + true-peak limiter)
+#
+# Persistent state: ${XDG_CONFIG_HOME:-$HOME/.config}/y900-dolby/post
+# The switch restarts y900-dolby.service when it is active (brief audio gap).
+set -eu
+
+confroot=${Y900_DOLBY_CONFDIR:-/usr/share/y900-dolby}
+loud_conf="$confroot/dolby-loud.conf"
+stock_conf="$confroot/dolby.conf"
+dir=${XDG_CONFIG_HOME:-"$HOME/.config"}/y900-dolby
+state="$dir/post"
+lv2dir=/usr/lib/lv2/lsp-plugins.lv2
+
+usage() {
+    cat <<'EOF'
+usage: y900-dolby-post [status|on|loud|off|toggle]
+
+  status  show saved state, env override and running service config (default)
+  on      enable DAP + LSP compressor/true-peak limiter post chain
+  off     restore the stock-faithful DAP-only chain (default)
+  toggle  switch between off and loud
+
+State is saved in ~/.config/y900-dolby/post. A running y900-dolby.service is
+restarted so the change applies immediately (short audio interruption).
+Environment override for a single direct y900-dolby-run:
+  Y900_DOLBY_POST=loud|off
+EOF
+}
+
+read_state() {
+    v=off
+    if [ -r "$state" ]; then
+        v=$(tr -d ' \t\r\n' < "$state" 2>/dev/null || true)
+        [ -n "$v" ] || v=off
+    fi
+    case "$v" in
+        loud|on|1) printf 'loud\n' ;;
+        off|0) printf 'off\n' ;;
+        *) printf 'invalid\n' ;;
+    esac
+}
+
+env_state() {
+    v=${Y900_DOLBY_POST:-}
+    if [ -z "$v" ] || [ "$v" = auto ]; then
+        printf 'auto\n'
+        return
+    fi
+    case "$v" in
+        loud|on|1) printf 'loud\n' ;;
+        off|0) printf 'off\n' ;;
+        *) printf 'invalid\n' ;;
+    esac
+}
+
+running_conf() {
+    pid=$(systemctl --user show -p MainPID --value y900-dolby.service 2>/dev/null || true)
+    case "$pid" in
+        ''|*[!0-9]*|0) printf 'unknown\n'; return ;;
+    esac
+    cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+    case "$cmd" in
+        *dolby-loud.conf*) printf 'loud\n' ;;
+        *dolby.conf*) printf 'off\n' ;;
+        *) printf 'unknown\n' ;;
+    esac
+}
+
+status_cmd() {
+    st=$(read_state)
+    ev=$(env_state)
+    if [ "$ev" = auto ]; then eff=$st; else eff=$ev; fi
+    printf 'state file: %s (%s)\n' "$st" "$state"
+    if [ "$ev" = auto ]; then
+        printf 'env override: none\n'
+    else
+        printf 'env override: %s (direct y900-dolby-run only)\n' "$ev"
+    fi
+    printf 'effective (next start): %s\n' "$eff"
+    if command -v systemctl >/dev/null 2>&1; then
+        active=$(systemctl --user is-active y900-dolby.service 2>/dev/null || true)
+        [ -n "$active" ] || active=unknown
+        if [ "$active" = active ]; then
+            printf 'service: active, running config: %s\n' "$(running_conf)"
+        else
+            printf 'service: %s\n' "$active"
+        fi
+    else
+        printf 'service: systemd user manager unavailable\n'
+    fi
+}
+
+set_state() {
+    mode=$1
+    if [ "$mode" = loud ]; then
+        if [ ! -r "$loud_conf" ]; then
+            echo "y900-dolby-post: missing $loud_conf" >&2
+            exit 1
+        fi
+        if [ ! -r "$lv2dir/compressor_lr.ttl" ] || [ ! -r "$lv2dir/limiter_stereo.ttl" ]; then
+            echo "y900-dolby-post: missing LSP LV2 plugins (install lsp-plugins-lv2)" >&2
+            exit 1
+        fi
+    else
+        if [ ! -r "$stock_conf" ]; then
+            echo "y900-dolby-post: missing $stock_conf" >&2
+            exit 1
+        fi
+    fi
+    mkdir -p "$dir"
+    tmp="$dir/.post.$$"
+    printf '%s\n' "$mode" > "$tmp"
+    mv -f "$tmp" "$state"
+    printf 'Y900 Dolby post-DAP loudness chain: %s\n' "$mode"
+    if [ "$mode" = loud ]; then
+        echo "Compressor: LSP compressor_lr (+7 dB makeup) -> Limiter: LSP limiter_stereo (true-peak ceiling -1.0 dBFS)"
+    else
+        echo "Stock-faithful DAP-only graph restored."
+    fi
+    if command -v systemctl >/dev/null 2>&1; then
+        active=$(systemctl --user is-active y900-dolby.service 2>/dev/null || true)
+        if [ "$active" = active ]; then
+            if systemctl --user try-restart y900-dolby.service >/dev/null 2>&1; then
+                echo "y900-dolby.service restarted."
+            else
+                echo "y900-dolby-post: warning: state saved but service restart failed" >&2
+                exit 1
+            fi
+        else
+            echo "y900-dolby.service is not active; setting applies on next start."
+        fi
+    else
+        echo "systemd user manager unavailable; state saved for next y900-dolby-run."
+    fi
+}
+
+cmd=${1:-status}
+case "$cmd" in
+    status) status_cmd ;;
+    on|loud) set_state loud ;;
+    off|stock|faithful) set_state off ;;
+    toggle)
+        st=$(read_state)
+        if [ "$st" = loud ]; then set_state off; else set_state loud; fi
+        ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
