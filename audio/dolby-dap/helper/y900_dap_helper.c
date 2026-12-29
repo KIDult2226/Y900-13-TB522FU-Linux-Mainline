@@ -11,6 +11,8 @@
  *   pregain value forwarded to Dap2Process::setParam('preg'), which calls
  *   dap_cpdp_pregain_set (mirrors Android libdlbpreg/libdlbvolaidl).
  * - SIGHUP reloads the parameter file path in argv[1] live (profile switch).
+ *   The handler is installed with sigaction() and no SA_RESTART so SIGHUP
+ *   interrupts a blocked read(0,...) immediately even while idle.
  * - argv[5], if present, names a PID file read by y900-dolby-switch.
  *
  * Build (outside Y900, e.g. with Android NDK/AOSP clang + lld):
@@ -23,7 +25,16 @@
  */
 typedef unsigned long size_t; typedef unsigned int u32; typedef unsigned long long u64;
 extern void *dlopen(const char*,int); extern void *dlsym(void*,const char*); extern char *dlerror(void); extern int write(int,const void*,size_t); extern int read(int,void*,size_t); extern int open(const char*,int,...); extern int close(int); extern void *malloc(size_t); extern void *memset(void*,int,size_t);
-extern int fcntl(int,int,...); extern int signal(int,void (*)(int)); extern int getpid(void); extern int unlink(const char*);
+extern int fcntl(int,int,...); extern int getpid(void); extern int unlink(const char*);
+typedef struct { unsigned long __bits[1]; } y_sigset_t;
+struct y_sigaction { int sa_flags; int __pad; union { void (*sa_handler)(int); void (*sa_sigaction)(int,void*,void*); } u; y_sigset_t sa_mask; void (*sa_restorer)(void); };
+/* Must match Bionic LP64 bionic/libc/include/bits/signal_types.h. */
+_Static_assert(sizeof(y_sigset_t)==8,"bionic sigset_t size");
+_Static_assert(sizeof(struct y_sigaction)==32,"bionic sigaction size");
+_Static_assert(__builtin_offsetof(struct y_sigaction,u)==8,"handler offset");
+_Static_assert(__builtin_offsetof(struct y_sigaction,sa_mask)==16,"mask offset");
+_Static_assert(__builtin_offsetof(struct y_sigaction,sa_restorer)==24,"restorer offset");
+extern int sigaction(int,const struct y_sigaction*,struct y_sigaction*);
 static int sl(const char*s){int n=0;while(s[n])n++;return n;}
 static void li(const char*l,int v){char b[128];int n=0;while(*l)b[n++]=*l++;b[n++]='=';if(v<0){b[n++]='-';v=-v;}char t[16];int m=0;do{t[m++]='0'+v%10;v/=10;}while(v);while(m)b[n++]=t[--m];b[n++]='\n';write(2,b,n);}
 typedef void (*cp_t)(void*,int,int,int,const char*); typedef int (*pi_t)(void*); typedef int (*cfg_t)(void*,int,int,int,int,int); typedef int (*pp_t)(void*,void*,void*); typedef void (*cb_t)(void*); typedef void (*bc_t)(void*,int,int,int); typedef int (*sp_t)(void*,int,const int*,int);
@@ -54,6 +65,11 @@ static int load_params(const char*fn, void*dap, sp_t sp, int*fails){
  }
  *fails=bad; return ok;
 }
+static void handle_reload(const char*pf, void*d, sp_t sp){
+ if(!reload_flag)return;
+ reload_flag=0; int rfails=0; int rok=load_params(pf,d,sp,&rfails);
+ li("reload_ok",rok); li("reload_fail",rfails);
+}
 static void write_pidfile(const char*fn){
  if(!fn||!*fn)return;
  int fd=open(fn,577,0644); /* O_WRONLY|O_CREAT|O_TRUNC */
@@ -64,7 +80,7 @@ static void write_pidfile(const char*fn){
 int main(int argc,char**argv){
  const char*pf=argc>1?argv[1]:"params.txt"; int flags1=argc>2?argv[2][0]-'0':1; int flags3=argc>3?argv[3][0]-'0':1; int override=argc>4?argv[4][0]-'0':0; const char*pidfile=argc>5?argv[5]:0;
  (void)override;
- signal(1, on_hup); /* SIGHUP: reload params from the current symlink target */
+ struct y_sigaction sa; memset(&sa,0,sizeof(sa)); sa.sa_flags=0; /* no SA_RESTART: interrupt read(0) */ sa.u.sa_handler=on_hup; sigaction(1,&sa,0);
  fcntl(3, 4, 0x800); /* F_SETFL, O_NONBLOCK on control pipe */
  write_pidfile(pidfile);
  void*h=dlopen("libswdapaidl.so",2); if(!h){write(2,dlerror(),sl(dlerror()));return 1;}
@@ -78,22 +94,18 @@ int main(int argc,char**argv){
  u64 ib=*(u64*)(in+0x38), ob=*(u64*)(out+0x38);
  int have_pregain=0, last_pregain=0;
  for(;;){
-  if(reload_flag){
-   reload_flag=0; int rfails=0; int rok=load_params(pf,d,sp,&rfails);
-   li("reload_ok",rok); li("reload_fail",rfails);
-  }
-  int need=512*2*4, got=0, interrupted=0;
+  handle_reload(pf,d,sp);
+  int need=512*2*4, got=0;
   while(got<need){
    int r=read(0,(char*)inbuf+got,need-got);
-   if(r<0){ if(reload_flag){interrupted=1;break;} break; }
+   if(r<0){
+    if(reload_flag){ handle_reload(pf,d,sp); continue; }
+    break;
+   }
    if(r==0)break; got+=r;
   }
-  if(interrupted) continue;
   if(got<=0)break;
-  if(reload_flag){
-   reload_flag=0; int rfails=0; int rok=load_params(pf,d,sp,&rfails);
-   li("reload_ok",rok); li("reload_fail",rfails);
-  }
+  handle_reload(pf,d,sp);
   int pg;
   while(read(3,&pg,4)==4){ have_pregain=1; last_pregain=pg; }
   if(have_pregain){

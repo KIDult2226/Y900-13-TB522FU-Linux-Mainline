@@ -27,7 +27,7 @@ prof="$dir/profile"
 if [ ! -e "$prof" ]; then
     mkdir -p "$dir"
     tmp="$dir/.profile.$$"
-    ln -sfn "$confroot/profiles/music-landscape.params" "$tmp"
+    ln -sfn "$confroot/profiles/game-landscape.params" "$tmp"
     mv -Tf "$tmp" "$prof"
 fi
 if [ ! -r "$prof" ]; then
