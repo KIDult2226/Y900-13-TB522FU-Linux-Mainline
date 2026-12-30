@@ -53,10 +53,10 @@
 |---|---|---|---|
 | `gnome-clocks` | [`KIDult2226/gnome-clocks`](https://github.com/KIDult2226/gnome-clocks) fork（`master` `70d24ffa`，已合并原 `y900` 分支，源自 `GNOME/gnome-clocks` 51.0） | 刷新 `gnome-clocks-src.tar.zst` 缓存 | 法定节假日跳过 + RTC alarm 唤醒 |
 | `dux-gallery` | [`KIDult2226/dux-gallery`](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-wayland-v0.1.2) release `dux-wayland-v0.1.2`（`master` `c034ce7b`；双架构 pacman 包 + 源码包）；模型在 `dux-gallery-models-v1`（SHA-256 `65243a95…`） | 跟随公开 release | NPU→GPU→CPU 识图设备选择、按需 HDR、中英文 UI（板端冻结装 `0.1.1-1`） |
-| `dux-camera` | 公开仓库 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e4`）与 `packages/dux-camera/` | 刷新源码包并 bump pkgver | 预编译包 `0.1.0.r47.g8cf420e-1` 已随 `y900-device-support-20261230` 发布（板端冻结装 `r46`） |
+| `dux-camera` | 公开仓库 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e4`）与 `packages/dux-camera/` | 刷新源码包并 bump pkgver | 预编译包 `0.1.0.r47.g8cf420e-1` 已随 `y900-device-support-20261230` 发布并在参考机安装验证 |
 | `mark-shot-dux` | `KIDult2226/mark-shot` fork `main` | 更新 `build-inputs` 源包后 GitHub-hosted 构建 | VAAPI H.264/GIF/尺寸回退修复（板端冻结装 `0.2.9.r433.g2763594c-2`） |
 | `cmb-firmbank` | `build: "manual"`；app tar 只在平板缓存 | 平板已有包保留不重编 | 需内核 `CONFIG_HIDRAW=y`；无后台服务 |
-| `dux-handwriting`、`dux-imefocus`、`y900-porting-services` | 公开目录 `packages/` 内 vendored 源码与脚本 | 改配方目录并 bump pkgrel；预编译包随 `y900-device-support-20261230` 发布 | `dux-handwriting` 已改 `bsdtar` 解压；`dux-imefocus` 板端暂未安装 |
+| `dux-handwriting`、`dux-imefocus`、`y900-porting-services` | 公开目录 `packages/` 内 vendored 源码与脚本 | 改配方目录并 bump pkgrel；预编译包随 `y900-device-support-20261230` 发布 | `dux-handwriting` 已改 `bsdtar` 解压；`dux-plugin-virtualkeyboard` 已内置新版 `libduximefocus.so`（跳过 `wayland_v2`），与独立 `dux-imefocus` 冲突，勿混装 |
 | `v4l2loopback-y900` | 公开目录 `packages/v4l2loopback-y900/`（`0.15.4-4`，`this_module=0x500`） | 内核更新后同树重建并更新配方 | `build: manual`；预编译包已随 `y900-device-support-20261230` 发布 |
 | `tb522fu-camera-isp`、`gaze-y900`、`gaze-y900-camera-gui` | 公开 `packages/` 与 `y900-device-support-20261230` | 改源码/patch 后工作站或 GitHub-hosted arm64 构建 | Gaze 密码会话与 Dux 锁屏（UID 1001）；PAM 模块从公开源码编译 |
 

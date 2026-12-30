@@ -28,7 +28,7 @@
   - `tb522fu-desktop-policy-20261225-1-aarch64.pkg.tar.zst` — 升级/ABI 策略与 `/etc/pacman.d/tb522fu.conf`
   - `gaze-y900-0.6.2-6-aarch64.pkg.tar.zst`、`gaze-y900-camera-gui-0.6.2-6-aarch64.pkg.tar.zst` — Gaze 0.6.2 Y900（源码编译 `pam_gaze_session.so`）与相机选择器
   - `dux-handwriting-0.1.1-1-aarch64.pkg.tar.zst` — Zinnia + Tegaki 简体中文手写识别 D-Bus 服务（`PKGBUILD` 已改用 `bsdtar` 解压并在 GitHub-hosted `ubuntu-24.04-arm` 原生构建）
-  - `dux-imefocus-1.0.1-1-aarch64.pkg.tar.zst` — Dux 虚拟键盘 Fcitx5 焦点与候选桥接插件（同上原生构建）
+  - `dux-imefocus-1.0.1-1-aarch64.pkg.tar.zst` — Dux 虚拟键盘 Fcitx5 焦点与候选桥接插件（独立包；若已装 `dux-plugin-virtualkeyboard`，后者已内置更新版 `libduximefocus.so` 并跳过 `wayland_v2`，勿重复安装）
 - **DroidLoom 扩展包**：
   - `droidloom-gui-0.1.0-71-aarch64.pkg.tar.zst` — DroidLoom 管理窗口
   - `droidloom-superdrag-1.0.0-20-any.pkg.tar.zst` — 长按拖拽、剪贴板 UTF-8 与 `NeatTextView` exact 文本捕获
@@ -62,7 +62,7 @@ sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 
 ## 已知边界与板端差异（如实记录）
 
-- **板端冻结基线与本 release 的差异**：`dux-camera` 板端 `r46` vs release `r47`；`gaze-y900` 板端 `0.6.2-5` vs release `0.6.2-6`；`dux-imefocus` 板端未安装；`y900-porting-services 1.0.0-24` 打包产物早于仓库 `common.sh` 新增的 `usb_input_limit()`。
+- **板端验证与剩余差异（2026-12-30）**：参考机已通过 `pacman -U` 安装并验证 `dux-camera r47`（`ov13b10` 4204×3120 实拍通过）与 `gaze-y900 0.6.2-6`（`Qkk` 45/0，`gazed` 正常运行，重启后按 `--password-session` 设计等待下次密码登录解锁模板）；`dux-imefocus 1.0.1-1` 与 `dux-plugin-virtualkeyboard y900.20261218.r22.gb4a8e78b-1` 文件冲突且后者源码更新（跳过 `wayland_v2`），因此板端保留后者；`dux-greeter-git 2.2.0.r3.gafa12bf2-1` 受 `IgnorePkg` 保护未替换；`y900-porting-services 1.0.0-24` 打包产物早于仓库 `common.sh` 新增的 `usb_input_limit()`。
 - **充电策略**：手动旁路可用，实验性满电自动旁路已移除，ADSP 固件满电 PPS 重协商根因（S7）仍待修。
 - **Gaze**：密码会话当前按本地用户 UID 1001 绑定；未安装不影响密码登录。
 - **WowType NPU**：因依赖原厂模型与 QNN 运行时树，按源码 + runtime tar 提供，不在平板编译。
@@ -82,4 +82,4 @@ chmod +x install-y900-public-support.sh
 sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 ```
 
-Known board vs release deltas (board was left untouched as the frozen reference): `dux-camera` r46 on board vs r47 here; `gaze-y900` 0.6.2-5 vs 0.6.2-6; `dux-imefocus` not installed on board; the packaged `y900-porting-services 1.0.0-24` predates the `usb_input_limit()` helper committed in `packages/y900-porting-services/`. Never compile on the Y900 tablet. Device-series scope only; no per-unit serials, calibration, face templates, credentials or personal data. Vendor binaries remain under their original licenses without warranty. Full-charge PPS renegotiation root cause (S7) remains pending. Rollback via `pacman -U` from `y900-device-support-20261226`, or `sudo y900-ipe disable-preview` for IPE→FD.
+2026-12-30 board follow-up: `dux-camera r47` and `gaze-y900 0.6.2-6` were installed via `pacman -U` and verified (`ov13b10` 4204x3120 capture passed; `gaze-y900` 45/0 `Qkk`, `gazed` active in `password-session-locked` until next password login). Do NOT install standalone `dux-imefocus 1.0.1-1` alongside `dux-plugin-virtualkeyboard`, which already ships a newer `libduximefocus.so` skipping `wayland_v2`. `dux-greeter-git 2.2.0.r3.gafa12bf2-1` remains under `IgnorePkg`. The packaged `y900-porting-services 1.0.0-24` still predates the `usb_input_limit()` helper in `packages/y900-porting-services/`. Never compile on the Y900 tablet. Device-series scope only; no per-unit serials, calibration, face templates, credentials or personal data. Vendor binaries remain under their original licenses without warranty. Full-charge PPS renegotiation root cause (S7) remains pending. Rollback via `pacman -U` from `y900-device-support-20261226`, or `sudo y900-ipe disable-preview` for IPE→FD.

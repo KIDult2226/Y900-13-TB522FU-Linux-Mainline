@@ -582,7 +582,7 @@ Release 中包含的 Y900 硬件/服务包（共 24 个预编译包，清单见 
 安装/升级自动启用 IPE 预览 Mode1（`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住
 opt-out）；`v4l2loopback-y900 0.15.4-4`（`this_module=0x500`）已与 `7.4.0-rc7-tb522fu-loom10` #190
 （`y900-loom10-20261230-ipa4`）匹配，后续换内核时仍需同树重建。
-不需要私有 `y900-local-pkgs`、`[y900-local]` 源或 `build-inputs`。若已有旧手工文件
+不需要私有 `y900-local-pkgs`、`[y900-local]` 源或 `build-inputs`。若已安装 `dux-plugin-virtualkeyboard`（`desktop-env-forks`），其已内置更新版 `libduximefocus.so`（跳过 `wayland_v2`），**请勿再单独安装 `dux-imefocus-1.0.1-1-aarch64.pkg.tar.zst`**，否则 `pacman -U` 会因文件归属冲突失败；安装前先移走该包或只显式安装需要的包。若已有旧手工文件
 导致 `pacman -U` 报 `exists in filesystem`，用 release 内 `safe_pacman_install.py`：
 
 ```bash

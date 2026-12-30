@@ -77,4 +77,4 @@ DroidLoom 的 Android 应用长按拖拽与剪贴板桥接以本地覆盖包分�
 - **App Freezer / LMKD**：`use_freezer=true`、`cached_apps_freezer=enabled`、按 RAM 自适应的 LZ4 ZRAM、MGLRU `0x0003`；DroidLoom 的 `droidloom-lmkd-compat` 是 non-killing LMKD stub，低内存由 host `droidloom-memory-pressure.service` 兜底。
 - **验证摘要**：fork 源码 `cargo test -p droidloom-supervisor identity::tests` 6 passed；`cargo test -p droidloom-wayland --bin droidloom-wayland` 144 passed（3 个既有 D-Bus 本地环境测试因 dbus 配置路径失败，与修改无关）；移除 `skiavkthreaded` 后 RenderEngine crash 0，Monet/Settings 双栏正常。
 - **HDR/颜色**：`dddf99d` 上报 host HDR/color 能力；DL7 Android 原生 HDR / 面板实测仍未完成（见硬件矩阵）。
-- **冻结板端实测备注**：参考机当前 `droidloom-monet-overlay.path` 处于 `failed` 状态，重装或排障时需顺手核查。
+- **Monet 监听修复（`KIDult2226/droidloom` `5e7ffa9`）**：旧版 `droidloom-monet-overlay.path` 同时挂了 `PathChanged=` 和 `PathModified=`，DMS 快速重启或连续写配置时会双倍触发并在 10s 内撞上 `.service` 默认 `StartLimitBurst=5`，导致 `.path` 进入 `failed (unit-start-limit-hit)`。现已改为仅用 `PathChanged=` 并在 `.service` 的 `[Unit]` 增加 `StartLimitIntervalSec=0`，参考机复测连发 7 次启动无异常，`0 failed units`。
