@@ -1,0 +1,13 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = droidloom-runtime
+Target = droidloom-image
+Target = droidloom-base
+Target = droidloom-gapps
+
+[Action]
+Description = Restoring Y900 host notification sound override in cell.json...
+When = PostTransaction
+Exec = /usr/local/libexec/droidloom-y900-notification-sound-apply apply

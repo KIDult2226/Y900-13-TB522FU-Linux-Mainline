@@ -126,6 +126,12 @@ Done. Next (as the desktop user, not root):
   systemctl --user daemon-reload
   systemctl --user enable --now tb522fu-ambient.service  # after graphical login
 Notes:
+  - Packages covered by y900-device-support-20261230 include hardware/camera/audio/power
+    services, scx-scheds-y900, y900-plymouth-theme, droidloom-gui, droidloom-superdrag,
+    droidloom-y900-{icon-overlay,inputflinger,notification-sound}, dux-handwriting,
+    dux-imefocus, gaze-y900, gaze-y900-camera-gui, tb522fu-camera-isp, and dux-greeter.
+  - wowtype-npu is shipped as wowtype-0.7.18-npu-source.tar.zst and wowtype-npu-runtime.tar.zst
+    (build: manual; see npu/wowtype/BUILD.md — never compile on the Y900 tablet).
   - Reboot is needed for new kernel modules/DTB after a kernel release update.
   - NPU activation still requires the matching kernel NPU bundle and
     /usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/cdsp* (installed above).
@@ -135,4 +141,6 @@ Notes:
     are included in the public release; enable/configure with REPRODUCE 2.9.1.
   - Dux greeter (dux-greeter) is included; finish greetd setup with
     REPRODUCE 2.8.1 before enabling greetd.service.
+  - Note on droidloom-*: restart DroidLoom (droidloomctl restart) or reboot after
+    installing/upgrading DroidLoom override packages.
 EOF

@@ -1,0 +1,140 @@
+#!/usr/bin/bash
+# Register/unregister the Y900 host notification sound override in cell.json.
+set -Eeuo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ACTION="${1:-apply}"
+CELL="${DROIDLOOM_NOTIFICATION_CELL:-/etc/droidloom/cell.json}"
+STATE="${DROIDLOOM_NOTIFICATION_STATE:-/var/lib/tb522fu/droidloom-y900-notification-sound}"
+NOTIFY_DIR="${DROIDLOOM_NOTIFICATION_DIR:-/usr/local/share/droidloom/notifications}"
+DST="$NOTIFY_DIR/pixiedust.ogg"
+TARGET=/product/media/audio/notifications/pixiedust.ogg
+SYNC=/usr/local/libexec/droidloom-y900-notification-sound-sync
+case "$ACTION" in
+  apply|remove) ;;
+  *) echo "usage: $0 {apply|remove}" >&2; exit 2 ;;
+esac
+if [ ! -f "$CELL" ]; then
+  echo "droidloom-y900-notification-sound: $CELL not found; nothing to do" >&2
+  exit 0
+fi
+
+if [ "$ACTION" = apply ]; then
+  read -r HOST_UID HOST_NAME HOST_GID HOME_DIR < <(python3 - "$CELL" <<'PY'
+import json, pathlib, pwd, sys
+try:
+    data = json.loads(pathlib.Path(sys.argv[1]).read_text())
+except Exception as exc:
+    print(f'cannot parse cell.json: {exc}', file=sys.stderr)
+    raise SystemExit(1)
+uid = data.get('host_uid')
+if not isinstance(uid, int) or uid < 0:
+    print('cell.json has no valid host_uid', file=sys.stderr)
+    raise SystemExit(1)
+try:
+    entry = pwd.getpwuid(uid)
+except KeyError:
+    print(f'host_uid {uid} is not a local account', file=sys.stderr)
+    raise SystemExit(1)
+print(uid, entry.pw_name, entry.pw_gid, entry.pw_dir)
+PY
+  )
+  [ -n "${HOST_UID:-}" ] || exit 1
+  umask 022
+  install -d -m 0755 "$STATE" "$NOTIFY_DIR"
+  if [ ! -s "$DST" ]; then
+    for candidate in \
+      /usr/share/sounds/freedesktop/stereo/dialog-information.oga \
+      /usr/share/sounds/freedesktop/stereo/message.oga; do
+      if [ -s "$candidate" ]; then
+        cp "$candidate" "$DST"
+        break
+      fi
+    done
+  fi
+  if [ ! -s "$DST" ]; then
+    echo "droidloom-y900-notification-sound: no host notification sound found for initial $DST" >&2
+    exit 1
+  fi
+  chown "$HOST_UID:$HOST_GID" "$NOTIFY_DIR" "$DST"
+  chmod 0755 "$NOTIFY_DIR"
+  chmod 0644 "$DST"
+
+  # If the desktop user is logged in, use the real DMS/GSettings resolution now
+  # instead of leaving the freedesktop fallback until the next login.
+  if [ -x "$SYNC" ] && [ -S "/run/user/$HOST_UID/bus" ]; then
+    runuser -u "$HOST_NAME" -- env \
+      HOME="$HOME_DIR" \
+      XDG_RUNTIME_DIR="/run/user/$HOST_UID" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$HOST_UID/bus" \
+      DROIDLOOM_NOTIFICATION_TARGET="$DST" \
+      "$SYNC" || true
+  fi
+fi
+
+python3 - "$ACTION" "$CELL" "$STATE" "$DST" "$TARGET" <<'PY'
+import json, os, pathlib, shutil, stat, sys
+action, cell_s, state_s, dst, target = sys.argv[1:]
+cell = pathlib.Path(cell_s)
+state = pathlib.Path(state_s)
+backup = state / 'cell.json.before'
+prev_file = state / 'previous-source.txt'
+try:
+    data = json.loads(cell.read_text())
+except Exception as exc:
+    print(f'droidloom-y900-notification-sound: cannot parse {cell}: {exc}', file=sys.stderr)
+    raise SystemExit(1)
+overrides = data.get('android_file_overrides', [])
+if not isinstance(overrides, list):
+    print(f'droidloom-y900-notification-sound: android_file_overrides is not a list in {cell}', file=sys.stderr)
+    raise SystemExit(1)
+matching = [x for x in overrides if isinstance(x, dict) and x.get('target') == target]
+changed = False
+
+if action == 'apply':
+    state.mkdir(parents=True, exist_ok=True)
+    if not backup.exists():
+        shutil.copy2(cell, backup)
+    for entry in matching:
+        source = entry.get('source')
+        if isinstance(source, str) and source != dst and not prev_file.exists():
+            prev_file.write_text(source + '\n')
+    new_overrides = [x for x in overrides if not (isinstance(x, dict) and x.get('target') == target)]
+    new_overrides.append({'source': dst, 'target': target})
+    if new_overrides == overrides:
+        print(f'droidloom-y900-notification-sound: already registered {dst} -> {target}')
+    else:
+        data['android_file_overrides'] = new_overrides
+        changed = True
+        print(f'droidloom-y900-notification-sound: registered {dst} -> {target}')
+else:
+    ours = [x for x in matching if isinstance(x, dict) and x.get('source') == dst]
+    if not ours:
+        print(f'droidloom-y900-notification-sound: no {target} override to remove')
+        raise SystemExit(0)
+    previous = prev_file.read_text().strip() if prev_file.exists() else ''
+    foreign = [x for x in matching if isinstance(x, dict) and x.get('source') != dst]
+    new_overrides = [x for x in overrides if x not in matching]
+    new_overrides.extend(foreign)
+    if previous:
+        new_overrides.append({'source': previous, 'target': target})
+        print(f'droidloom-y900-notification-sound: restored {previous} -> {target}')
+    else:
+        print(f'droidloom-y900-notification-sound: removed {target} override')
+    if new_overrides != overrides:
+        data['android_file_overrides'] = new_overrides
+        changed = True
+
+# Only touch cell.json when something changed. A root path watcher watches this
+# file; an unconditional rewrite would retrigger it forever.
+if changed:
+    tmp = cell.with_suffix('.json.y900-notification-sound.tmp')
+    tmp.write_text(json.dumps(data, indent=2) + '\n')
+    os.chmod(tmp, stat.S_IMODE(cell.stat().st_mode))
+    os.replace(tmp, cell)
+PY
+
+if [ "$ACTION" = apply ]; then
+  echo "droidloom-y900-notification-sound: cell.json now carries the host notification sound override; restart DroidLoom if it is running without it."
+else
+  echo "droidloom-y900-notification-sound: restart DroidLoom to return to the base notification sound."
+fi

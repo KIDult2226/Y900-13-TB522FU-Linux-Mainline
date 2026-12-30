@@ -1,0 +1,19 @@
+# Maintainer: KIDult2226
+# Repackage upstream Droidloom's host management window for [y900-local].
+pkgname=droidloom-gui
+pkgver=0.1.0
+pkgrel=71
+pkgdesc="Droidloom's window: whether Android runs, its apps, and how each runs"
+arch=('aarch64')
+url='https://github.com/denialwm/droidloom'
+license=('GPL-3.0-or-later')
+depends=('glibc' 'gcc-libs' 'wayland' 'libxkbcommon' 'fontconfig' 'vulkan-icd-loader')
+options=('!strip' '!debug' '!lto' '!purge')
+source=("droidloom-gui.tar.zst::https://github.com/denialwm/droidloom/releases/download/packages/${pkgname}-${pkgver}-${pkgrel}-aarch64.pkg.tar.zst")
+noextract=('droidloom-gui.tar.zst')
+sha256sums=('95a0c33cce54269606f3fbb7eea1585f9e924e57113ce766987c1cdc0de6fa04')
+
+package() {
+  install -d "$pkgdir"
+  bsdtar -xf "$srcdir/droidloom-gui.tar.zst" -C "$pkgdir" usr
+}

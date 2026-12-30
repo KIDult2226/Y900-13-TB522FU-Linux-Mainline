@@ -14,20 +14,20 @@
 
 ## 1. 桌面栈（`[y900]`，`desktop-env-forks`）
 
-`desktop-env-forks/stacks/desktop.json` 是当前稳定 `[y900]` 的 pin 源；`main` 最新提交以远端为准（当前 `db6116a`），最新稳定 release `desktop-2026.12.28.1` 含 aarch64 7 个 + x86_64 7 个包与 `y900.db`。2026-12-30 另推送了 B2 候选分支 `candidate/phase2-4` @ `6fa387e`（stack `b2`：niri `72c39ac9`、runtime `2075c2b1`、qml-common `9526abe9`、shell `49f5f0c20`、VK `b4a8e78b`，含键盘首次打开才创建 board 的隐藏/重开修复），对应仅 aarch64 的 prerelease `desktop-2026.12.30-b2`，未替换正式 latest。
+`desktop-env-forks/stacks/desktop.json` 是 `[y900]` 的唯一 pin 源（`main` 当前 `fbbc79b9`，最新 release [`desktop-2026.12.30.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.30.1)，同时含 `aarch64` 和 `x86_64` 包与 `y900.db`）。`fbbc79b9` 把 `niri-dux-touch` 与 `dux-shell-touch` 的版本号改回上游基线加 git 提交格式（源码 commit 不变）。
 
 | 组件 | 源仓库 | 栈 pin（`stacks/desktop.json`） | 包名 | 更新方式 |
 |---|---|---|---|---|
-| niri | `KIDult2226/niri` | `1edef727` | `niri-dux-touch` | 改 pin/合并后手动 `build-all.yml`（`arch=both|arm64`，传 `release_tag`）或本地构建；板端 `pacman -Syu` 从 `[y900]` 拉最新 release |
-| Dux Shell | `KIDult2226/DankMaterialShell` | `1bd3f236` | `dux-shell-touch` | 含多显示器抽屉/弹窗先聚焦触发输出、系统监视器延迟建页、window-minimize/popup 动效与自动亮度＋注视不息屏快速设置；下一次双架构 release 生效 |
+| niri | `KIDult2226/niri` | `72c39ac9` | `niri-dux-touch` | 改 pin 后手动 `build-all.yml`（`arch=both|arm64`，传 `release_tag`）；板端 `pacman -Syu` 从 `[y900]` 更新 |
+| Dux Shell | `KIDult2226/DankMaterialShell` | `49f5f0c2` | `dux-shell-touch` | 同上（Dux Shell v2.3-beta 基线） |
 | Dux Files | `KIDult2226/dux-files` | `e98b15ae` | `dux-files-touch` | 同上 |
-| Dux qml-common | `KIDult2226/dux-qml-common` | `a04d0ec2` | 由 Dux Shell/Files 构建时嵌入 | 同上（随依赖包） |
-| Dux Qt Runtime | `KIDult2226/dux-qt-runtime` | `8c96c388` | `dux-qt-runtime-git` | 同上 |
+| Dux qml-common | `KIDult2226/dux-qml-common` | `9526abe9`（repo `main` `dbb2d971`） | 随 Dux Shell/Files 内嵌 | 同上 |
+| Dux Qt Runtime | `KIDult2226/dux-qt-runtime` | `2075c2b1`（repo `main` `ad111ecd`，已合入 HDR FP16） | `dux-qt-runtime-git` | 同上 |
 | Quickshell | `quickshell-mirror/quickshell` | `9b0f339b` | `quickshell-git` | 上游 pin；随桌面栈构建 |
-| Dux Zones | `KIDult2226/dux-zones` | `8c16a423` | `dux-plugin-zones` | 同上 |
-| Dux 虚拟键盘 | `KIDult2226/dux-virtualkeyboard` | `6284c072` | `dux-plugin-virtualkeyboard` | 含空格滑动移动光标；下一次双架构 release 生效 |
-| VAAPI 驱动 | `radxa-pkg/qcom-va-driver` | `1.2.0` | `qcom-va-driver` | 源码配方在 `desktop-env-forks/aur/qcom-va-driver`，**不在 `[y900]` release**；按需从 AUR 配方构建/本地安装，`IgnorePkg` 保护本地 ABI |
-| Greeter | `duxlabs-dev/dux-greeter` | 上游 v2.2.1 aarch64 release | `dux-greeter`（provides/conflicts `dux-greeter-git`） | `packages/dux-greeter/` 从上游 release 打包；预编译包随公开 `y900-device-support-*` release 分发；板端 `pacman -U`，不依赖 AUR 编译 |
+| Dux Zones | `KIDult2226/dux-zones` | `8c16a423`（repo `main` `07d805e8`） | `dux-plugin-zones` | 同上 |
+| Dux 虚拟键盘 | `KIDult2226/dux-virtualkeyboard` | `b4a8e78b` | `dux-plugin-virtualkeyboard` | 含隐藏后重开修复（首次打开才建 board）与空格滑移光标 |
+| VAAPI 驱动 | `radxa-pkg/qcom-va-driver` | `1.2.0` | `qcom-va-driver` | 配方在 `desktop-env-forks/aur/qcom-va-driver`，不在 `[y900]` release；`IgnorePkg` 保护本地 ABI |
+| Greeter | `duxlabs-dev/dux-greeter` | 上游 `v2.2.1` aarch64 | `dux-greeter`（provides/conflicts `dux-greeter-git`） | 配方在 `packages/dux-greeter/`，预编译包随公开 `y900-device-support-20261230` 分发 |
 
 `build-all.yml` 仍为手动 `workflow_dispatch`（遵循“不擅自触发公开 fork CI”）；`publish-pacman-repo.yml` 可在已有 release 上重建 `y900.db`。板端 `[y900]` 的 `Server = .../releases/latest/download` 直接以最新 release 作为更新源。
 
@@ -51,14 +51,14 @@
 
 | 包 | 来源/状态 | 更新触发 | 说明 |
 |---|---|---|---|
-| `gnome-clocks` | [`KIDult2226/gnome-clocks`](https://github.com/KIDult2226/gnome-clocks/tree/y900) fork（`y900` 分支，源自 `GNOME/gnome-clocks` 51.0） | 刷新 `gnome-clocks-src.tar.zst` 缓存 | 法定节假日跳过 + RTC alarm 唤醒 |
-| `dux-gallery` | [`KIDult2226/dux-gallery`](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-wayland-v0.1.2) release `dux-wayland-v0.1.2`（`dux-gallery-source-0.1.2.tar.zst`，双架构 pacman 包同时发布）；模型归档在本仓库 release `dux-gallery-models-v1`（`dux-gallery-models.tar.zst`，SHA-256 `65243a95…`，不提交 git、不塞进 pacman 包） | y900-local 配方 pin release tag/asset 与源码 SHA-256；模型改从公开 `dux-gallery` release `dux-gallery-models-v1` 下载 | NPU→GPU→CPU 识图设备选择、按需 HDR、双语 README/截图；非官方 Dux 应用；Y900 QNN 模型目录由系统提供。CP523：`y900-local-2026-12-26.6` 已装 `dux-gallery 0.1.1-1`，板端 14/14 PASS |
-| `dux-camera` | 本地 `dux-camera`（r29 已合并入 `y900-local-pkgs` main；相机 session 持续迭代时以 `origin/main` 为准） | 刷新 src 缓存并 bump pkgver | 私有原厂美颜库/许可证不随包分发 |
-| `mark-shot-dux` | `KIDult2226/mark-shot` fork `fc501193` | 工作站更新 `build-inputs` 源包后 GitHub-hosted 构建 | VAAPI H.264/GIF/尺寸回退修复 |
-| `cmb-firmbank` | `build: "manual"`；app tar 只在平板缓存 | 平板已有包保留不重编；重建须在工作站备好 tar 上传 `build-inputs` | 需内核 `CONFIG_HIDRAW=y`；无后台服务 |
-| `dux-handwriting`、`dux-imefocus`、`y900-porting-services` | 配方目录内 vendored 源码/脚本 | 直接改配方目录并 bump pkgrel | `y900-porting-services` 含 SD 挂载/侧键/键盘灯等 helper |
-| `v4l2loopback-y900` | 本地预编译模块（对应当前内核） | 内核更新后用同一内核树重建模块并更新配方 | `build: manual`，workflow 需 `allow_manual=true` |
-| `tb522fu-camera-isp`、`gaze-y900`、`gaze-y900-camera-gui` | 公开源码/补丁 + `y900-device-support-*` 预编译包（`packages/tb522fu-camera-isp/`、`packages/gaze-y900/`、`packages/gaze-y900-camera-gui/`） | 改源码/patch 后用工作站或 GitHub-hosted arm64 构建，更新公开 release | Gaze 密码会话与 Dux 锁屏；当前 prebuilt Gaze 的 `gazed` 按 UID 1001 识别本地用户，PAM session 模块从公开源码编译 |
+| `gnome-clocks` | [`KIDult2226/gnome-clocks`](https://github.com/KIDult2226/gnome-clocks) fork（`master` `70d24ffa`，已合并原 `y900` 分支，源自 `GNOME/gnome-clocks` 51.0） | 刷新 `gnome-clocks-src.tar.zst` 缓存 | 法定节假日跳过 + RTC alarm 唤醒 |
+| `dux-gallery` | [`KIDult2226/dux-gallery`](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-wayland-v0.1.2) release `dux-wayland-v0.1.2`（`master` `c034ce7b`；双架构 pacman 包 + 源码包）；模型在 `dux-gallery-models-v1`（SHA-256 `65243a95…`） | 跟随公开 release | NPU→GPU→CPU 识图设备选择、按需 HDR、中英文 UI（板端冻结装 `0.1.1-1`） |
+| `dux-camera` | 公开仓库 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e4`）与 `packages/dux-camera/` | 刷新源码包并 bump pkgver | 预编译包 `0.1.0.r47.g8cf420e-1` 已随 `y900-device-support-20261230` 发布（板端冻结装 `r46`） |
+| `mark-shot-dux` | `KIDult2226/mark-shot` fork `main` | 更新 `build-inputs` 源包后 GitHub-hosted 构建 | VAAPI H.264/GIF/尺寸回退修复（板端冻结装 `0.2.9.r433.g2763594c-2`） |
+| `cmb-firmbank` | `build: "manual"`；app tar 只在平板缓存 | 平板已有包保留不重编 | 需内核 `CONFIG_HIDRAW=y`；无后台服务 |
+| `dux-handwriting`、`dux-imefocus`、`y900-porting-services` | 公开目录 `packages/` 内 vendored 源码与脚本 | 改配方目录并 bump pkgrel；预编译包随 `y900-device-support-20261230` 发布 | `dux-handwriting` 已改 `bsdtar` 解压；`dux-imefocus` 板端暂未安装 |
+| `v4l2loopback-y900` | 公开目录 `packages/v4l2loopback-y900/`（`0.15.4-4`，`this_module=0x500`） | 内核更新后同树重建并更新配方 | `build: manual`；预编译包已随 `y900-device-support-20261230` 发布 |
+| `tb522fu-camera-isp`、`gaze-y900`、`gaze-y900-camera-gui` | 公开 `packages/` 与 `y900-device-support-20261230` | 改源码/patch 后工作站或 GitHub-hosted arm64 构建 | Gaze 密码会话与 Dux 锁屏（UID 1001）；PAM 模块从公开源码编译 |
 
 ### 2.3 上游 release / 外部源
 
@@ -69,7 +69,7 @@
 | `PiliPlus`、`mpv-dux-y900` | 各自 GitHub Release 资产（`pacman -U`/解包配置）；`media-kit` 按 git commit pin | 从 Release 下载最新资产；`media-kit` 由 PiliPlus 构建机拉取 pin commit |
 | AUR / 外部包 | AUR 源码包**禁止在 Y900 上用 `yay`/`makepkg` 编译**；仅装工作站/GitHub-hosted 编好的预编译 `.pkg.tar.zst`（`pacman -U`），或上游 aarch64 预编译包 | 在工作站/GitHub-hosted 构建后上传 release 或 `pacman -U`；禁止 x86_64-only 配方冒充 aarch64 |
 | 内核 `linux`（`y900/loom10`）+ `y900-porting` 刷机套件 | GitHub-hosted `loom10-build.yml` 发布的完整 `linux` Release + 仓库 `flash/arch/`；不是 pacman 包 | 见 [BUILD.md](BUILD.md) / [REPRODUCE.md](REPRODUCE.md)；Y900 只刷入/自更新预编译产物 |
-| `xwayland-satellite` DnD fork | [`KIDult2226/xwayland-satellite`](https://github.com/KIDult2226/xwayland-satellite) `dnd-bridge` 分支（fork `Supreeeme/xwayland-satellite`，源码构建，无 `[y900-local]` 包） | 需要时从 fork `dnd-bridge` 构建安装；上游 `Supreeeme/xwayland-satellite` main 保持跟踪 |
+| `xwayland-satellite` DnD fork | [`KIDult2226/xwayland-satellite`](https://github.com/KIDult2226/xwayland-satellite) `main` `aeaaeb13`（已合并原 `dnd-bridge`） | 需要时从 `main` 构建安装 |
 
 ## 3. 板端标准安装顺序（复现本机）
 

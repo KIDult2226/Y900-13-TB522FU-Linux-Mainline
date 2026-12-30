@@ -1,0 +1,42 @@
+#!/usr/bin/bash
+# Register/unregister the circular adaptive-icon vendor overlay in cell.json.
+set -Eeuo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ACTION="${1:-apply}"
+DST=/usr/local/share/droidloom/DroidloomFrameworkDisplayOverlay.apk
+CELL=/etc/droidloom/cell.json
+if [ ! -f "$CELL" ]; then
+  echo "droidloom-y900-icon-overlay: $CELL not found; nothing to do" >&2
+  exit 0
+fi
+if [ "$ACTION" = apply ] && [ ! -f "$DST" ]; then
+  echo "droidloom-y900-icon-overlay: missing $DST" >&2
+  exit 1
+fi
+python3 - "$ACTION" "$DST" "$CELL" <<'PY'
+import json, os, pathlib, shutil, sys
+action, dst, cell = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+backup = pathlib.Path('/var/lib/tb522fu/droidloom-y900-icon-overlay/cell.json.before')
+try:
+    data = json.loads(cell.read_text())
+except Exception as exc:
+    print(f'droidloom-y900-icon-overlay: cannot parse {cell}: {exc}', file=sys.stderr)
+    raise SystemExit(1)
+target = '/vendor/overlay/DroidloomFrameworkDisplayOverlay.apk'
+overrides = [x for x in data.get('android_file_overrides', []) if x.get('target') != target]
+if action == 'apply':
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if not backup.exists():
+        shutil.copy2(cell, backup)
+    overrides.append({'source': dst, 'target': target})
+    print(f'registered {dst} -> {target}')
+else:
+    print(f'removed {target} override')
+data['android_file_overrides'] = overrides
+tmp = cell.with_suffix('.json.y900-icon-overlay.tmp')
+tmp.write_text(json.dumps(data, indent=2) + '\n')
+os.replace(tmp, cell)
+PY
+if [ "$ACTION" = apply ]; then
+  echo "droidloom-y900-icon-overlay: restart DroidLoom (droidloomctl restart or reboot) to load config_icon_mask."
+fi

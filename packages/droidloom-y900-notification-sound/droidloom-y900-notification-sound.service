@@ -1,0 +1,14 @@
+[Unit]
+Description=Sync host desktop notification sound into Droidloom Android
+PartOf=graphical-session.target
+After=graphical-session.target
+Before=droidloom.service
+ConditionPathExists=/etc/droidloom/cell.json
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/droidloom-y900-notification-sound-sync
+
+[Install]
+WantedBy=graphical-session.target

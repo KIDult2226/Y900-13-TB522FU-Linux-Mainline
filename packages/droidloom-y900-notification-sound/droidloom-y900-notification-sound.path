@@ -1,0 +1,14 @@
+[Unit]
+Description=Watch host notification sound settings for Droidloom Android
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionPathExists=/etc/droidloom/cell.json
+
+[Path]
+PathChanged=%h/.config/dms/settings.json
+PathChanged=%h/.config/DankMaterialShell/settings.json
+PathChanged=%h/.config/dconf/user
+Unit=droidloom-y900-notification-sound.service
+
+[Install]
+WantedBy=graphical-session.target

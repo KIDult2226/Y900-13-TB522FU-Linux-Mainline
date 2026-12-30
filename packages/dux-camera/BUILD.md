@@ -1,13 +1,11 @@
-# dux-camera local package
+# dux-camera package
 
-`dux-camera` source tree is maintained at `~/Y900/repos/dux-camera` (local git repo).
-Source snapshots are hosted as `dux-camera-src.tar.zst` on the private prerelease
-release **`build-inputs`** in `KIDult2226/y900-local-pkgs`; `PKGBUILD` pins its
-SHA-256 and `scripts/stage_sources.py` downloads it on the build machine.
+The `dux-camera` source tree is now public at [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera) (`main` `8cf420e`), and the prebuilt `dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230).
+`dux-camera-src.tar.zst` is also vendored alongside this `PKGBUILD` (and mirrored on `y900-local-pkgs` `build-inputs` for staging).
 
 **NEVER build on the Y900 tablet.** Y900 only installs built packages, runs tests
 and captures logs. Release builds run on GitHub-hosted Actions
-(`build-local.yml`, `ubuntu-24.04` + QEMU ALARM aarch64 container).
+(`ubuntu-24.04-arm` native ALARM aarch64 container, or workstation cross-build).
 
 ## Regenerate source archive after a dux-camera commit (on the workstation, no compilation)
 

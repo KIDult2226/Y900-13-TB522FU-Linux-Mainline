@@ -7,7 +7,7 @@ pkgver=0.1.0.r47.g8cf420e
 pkgrel=1
 pkgdesc='Dux native Y900 camera with async system broker, zero-copy preview ring and Iris hardware encoder'
 arch=('aarch64')
-url='https://github.com/KIDult2226/y900-porting/tree/main/packages/dux-camera'
+url='https://github.com/KIDult2226/dux-camera'
 license=('MIT')
 depends=(
   'glibc'

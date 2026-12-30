@@ -11,9 +11,9 @@ Verified selected topology firmware bc25 for the Y900 / TB522FU speaker path:
 - File: `TB522FU-skt-tplg.bin`
 - Size: 28280 bytes
 - SHA-256: `8efa4d5add7b8e9f616320d116f0c7ffa68f3ed1ec786946736674d449541e08`
-- Installed package version: `y900-audio-firmware 1.0.0-10` (pkgrel 10)
+- Installed package version: `y900-audio-firmware 1.0.0-10` (pkgrel 10), published in [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230)
 - Pinned public source: <https://raw.githubusercontent.com/KIDult2226/y900-porting/912e3318e0462e2535c35f5d27df9aaadbe6f316/audio/firmware/TB522FU-skt-tplg.bin>
-  (branch `audio-skt-bc25`, commit `912e3318e0462e2535c35f5d27df9aaadbe6f316`)
+  (merged into `main` from commit `912e3318e0462e2535c35f5d27df9aaadbe6f316`)
 
 ## Provenance / build
 

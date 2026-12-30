@@ -2,14 +2,14 @@
 
 [返回 Hub](../README.md) · [打包标准](PACKAGING-STANDARD.md) · [打包矩阵](PACKAGING-MATRIX.md)
 
-> **Y900 绝不编译**：平板只安装二进制 pacman 仓库包或预编译 `.pkg.tar.*`，从不运行 `makepkg` 或 AUR 源码构建（不在 Y900 上跑 `yay` 构建源码包）。编译首选 GitHub-hosted Actions，次选本机工作站（测试包推给平板安装测试）。
+> **Y900 绝不编译**：平板只安装二进制 pacman 源包或预编译 `.pkg.tar.*`，不跑 `makepkg`、`yay` 源码构建或内核编译。编译首选 GitHub-hosted Actions，次选维护者工作站。
 
-Y900 的软件通过两个 pacman 二进制源分发：
+公开安装只需要 `[y900]` 桌面源与 [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 公开 release（见 [REPRODUCE.md 2.9.0](REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）；私有 `[y900-local]` 只作开发机可选缓存源：
 
-| 源 | 仓库 / 构建方式 | 内容 | 前端 |
+| 源 | 仓库 / 构建方式 | 内容 | 配置 |
 |---|---|---|---|
-| `[y900]` | [`desktop-env-forks`](https://github.com/KIDult2226/desktop-env-forks) GitHub-hosted `build-all.yml` 发布的双架构 Release（latest 以 Releases 为准，不写死 tag） | 7 个栈包：`niri-dux-touch`、`dux-shell-touch`、`dux-files-touch`、`dux-qt-runtime-git`、`quickshell-git`、`dux-plugin-zones`、`dux-plugin-virtualkeyboard` | `Server = .../releases/latest/download`，`y900.db` 索引 |
-| `[y900-local]` | 私有 [`y900-local-pkgs`](https://github.com/KIDult2226/y900-local-pkgs) GitHub-hosted `build-local.yml` 构建的预编译 GitHub release，由 `sync_release_repo.py` 同步到平板 | 新应用落地、repack、源码/fork 包、硬件 overlay、系统 helper | `Server = file:///srv/y900-local-repo` |
+| `[y900]` | [`desktop-env-forks`](https://github.com/KIDult2226/desktop-env-forks) `build-all.yml` 发布的双架构 Release | 7 个桌面栈包：`niri-dux-touch`、`dux-shell-touch`、`dux-files-touch`、`dux-qt-runtime-git`、`quickshell-git`、`dux-plugin-zones`、`dux-plugin-virtualkeyboard` | `Server = .../releases/latest/download`，`y900.db` 索引 |
+| `[y900-local]`（可选 staging） | 私有 `y900-local-pkgs` `build-local.yml` 构建的预编译 release，经 `sync_release_repo.py` 同步到平板 | 开发阶段应用、闭源第三方 repack（WPS/ToDesk 等）和硬件包预发布 | `Server = file:///srv/y900-local-repo` |
 
 ## 板端 `/etc/pacman.conf`
 

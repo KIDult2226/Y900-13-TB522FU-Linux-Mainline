@@ -1,11 +1,10 @@
 # y900-ipe-3a
 
-> 公开源码/配方：本目录（`KIDult2226/y900-porting` `packages/y900-ipe-3a/`）；预编译 aarch64
-> 包随公开 release `y900-device-support-20261226` 分发（`y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst`）。
-> 适用设备：**Lenovo Y900 13（TB522FU / SM8750）**；不含逐机序列号/校准/用户数据。
+> 公开源码与配方位于本目录（`KIDult2226/y900-porting` `packages/y900-ipe-3a/`），预编译 aarch64 包随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 分发（`y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst`）。
+> 适用设备：**Lenovo Y900 13（TB522FU / SM8750）**，不含逐机序列号、校准或用户数据。
 >
-> 板端验证：`0.3.7-6` 已在 Y900 通过（CP604，ov13b10 1400x1040 零斜切；`0.3.5`/`0.3.6-2`/`0.3.7` 各项见下文 changelog）；
-> 默认配置 `DYN_IQ=1` / `LINEAR_GAMMA152=0` / `BAYER_WB=1`；Stock 3A worker 等新特性默认关闭。
+> 板端验证：`0.3.7-6` 已在 Y900 通过（CP604，`ov13b10` 1400×1040 零斜切；`0.3.5`/`0.3.6-2`/`0.3.7` 各版改动见下文）。
+> 默认配置：`DYN_IQ=1`、`LINEAR_GAMMA152=0`、`BAYER_WB=1`；Stock 3A worker 等新特性默认关闭。
 
 Qualcomm IPE still-capture frontend for Y900 / TB522FU. Loads the downstream
 camera/ICP modules plus the runtime pcoff overlay on demand, routes a sensor

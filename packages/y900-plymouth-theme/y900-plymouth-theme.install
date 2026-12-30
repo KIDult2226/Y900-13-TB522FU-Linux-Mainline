@@ -1,0 +1,15 @@
+post_install() {
+  /usr/libexec/y900-plymouth-configure
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+post_upgrade() {
+  post_install "$1"
+}
+
+pre_remove() {
+  if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+    plymouth-set-default-theme bgrt >/dev/null 2>&1 || true
+  fi
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}

@@ -329,6 +329,20 @@ Production builds are done by the GitHub-hosted `y900-local-pkgs`
   into DAP `preg` (`dap_cpdp_pregain_set`), following stock
   `libdlbvolaidl`/`libdlbpreg`, so external attenuation is not doubled.
 
+## Board verification (2026-12-29, y900-dolby-dap 1.0.0-7)
+
+Installed from GitHub-hosted prerelease via `pacman -U` on Y900 with
+`y900-audio-firmware 1.0.0-10` and kernel `7.4.0-rc7-tb522fu-loom10 #180`
+(published in [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230)):
+
+- Helper sha256 `ba4c67b6e2ad3f692b1d9e883191ae860ef4100a1b0aaf270f168cd06b5f4d63`,
+  13 profile files, `pacman -Qkk` 0 altered files.
+- Idle SIGHUP: after one playback left helper idle, `y900-dolby-switch loud`
+  produced `reload_ok=80 reload_fail=0` in journal within 99 ms with unchanged PID.
+- Final user-approved board state: `loud-landscape` profile + `post=loud`;
+  `waive_profile_volume` left at `0`. Full RMS measurements are in
+  [`packages/y900-dolby-dap/README.md`](../../packages/y900-dolby-dap/README.md).
+
 ## Rollback to StockDAX
 
 ```bash

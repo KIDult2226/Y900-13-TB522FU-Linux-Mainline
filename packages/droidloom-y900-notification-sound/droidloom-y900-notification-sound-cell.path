@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch Droidloom cell.json for host notification sound override
+
+[Path]
+PathChanged=/etc/droidloom/cell.json
+Unit=droidloom-y900-notification-sound-cell.service
+
+[Install]
+WantedBy=multi-user.target

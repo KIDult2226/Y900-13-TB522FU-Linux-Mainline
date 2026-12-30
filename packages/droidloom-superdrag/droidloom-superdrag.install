@@ -1,0 +1,71 @@
+post_install() {
+  python3 - <<'PY'
+import glob, os
+for base in glob.glob('/var/lib/droidloom/users/*/data/data/local/tmp'):
+    shared = os.path.join(base, 'droidloom-clipboard')
+    os.makedirs(shared, exist_ok=True)
+    os.chmod(shared, 0o777)
+PY
+  python3 - <<'PY'
+import json, os
+p = '/etc/droidloom/cell.json'
+if not os.path.exists(p):
+    raise SystemExit(0)
+c = json.load(open(p))
+mapping = {
+    '/system_ext/priv-app/SystemUI/SystemUI.apk': '/usr/lib/droidloom/superdrag/SystemUI.apk',
+    '/system/framework/services.jar': '/usr/lib/droidloom/superdrag/framework/services.jar',
+    '/system/framework/oat/arm64': '/usr/lib/droidloom/superdrag/framework/oat/arm64',
+    '/system/framework/framework.jar': '/usr/lib/droidloom/superdrag/framework/framework.jar',
+    '/system/framework/arm64': '/usr/lib/droidloom/superdrag/framework/arm64',
+}
+entries = c.setdefault('android_file_overrides', [])
+seen = set()
+for e in entries:
+    target = e.get('target')
+    if target in mapping:
+        e['source'] = mapping[target]
+        seen.add(target)
+for target, source in mapping.items():
+    if target not in seen:
+        entries.append({'source': source, 'target': target})
+tmp = p + '.tmp'
+with open(tmp, 'w') as f:
+    json.dump(c, f, indent=2)
+os.replace(tmp, p)
+PY
+}
+post_upgrade() { post_install; }
+pre_remove() {
+  python3 - <<'PY'
+import json, os
+p = '/etc/droidloom/cell.json'
+if not os.path.exists(p):
+    raise SystemExit(0)
+c = json.load(open(p))
+mapping = {
+    '/system_ext/priv-app/SystemUI/SystemUI.apk': '/usr/lib/droidloom/current/systemui/SystemUI.apk',
+    '/system/framework/services.jar': '/usr/lib/droidloom/current/framework/services.jar',
+    '/system/framework/oat/arm64': '/usr/lib/droidloom/current/framework/oat/arm64',
+}
+kept = []
+for e in c.get('android_file_overrides', []):
+    target = e.get('target')
+    source = e.get('source', '')
+    if source.startswith('/usr/lib/droidloom/superdrag/'):
+        if target in mapping:
+            e['source'] = mapping[target]
+            kept.append(e)
+        elif target in ('/system/framework/framework.jar', '/system/framework/arm64'):
+            continue
+        else:
+            kept.append(e)
+    else:
+        kept.append(e)
+c['android_file_overrides'] = kept
+tmp = p + '.tmp'
+with open(tmp, 'w') as f:
+    json.dump(c, f, indent=2)
+os.replace(tmp, p)
+PY
+}

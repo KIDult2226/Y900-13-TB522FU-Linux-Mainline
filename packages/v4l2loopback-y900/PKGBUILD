@@ -2,19 +2,19 @@
 # Prebuilt for kernel 7.4.0-rc7-tb522fu-loom10; see BUILD.md to rebuild.
 pkgname=v4l2loopback-y900
 pkgver=0.15.4
-pkgrel=3
+pkgrel=4
 pkgdesc='v4l2loopback with Y900 virtual-camera sysfs and wemeet compatibility patches'
 arch=('aarch64')
-url='https://github.com/KIDult2226/y900-porting/tree/main/packages/v4l2loopback-y900'
+url='local://v4l2loopback-y900'
 license=('GPL')
 depends=('kmod')
 options=('!strip')
 install=v4l2loopback-y900.install
 backup=('etc/modules-load.d/v4l2loopback.conf' 'etc/modprobe.d/v4l2loopback.conf')
-source=('v4l2loopback-y900-0.15.4-3.tar.zst'
+source=('v4l2loopback-y900-0.15.4-4.tar.zst'
         'v4l2loopback.modules-load.conf'
         'v4l2loopback.modprobe.conf')
-sha256sums=('0f38eb244dc89e378d9f243758387601771c31f6921124f87054837a00d7aef6'
+sha256sums=('8144d19d96ca072d9464585bedb757a8827ea9f80092ee7ad701f3c8fa75d635'
             'bb87430ef8c13d597c0ffb202d001b59bb865a2637fbf2c612e977a379b06270'
             'e6a6f52c1740d3bbae9855cd398ba1d4ce5353b84802ba3e771d0d94509f9086')
 KERNELVER=7.4.0-rc7-tb522fu-loom10

@@ -1,0 +1,9 @@
+post_install() {
+  /usr/local/libexec/droidloom-y900-icon-mask-apply apply
+}
+post_upgrade() {
+  /usr/local/libexec/droidloom-y900-icon-mask-apply apply
+}
+pre_remove() {
+  /usr/local/libexec/droidloom-y900-icon-mask-apply remove
+}

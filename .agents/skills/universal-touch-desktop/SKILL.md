@@ -49,10 +49,10 @@ gh release view "$TAG" -R KIDult2226/desktop-env-forks --json assets \
   --jq '.assets[].name'
 ```
 
-截至 2026-12-24 的观察（只作判断依据，不是永久保证）：
+截至 2026-12-30 的观察（仅作判断依据，每次仍须现查 release）：
 
-- 当前 `desktop-2026.12.25.1` 同时发布 **aarch64 与 x86_64 各 7 个桌面包**、`SHA256SUMS`、`stack.json` 和 `y900.db`（由 GitHub-hosted `ubuntu-24.04`/`ubuntu-24.04-arm` 构建）。旧 dated release 已清理，只保留当前规范 release；不要跨 release 混装包。
-- `PiliPlus` 最新 release `v2.2.1+5705-arm64` 现已同时包含 `amd64`（AppImage/deb/rpm/tar.gz）与 `arm64`（deb/tar.gz）资产；tag 仍保留历史 `-arm64` 后缀。`mark-shot` 的 `dux-v0.2.9-3` 有双架构 tarball；`mpv-dux-y900` 等其它仓库可能只有 aarch64，仍须逐个 release 看资产，按 `uname -m` 选。
+- `desktop-env-forks` 的 `releases/latest`（`desktop-2026.12.30.1`）同时发布 **aarch64 与 x86_64** 桌面包、`SHA256SUMS`、`stack.json` 和 `y900.db`（由 GitHub-hosted `ubuntu-24.04` / `ubuntu-24.04-arm` 构建）。注意同一 tag 若被重跑覆盖，以 `stack.json` 与 `y900.db` 指向的包为准，不要跨 release 混装。
+- `PiliPlus` 最新 release 为 `v2.2.2+5826-arm64`（以 Releases 页面为准，包含对应架构资产）；`mark-shot` 的 `dux-v0.2.9-3` 提供双架构 tarball；`dux-gallery` 的 `dux-wayland-v0.1.2` 提供双架构 pacman 包。`mpv-dux-y900` 等其它仓库按 `uname -m` 逐个核对资产。
 
 若最新 tag 没有你的架构：
 

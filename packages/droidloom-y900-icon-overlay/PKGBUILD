@@ -1,0 +1,22 @@
+# Maintainer: KIDult2226
+# Y900 framework config_icon_mask override for circular adaptive icons.
+pkgname=droidloom-y900-icon-overlay
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Droidloom Y900 circular adaptive-icon mask via framework config_icon_mask RRO'
+arch=('aarch64')
+url='https://github.com/KIDult2226/droidloom'
+license=('custom')
+depends=('python')
+source=("DroidloomFrameworkDisplayOverlay.apk::https://github.com/KIDult2226/droidloom/releases/download/y900-icon-mask-20261224/DroidloomFrameworkDisplayOverlay.apk"
+        'droidloom-y900-icon-mask-apply')
+sha256sums=('12bf21c5e8584caa880bf839f8bd20a7ca0917ade6f88a3dfc8d7b273d2d17fa'
+            'SKIP')
+install=droidloom-y900-icon-overlay.install
+
+package() {
+  install -d "$pkgdir/usr/local/share/droidloom" "$pkgdir/usr/local/libexec" "$pkgdir/usr/share/doc/$pkgname"
+  install -Dm644 "$srcdir/DroidloomFrameworkDisplayOverlay.apk" "$pkgdir/usr/local/share/droidloom/DroidloomFrameworkDisplayOverlay.apk"
+  install -Dm755 "$srcdir/droidloom-y900-icon-mask-apply" "$pkgdir/usr/local/libexec/droidloom-y900-icon-mask-apply"
+  install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

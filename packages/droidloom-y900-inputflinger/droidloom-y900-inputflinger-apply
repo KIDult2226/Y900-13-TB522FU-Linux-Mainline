@@ -1,0 +1,81 @@
+#!/usr/bin/bash
+# Register/unregister the Y900 fixed libinputflinger.so cell.json override.
+set -Eeuo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ACTION="${1:-apply}"
+DST=/usr/local/share/droidloom/libinputflinger.so
+CELL=/etc/droidloom/cell.json
+TARGET=/system/lib64/libinputflinger.so
+DEFAULT_SOURCE=/usr/lib/droidloom/current/lib64/libinputflinger.so
+STATE=/var/lib/tb522fu/droidloom-y900-inputflinger
+case "$ACTION" in
+  apply|remove) ;;
+  *) echo "usage: $0 {apply|remove}" >&2; exit 2 ;;
+esac
+if [ ! -f "$CELL" ]; then
+  echo "droidloom-y900-inputflinger: $CELL not found; nothing to do" >&2
+  exit 0
+fi
+if [ "$ACTION" = apply ] && [ ! -f "$DST" ]; then
+  echo "droidloom-y900-inputflinger: missing $DST" >&2
+  exit 1
+fi
+python3 - "$ACTION" "$DST" "$CELL" "$TARGET" "$DEFAULT_SOURCE" "$STATE" <<'PY'
+import json, os, pathlib, shutil, stat, sys
+
+action, dst, cell_s, target, default_source, state_s = sys.argv[1:]
+cell = pathlib.Path(cell_s)
+state = pathlib.Path(state_s)
+backup = state / 'cell.json.before'
+prev_file = state / 'previous-source.txt'
+
+try:
+    data = json.loads(cell.read_text())
+except Exception as exc:
+    print(f'droidloom-y900-inputflinger: cannot parse {cell}: {exc}', file=sys.stderr)
+    raise SystemExit(1)
+overrides = data.get('android_file_overrides', [])
+if not isinstance(overrides, list):
+    print(f'droidloom-y900-inputflinger: android_file_overrides is not a list in {cell}', file=sys.stderr)
+    raise SystemExit(1)
+entries = [x for x in overrides if isinstance(x, dict) and x.get('target') == target]
+
+if action == 'apply':
+    state.mkdir(parents=True, exist_ok=True)
+    if not backup.exists():
+        shutil.copy2(cell, backup)
+    prev = None
+    if len(entries) == 1 and isinstance(entries[0].get('source'), str):
+        prev = entries[0]['source']
+    if prev and prev != dst and not prev_file.exists():
+        prev_file.write_text(prev + '\n')
+    new_overrides = [x for x in overrides if not (isinstance(x, dict) and x.get('target') == target)]
+    new_overrides.append({'source': dst, 'target': target})
+    data['android_file_overrides'] = new_overrides
+    print(f'droidloom-y900-inputflinger: registered {dst} -> {target}')
+else:
+    if not entries:
+        print(f'droidloom-y900-inputflinger: no {target} override to remove')
+        raise SystemExit(0)
+    current_sources = [x.get('source') for x in entries if isinstance(x, dict)]
+    new_overrides = [x for x in overrides if not (isinstance(x, dict) and x.get('target') == target)]
+    if dst in current_sources:
+        restore = prev_file.read_text().strip() if prev_file.exists() else ''
+        restore = restore or default_source
+        new_overrides.append({'source': restore, 'target': target})
+        print(f'droidloom-y900-inputflinger: restored {restore} -> {target}')
+    else:
+        print(f'droidloom-y900-inputflinger: left foreign {target} override untouched: {current_sources}')
+    data['android_file_overrides'] = new_overrides
+
+tmp = cell.with_suffix('.json.y900-inputflinger.tmp')
+tmp.write_text(json.dumps(data, indent=2) + '\n')
+os.chmod(tmp, stat.S_IMODE(cell.stat().st_mode))
+os.replace(tmp, cell)
+PY
+if [ "$ACTION" = apply ]; then
+  echo "droidloom-y900-inputflinger: restart DroidLoom (droidloomctl restart or reboot) to load the fixed libinputflinger.so."
+  echo "droidloom-y900-inputflinger: droidloom-image upgrades may reset cell.json; re-run '$0 apply' after such an upgrade."
+else
+  echo "droidloom-y900-inputflinger: restart DroidLoom to return to the previous libinputflinger.so."
+fi

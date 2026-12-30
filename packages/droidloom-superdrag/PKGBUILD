@@ -1,0 +1,23 @@
+# Maintainer: KIDult2226
+# Y900 screenshot/accessibility long-press text and image superdrag overlay.
+# The Android SystemUI.apk, framework services/framework jars and arm64
+# boot/oat artifacts plus the DroidLoom presenter are built on the workstation
+# from KIDult2226/droidloom commit 37cbcc7 (v20 NeatTextView exact capture on top of v19 d09b0c21be)
+# and staged as a pinned build-inputs archive; the tablet never compiles.
+pkgname=droidloom-superdrag
+pkgver=1.0.0
+pkgrel=20
+pkgdesc='DroidLoom Y900 long-press text/image drag overlay'
+arch=('any')
+url='https://github.com/KIDult2226/droidloom'
+license=('GPL-3.0-or-later')
+options=('!strip' '!debug')
+depends=('droidloom-y900-inputflinger' 'python' 'python-pillow' 'python-numpy' 'tesseract' 'tesseract-data-eng' 'tesseract-data-chi_sim' 'tesseract-data-osd')
+source=('droidloom-superdrag-overlay-1.0.0-20.tar.zst')
+sha256sums=('f33cc6b4a183e0caae79e2de14b5093a6b2263767074049dcfd267f416a378ac')
+install=droidloom-superdrag.install
+
+package() {
+  cp -a "$srcdir/usr" "$pkgdir/"
+  install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

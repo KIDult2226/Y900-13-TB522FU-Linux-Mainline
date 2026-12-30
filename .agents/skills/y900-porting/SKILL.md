@@ -152,7 +152,7 @@ sudo reboot
 1. **前置条件**：Y900（TB522FU）当前槽 `_b`、原厂 Android 2.5.10.076；电量 >60%；USB 数据线；主机有 EDL/fastboot/解压/镜像工具。解锁会清空 Android 数据且**无公开回锁路径**；不要尝试 `fastboot flashing lock`。
 2. **9008 备份**：进 EDL，按 `docs/REPRODUCE.md` 2.1 备份 LUN4（boot/a/b/init_boot/vbmeta/pvmfw）和 LUN0 GPT。记录每个分区 SHA-256；把备份目录当只读证据保存。
 3. **UBL 解锁**：按 2.2，只使用当前 `_b` 槽的原厂备份与第三方 UBL 文件；写回后逐项回读核对。不要把 2.0.15.026 的 `gpt_main4` 当本机 2.5.10.076 GPT。
-4. **从自己的设备取固件**：按 2.3 可选 Magisk root 抓 vendor 固件，或从原厂全量包提取。固件属于私有材料，**不提交到公开仓库**；目标清单见 `flash/arch/firmware-manifest.tsv`（87 个文件、大小与 SHA-256）。
+4. **从自己的设备取固件**：按 2.3 可选 Magisk root 抓 vendor 固件，或从原厂全量包提取。固件属于私有材料，**不提交到公开仓库**；目标清单见 `flash/arch/firmware-manifest.tsv`（107 个文件、大小与 SHA-256，其中 20 个 CDSP 与 `aw88461_acf.bin` 已随公开仓库提供）。
 5. **生成本机 rootfs（不编译）**：
    ```bash
    cd "$Y900_PORTING"
@@ -161,7 +161,7 @@ sudo reboot
      <ArchLinuxARM-aarch64-latest.tar.gz> ./flash/arch/overlay \
      /tmp/y900-fw-overlay /tmp/arch.img 32G
    ```
-   预期：`firmware manifest verified: 87 files`；rootfs `LABEL=arch`、`/etc/y900-arch-root` 含 board/root 标记。rootfs 初始 32 GiB，首启后 `resize2fs` 扩满 userdata；root 初始口令 `arch`，首次登录立即改。
+   预期：`firmware manifest verified: 107 files`；rootfs `LABEL=arch`、`/etc/y900-arch-root` 含 board/root 标记。rootfs 初始 32 GiB，首启后 `resize2fs` 扩满 userdata；root 初始口令 `arch`，首次登录立即改。
 6. **解析本机 GPT 并写入**：用 `flash/arch/gpt-part-info.py` 从**本机** LUN0 GPT 取 `userdata` 的 4K 起始扇区/大小，从 LUN4 取 `boot_b`；严禁照抄 16+512 的 LBA/448GiB。写 `boot_b` 与 `userdata` 前后都做回读 SHA-256；只操作 B 槽与 userdata，不动 `boot_a`/其它分区。
 7. **取 release `boot_b`（优先）**：在板端或主机用 `self-update.sh --plan` 找到最新合适 release 的 `boot_b-*.img` 与 `SHA256SUMS`；严格校验 SHA-256。需要自行拼装时才用 `flash/arch/make-bootimg.sh`（从原厂 `boot_b` 备份保留 AVB 元数据与空 ramdisk）。
 8. **首启**：串口 `115200 8N1`（参考机 `/dev/ttyACM0` / `1d6b:0104`），登录 `root`，确认 `uname -r` 为目标内核、`PARTNAME=userdata` 动态发现、`resize2fs` 扩满；不要把串口未出现当成可跳过校验的理由。
@@ -169,7 +169,7 @@ sudo reboot
 10. **Y900 专用模块/服务**：首启后执行 `sudo bash flash/arch/board/self-update.sh --companions-only`（或完整自更新）以安装 NPU bundle、IRIS/相机/AON/PM3 helper 与服务；若设备原本已是最新内核也可直接完整自更新。随后按 2.8 安装 `dux-lenovo-extras`、插件与 `configs/y900/` 模板；替换 `/home/USER`、蓝牙 MAC `XX:XX:XX:XX:XX:XX` 等占位符。链接/验证命令见 `configs/y900/README.md` 与 `REPRODUCE.md` 2.8–2.9。
 11. **验收**：按 `REPRODUCE.md` 2.9.5/2.10 执行内核、模块、服务、zram、UPower、手写笔、网络、相机、桌面、`niri validate`、`systemctl --failed` 检查；保存证据和实际版本。
 
-**公开仓库无法保证的边界**：原厂固件（87 文件）、全量包、UBL 镜像、DAX/音频私有 XML、Gaze 人脸模板/逐机校准、SSC `tb522fu-hexagonrpcd` 与传感器配置、部分参考机 helper 二进制不公开分发；需要用户自己的转储/私有输入或另行构建。Gaze 的 Y900 源码/PAM 配方、`gaze-y900`、`gaze-y900-camera-gui`、`tb522fu-camera-isp` 与 `dux-greeter` 登录页包已公开在 `packages/` 与 `y900-device-support-*` release。公开 release 可完成内核/组件/桌面与大部分硬件启用，但 AON 私有注视验收、逐机 ICC/3D LUT 等不能仅靠本仓库完成。
+**公开仓库无法保证的边界**：其余原厂固件、全量包、UBL 镜像、DAX/音频私有 XML、Dolby runtime、Gaze 人脸模板/逐机校准、SSC `tb522fu-hexagonrpcd` 与传感器配置不公开分发；需要用户自己的转储/私有输入或另行构建。Gaze 源码/PAM 配方、`gaze-y900`、`gaze-y900-camera-gui`、`tb522fu-camera-isp`、`dux-greeter`、`dux-camera`（公开仓库 `KIDult2226/dux-camera`）与其余 Y900 硬件/服务/DroidLoom 包均已随公开 release `y900-device-support-20261230` 分发（源码在 `packages/`）。公开 release 可完成内核/组件/桌面与大部分硬件启用，但 AON 私有注视验收、逐机 ICC/3D LUT 等不能仅靠本仓库完成。
 
 ## 4. 不可违反的移植约束
 

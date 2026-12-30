@@ -1,0 +1,249 @@
+#!/usr/bin/env bash
+# Keep the host user's DMS notification sound in a Droidloom Android notification file.
+# The root apply script bind-mounts this regular file over the Android base file
+# /product/media/audio/notifications/pixiedust.ogg. Never use rename() on TARGET:
+# writing in place preserves the inode that the running cell has bind-mounted.
+set -Eeuo pipefail
+
+TARGET="${DROIDLOOM_NOTIFICATION_TARGET:-/usr/local/share/droidloom/notifications/pixiedust.ogg}"
+PRINT_SOURCE=0
+case "${1:-}" in
+  --print-source) PRINT_SOURCE=1 ;;
+  '') ;;
+  -h|--help)
+    echo "usage: $0 [--print-source]" >&2
+    exit 0
+    ;;
+  *) echo "usage: $0 [--print-source]" >&2; exit 2 ;;
+esac
+
+exec python3 - "$TARGET" "$PRINT_SOURCE" <<'PY'
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+TARGET = pathlib.Path(sys.argv[1])
+PRINT_SOURCE = sys.argv[2] == "1"
+
+def log(message):
+    print(f"droidloom-notification-sound: {message}", file=sys.stderr)
+
+def config_home():
+    return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or (pathlib.Path.home() / ".config"))
+
+def read_dms_settings():
+    candidates = [
+        config_home() / "dms" / "settings.json",
+        config_home() / "DankMaterialShell" / "settings.json",
+    ]
+    for path in candidates:
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as error:
+            log(f"ignoring unreadable DMS settings {path}: {error}")
+            continue
+        if isinstance(data, dict):
+            return data
+    return {}
+
+def gsettings_theme():
+    try:
+        result = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.sound", "theme-name"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    text = result.stdout.strip()
+    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
+        text = text[1:-1].replace("\\'", "'")
+    return text.strip()
+
+def search_paths():
+    home_data = os.environ.get("XDG_DATA_HOME") or str(pathlib.Path.home() / ".local" / "share")
+    env_dirs = os.environ.get("XDG_DATA_DIRS", "").strip()
+    if env_dirs:
+        return [pathlib.Path(part) for part in env_dirs.split(":") if part] + [pathlib.Path(home_data)]
+    return [pathlib.Path("/usr/share"), pathlib.Path("/usr/local/share"), pathlib.Path(home_data)]
+
+def files_for_name(theme_dir, name, extensions):
+    matches = []
+    if not theme_dir.is_dir():
+        return matches
+    for root, dirs, files in os.walk(theme_dir, followlinks=True):
+        # DMS uses find -L; sound themes are small, but keep deterministic and
+        # avoid descending into unexpectedly huge custom trees.
+        dirs.sort()
+        for filename in files:
+            for extension in extensions:
+                if filename == f"{name}.{extension}":
+                    path = pathlib.Path(root) / filename
+                    if path.is_file():
+                        matches.append(path)
+    return sorted(matches, key=str)
+
+def discover_system_notification():
+    theme = gsettings_theme()
+    themes = [theme, "freedesktop"] if theme != "freedesktop" else [theme]
+    # Mirrors DankMaterialShell AudioService.qml discoverSoundFiles(), including
+    # its event-name and extension priority for the normal "message" event.
+    names = ("dialog-information", "message", "message-lowpriority", "bell")
+    extensions = ("oga", "ogg", "wav", "mp3", "flac")
+    paths = search_paths()
+    for theme_name in themes:
+        if not theme_name:
+            continue
+        for name in names:
+            for base in paths:
+                theme_dir = base / "sounds" / theme_name
+                matches = files_for_name(theme_dir, name, extensions)
+                if matches:
+                    return matches[0]
+    return None
+
+def bundled_notification():
+    runtime = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    candidates = [
+        runtime / "dux-shell-lenovo-runtime" / "assets" / "sounds" / "freedesktop" / "message.wav",
+        runtime / "dux-shell-lenovo-runtime" / "assets" / "sounds" / "freedesktop" / "message.oga",
+        pathlib.Path("/usr/share/dux-shell/assets/sounds/freedesktop/message.wav"),
+        pathlib.Path("/usr/libexec/dux-shell/assets/sounds/freedesktop/message.wav"),
+    ]
+    for pattern in (
+        "dms-shell/*/assets/sounds/freedesktop/message.wav",
+        "dms-shell/*/assets/sounds/freedesktop/message.oga",
+    ):
+        candidates.extend(pathlib.Path(p) for p in sorted(runtime.glob(pattern)))
+    for path in candidates:
+        if path.is_file() and path.stat().st_size > 0:
+            return path
+    return None
+
+def resolve_source():
+    settings = read_dms_settings()
+    use_system = bool(settings.get("useSystemSoundTheme", False))
+    if use_system:
+        path = discover_system_notification()
+        if path:
+            return path, "system-theme"
+    path = bundled_notification()
+    if path:
+        return path, "dms-bundled"
+    # Last-resort standard freedesktop files. Prefer the same order as DMS's
+    # normal-notification search.
+    for path in (
+        pathlib.Path("/usr/share/sounds/freedesktop/stereo/dialog-information.oga"),
+        pathlib.Path("/usr/share/sounds/freedesktop/stereo/message.oga"),
+    ):
+        if path.is_file() and path.stat().st_size > 0:
+            return path, "freedesktop-fallback"
+    raise RuntimeError("no host notification sound found")
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def is_ogg_vorbis(path):
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(4096)
+    except OSError:
+        return False
+    return head.startswith(b"OggS") and b"vorbis" in head
+
+def encode_ogg(source, destination):
+    if is_ogg_vorbis(source):
+        shutil.copyfile(source, destination)
+        return
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError(f"{source} is not Ogg Vorbis and ffmpeg is not installed")
+    subprocess.run(
+        [
+            ffmpeg, "-v", "error", "-nostdin", "-y", "-i", str(source),
+            "-vn", "-map_metadata", "-1", "-c:a", "libvorbis", "-q:a", "4",
+            "-f", "ogg", str(destination),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        timeout=60,
+    )
+
+try:
+    source, source_kind = resolve_source()
+    source = source.resolve()
+    if PRINT_SOURCE:
+        print(f"{source_kind}\t{source}")
+        sys.exit(0)
+
+    source_digest = sha256(source)
+    sidecar = TARGET.with_name(TARGET.name + ".source")
+    if TARGET.is_file() and sidecar.is_file():
+        try:
+            metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+            if (
+                metadata.get("source_sha256") == source_digest
+                and metadata.get("target_sha256") == sha256(TARGET)
+            ):
+                sys.exit(0)
+        except (OSError, ValueError):
+            pass
+
+    TARGET.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(prefix=".pixiedust.", suffix=".ogg.tmp", dir=str(TARGET.parent))
+    os.close(fd)
+    temporary = pathlib.Path(temporary_name)
+    try:
+        encode_ogg(source, temporary)
+        if temporary.stat().st_size == 0:
+            raise RuntimeError(f"empty encoded notification sound for {source}")
+        output_digest = sha256(temporary)
+        if TARGET.is_file() and sha256(TARGET) == output_digest:
+            updated = False
+        else:
+            # Preserve TARGET's inode: Droidloom bind-mounts the host file read-only
+            # into Android. Replacing the file with rename() would leave the cell
+            # looking at the old inode.
+            with TARGET.open("wb") as output, temporary.open("rb") as encoded:
+                shutil.copyfileobj(encoded, output)
+                output.flush()
+                os.fsync(output.fileno())
+            os.chmod(TARGET, 0o644)
+            updated = True
+        metadata = {
+            "source": str(source),
+            "source_kind": source_kind,
+            "source_sha256": source_digest,
+            "target_sha256": output_digest,
+            "updated": int(time.time()),
+        }
+        sidecar_tmp = TARGET.with_name(TARGET.name + f".source.tmp.{os.getpid()}")
+        sidecar_tmp.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.chmod(sidecar_tmp, 0o644)
+        os.replace(sidecar_tmp, sidecar)
+        log(f"{'updated' if updated else 'already current'}: {source_kind} {source} -> {TARGET} sha256={output_digest}")
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+except Exception as error:
+    log(f"failed: {error}")
+    sys.exit(1)
+PY

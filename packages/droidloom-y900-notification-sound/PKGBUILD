@@ -1,0 +1,48 @@
+# Maintainer: KIDult2226
+# Y900 local overlay: sync host DMS notification sound into Droidloom Android.
+pkgname=droidloom-y900-notification-sound
+pkgver=1.0.0
+pkgrel=3
+pkgdesc='Sync the Y900 host desktop notification sound into Droidloom Android default notification sound'
+arch=('aarch64')
+url='https://github.com/KIDult2226/y900-local-pkgs'
+license=('custom')
+depends=('python' 'glib2' 'sound-theme-freedesktop')
+optdepends=('ffmpeg: transcode non-Ogg host notification sounds')
+install=droidloom-y900-notification-sound.install
+source=()
+sha256sums=()
+
+package() {
+  install -d "$pkgdir/usr/local/libexec" \
+    "$pkgdir/usr/lib/systemd/user" \
+    "$pkgdir/etc/systemd/user/graphical-session.target.wants" \
+    "$pkgdir/usr/lib/systemd/system" \
+    "$pkgdir/etc/systemd/system/multi-user.target.wants" \
+    "$pkgdir/etc/systemd/system/droidloomd.service.d" \
+    "$pkgdir/usr/share/libalpm/hooks" \
+    "$pkgdir/usr/share/doc/$pkgname"
+  install -Dm755 "$startdir/droidloom-y900-notification-sound-apply" \
+    "$pkgdir/usr/local/libexec/droidloom-y900-notification-sound-apply"
+  install -Dm755 "$startdir/droidloom-y900-notification-sound-sync" \
+    "$pkgdir/usr/local/libexec/droidloom-y900-notification-sound-sync"
+  install -Dm644 "$startdir/droidloom-y900-notification-sound.service" \
+    "$pkgdir/usr/lib/systemd/user/droidloom-y900-notification-sound.service"
+  install -Dm644 "$startdir/droidloom-y900-notification-sound.path" \
+    "$pkgdir/usr/lib/systemd/user/droidloom-y900-notification-sound.path"
+  ln -s ../../../../usr/lib/systemd/user/droidloom-y900-notification-sound.service \
+    "$pkgdir/etc/systemd/user/graphical-session.target.wants/droidloom-y900-notification-sound.service"
+  ln -s ../../../../usr/lib/systemd/user/droidloom-y900-notification-sound.path \
+    "$pkgdir/etc/systemd/user/graphical-session.target.wants/droidloom-y900-notification-sound.path"
+  install -Dm644 "$startdir/droidloom-y900-notification-sound-cell.service" \
+    "$pkgdir/usr/lib/systemd/system/droidloom-y900-notification-sound-cell.service"
+  install -Dm644 "$startdir/droidloom-y900-notification-sound-cell.path" \
+    "$pkgdir/usr/lib/systemd/system/droidloom-y900-notification-sound-cell.path"
+  ln -s ../../../../usr/lib/systemd/system/droidloom-y900-notification-sound-cell.path \
+    "$pkgdir/etc/systemd/system/multi-user.target.wants/droidloom-y900-notification-sound-cell.path"
+  install -Dm644 "$startdir/droidloomd-60-y900-notification-sound.conf" \
+    "$pkgdir/etc/systemd/system/droidloomd.service.d/60-y900-notification-sound.conf"
+  install -Dm644 "$startdir/91-droidloom-y900-notification-sound.hook" \
+    "$pkgdir/usr/share/libalpm/hooks/91-droidloom-y900-notification-sound.hook"
+  install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

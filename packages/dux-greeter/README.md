@@ -1,6 +1,6 @@
 # dux-greeter
 
-Dux Shell 风格的 greetd 登录页（`dms-greeter`），本包直接打包上游 `duxlabs-dev/dux-greeter` 的 aarch64 release 二进制 `v2.2.1`，不依赖 AUR 在板端编译。包内同时安装上游的 `sysusers.d` / `tmpfiles.d` 配置（创建 `greeter` 系统用户和缓存目录）与命令补全。
+Dux Shell 风格的 greetd 登录页（`dms-greeter`）。本包直接打包上游 `duxlabs-dev/dux-greeter` 的 aarch64 release 二进制 `v2.2.1`（预编译包随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 分发），不依赖 AUR 在板端编译。包内自带上游的 `sysusers.d`、`tmpfiles.d` 配置（创建 `greeter` 系统用户和缓存目录）以及命令补全。
 
 ## 安装
 

@@ -1,0 +1,23 @@
+# Maintainer: KIDult2226
+# Y900 DroidloomInput stderr-lock crash fix override for libinputflinger.so.
+pkgname=droidloom-y900-inputflinger
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Y900 libinputflinger.so override avoiding Rust stdio lock collision in DroidloomInput'
+arch=('aarch64')
+url='https://github.com/KIDult2226/droidloom'
+license=('GPL-3.0-or-later')
+depends=('python')
+options=('!strip' '!debug' '!lto' '!purge')
+source=("libinputflinger.so::https://github.com/KIDult2226/droidloom/releases/download/y900-inputflinger-20261224/libinputflinger.so"
+        'droidloom-y900-inputflinger-apply')
+sha256sums=('90c827c5116e4192aa041a9e9fc877477b0a76406d4e4b06c66c87c50b1f6159'
+            'SKIP')
+install=droidloom-y900-inputflinger.install
+
+package() {
+  install -d "$pkgdir/usr/local/share/droidloom" "$pkgdir/usr/local/libexec" "$pkgdir/usr/share/doc/$pkgname"
+  install -Dm755 "$srcdir/libinputflinger.so" "$pkgdir/usr/local/share/droidloom/libinputflinger.so"
+  install -Dm755 "$srcdir/droidloom-y900-inputflinger-apply" "$pkgdir/usr/local/libexec/droidloom-y900-inputflinger-apply"
+  install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}
