@@ -196,7 +196,7 @@ jobs:
           ok=0
           for attempt in 1 2 3 4; do
             if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              extra=()
+              extra=(--latest=false)
               if [ "$IS_PRE" = "true" ]; then extra+=(--prerelease); fi
               if gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
                 --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md "${extra[@]}"; then
