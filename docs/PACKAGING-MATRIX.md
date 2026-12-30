@@ -14,7 +14,7 @@
 
 ## 1. 桌面栈（`[y900]`，`desktop-env-forks`）
 
-`desktop-env-forks/stacks/desktop.json` 是当前稳定 `[y900]` 的 pin 源；`main` 最新提交以远端为准（当前 `db6116a`），最新稳定 release `desktop-2026.12.28.1` 含 aarch64 7 个 + x86_64 7 个包与 `y900.db`。2026-12-30 另推送了 B2 候选分支 `candidate/phase2-4` @ `d8afa9b`（stack `b2`：niri `72c39ac9`、runtime `2075c2b1`、qml-common `9526abe9`、shell `49f5f0c20`、VK `e21e80b2`），对应仅 aarch64 的 prerelease `desktop-2026.12.30-b2`，未替换正式 latest。
+`desktop-env-forks/stacks/desktop.json` 是当前稳定 `[y900]` 的 pin 源；`main` 最新提交以远端为准（当前 `db6116a`），最新稳定 release `desktop-2026.12.28.1` 含 aarch64 7 个 + x86_64 7 个包与 `y900.db`。2026-12-30 另推送了 B2 候选分支 `candidate/phase2-4` @ `6fa387e`（stack `b2`：niri `72c39ac9`、runtime `2075c2b1`、qml-common `9526abe9`、shell `49f5f0c20`、VK `b4a8e78b`，含键盘首次打开才创建 board 的隐藏/重开修复），对应仅 aarch64 的 prerelease `desktop-2026.12.30-b2`，未替换正式 latest。
 
 | 组件 | 源仓库 | 栈 pin（`stacks/desktop.json`） | 包名 | 更新方式 |
 |---|---|---|---|---|
