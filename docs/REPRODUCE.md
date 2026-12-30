@@ -499,6 +499,48 @@ niri-session        # 从 tty1 普通用户会话启动 niri + DMS（或 greetd 
 内容照 `configs/y900/system/etc/modprobe.d/90-tb522fu-bluetooth.conf.example` 填。没有原厂地址也可以跳过，
 新内核仍能初始化蓝牙，只是可能多一次固件 setup。
 
+#### 2.8.2 本机日常配置模板（参考机同步，按需安装）
+
+`2.8.1` 之外，参考机日常使用的系统模板已全部放在 `configs/y900/system/`、`configs/y900/niri/`、`configs/y900/dms/`；`REPRODUCE` 不自动把它们全部写进系统，按需复制（`USER` 替换成你的日常用户名；这些改动会影响电源、登录或显示，先备份）：
+
+| 模板 | 用途 |
+|---|---|
+| `configs/y900/system/etc/systemd/logind.conf.d/90-y900-power.conf` | 电源键/合盖/空闲交给 niri + `y900-lid-accept`（与参考机一致）；不用 lid 服务可改 `HandleLidSwitch=suspend` |
+| `configs/y900/system/etc/locale.conf` | 中文 DMS/GTK/Qt 界面（`LANG=zh_CN.UTF-8`、`LC_CTYPE=en_US.UTF-8`） |
+| `configs/y900/system/etc/UPower/UPower.conf.d/90-y900-lowbat.conf` | 避免 UPower 低电临界动作落 HybridSleep |
+| `configs/y900/system/etc/systemd/system/upower.service.d/10-wait-battery-ready.conf` | UPower 启动前等 `qcom-battmgr-bat` 电压/设计容量就绪 |
+| `configs/y900/system/etc/systemd/system/systemd-suspend.service.d/10-s2idle.conf`、`etc/tmpfiles.d/y900-s2idle.conf` | 保持 `s2idle` |
+| `configs/y900/system/etc/systemd/system/systemd-backlight@backlight:ktz8866-backlight.service.d/80-tb522fu-blank.conf` | 锁屏暂黑不把亮度 1 写回开机最低值 |
+| `configs/y900/system/etc/systemd/system/greetd.service.d/{80-tb522fu-upower,85-tb522fu-drm,90-y900-handoff}.conf` | greeter 等 UPower/DRM；`90-y900-handoff` 配合 `usr/local/lib/y900-handoff/guard` 和 pacman `95-y900-handoff.hook` |
+| `configs/y900/system/etc/systemd/system/y900-greeter-access.{service,path}`、`usr/local/libexec/y900-greeter-access` | Dux 原子保存后恢复 `greeter` 只读 ACL（把单元里的 `USER` 改成实际用户名） |
+| `configs/y900/system/etc/systemd/system/tb522fu-bluetooth-address@.service`、`usr/local/libexec/tb522fu-bluetooth-address` | 用 `/etc/tb522fu/bluetooth-address`（root 0600，自己的原厂 MAC）配置 WCN7861 |
+| `configs/y900/system/etc/systemd/system/tb522fu-hexagonrpcd.service`、`usr/local/libexec/tb522fu-wait-ssc` | SSC 服务单元与等待助手；`tb522fu-hexagonrpcd` 二进制与 `sns_reg.conf` 仍需自己的私有组件 |
+| `configs/y900/system/etc/systemd/system/tb522fu-module-index.service` + `...service.d/30-coldplug.conf`、`tb522fu-thp-madvise.service`、`y900-pm3-pon.service` + `usr/local/libexec/y900-pm3-read-pon` | 模块索引/QRTR/SMMU 冷插顺序、THP=madvise、诊断用 PM3 reset history（默认未 armed） |
+| `configs/y900/system/etc/modprobe.d/{90-y900-cam-icp.conf,tb522fu-panel-retained.conf,v4l2loopback.conf}` | 参考机实际 modprobe 参数（IPE/面板保电/v4l2loopback） |
+| `configs/y900/niri/config.kdl`、`configs/y900/dms/settings.json`、`configs/y900/dms/plugins/powerUsagePlugin/get-power-usage` | `wait-for-frame-completion-before-queueing`、Adwaita 图标主题、按所有 `type=Battery` 节点统计功耗 |
+| `packages/scx-scheds-y900/` | 可选 `scx_lavd` PPD mode manager；不自动启用，默认 EEVDF 回退 |
+
+安装前先看对应 `configs/y900/system/README.md`，其中每个 unit/脚本都列出了用途、依赖和是否可选。常见安装片段：
+
+```bash
+cd ~/Y900/repos/y900-porting
+sudo install -Dm644 configs/y900/system/etc/systemd/logind.conf.d/90-y900-power.conf /etc/systemd/logind.conf.d/90-y900-power.conf
+sudo install -Dm644 configs/y900/system/etc/locale.conf /etc/locale.conf
+sudo install -Dm644 configs/y900/system/etc/UPower/UPower.conf.d/90-y900-lowbat.conf /etc/UPower/UPower.conf.d/90-y900-lowbat.conf
+sudo install -Dm644 configs/y900/system/etc/systemd/system/upower.service.d/10-wait-battery-ready.conf /etc/systemd/system/upower.service.d/10-wait-battery-ready.conf
+sudo install -Dm644 configs/y900/system/etc/systemd/system/systemd-suspend.service.d/10-s2idle.conf /etc/systemd/system/systemd-suspend.service.d/10-s2idle.conf
+sudo install -Dm644 configs/y900/system/etc/tmpfiles.d/y900-s2idle.conf /etc/tmpfiles.d/y900-s2idle.conf
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/y900-s2idle.conf
+sudo install -Dm644 configs/y900/system/etc/systemd/system/greetd.service.d/{80-tb522fu-upower,85-tb522fu-drm}.conf /etc/systemd/system/greetd.service.d/
+# 需要 Dux greeter 的 profile ACL 修复时（替换 USER），并安装 path/script：
+sed 's/USER/你的用户名/g' configs/y900/system/etc/systemd/system/y900-greeter-access.service | sudo tee /etc/systemd/system/y900-greeter-access.service >/dev/null
+sudo install -Dm644 configs/y900/system/etc/systemd/system/y900-greeter-access.path /etc/systemd/system/
+sudo install -Dm755 configs/y900/system/usr/local/libexec/y900-greeter-access /usr/local/libexec/
+sudo systemctl daemon-reload
+```
+
+蓝牙地址 helper、greeter handoff、remount 后的模块索引、`hexagonrpcd` 等待、scx_lavd 等更完整的依赖/启用步骤见 `configs/y900/system/README.md` 与 [RESTORE-PITFALLS.md](RESTORE-PITFALLS.md)；不要在没有对应私有组件/自己的 MAC 时盲目启用。
+
 ### 2.9 Y900 专用功能与模块
 
 **目的**：在内核/桌面已经能启动的基础上，装上 Y900 专有模块、服务、音频配置和 Android 运行时。
@@ -871,7 +913,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 12. **DroidLoom 渲染后端**。不要设置 `debug.renderengine.backend=skiavkthreaded`；在 Turnip 上会导致 `GaneshVkRenderEngine` 析构崩溃、framework 反复重启。保持默认 SkiaGL。
 13. **DroidLoom 内存/进程策略（8+128/12+256 等注意）**。`droidloomd.service` 不设 `MemoryMax/MemoryHigh`；宿主压力用 `droidloom-memory-pressure.service` 调 `am kill-all`；脚本阈值按 `MemTotal` 自动缩放（16GB 参考值约 1536/1024/512MB，12GB 相应降低），也可用 `DROIDLOOM_MP_*` 覆盖；THP 由 `tb522fu-thp-madvise.service` 持久设为 `madvise`。ZRAM 与 `vm.min_free_kbytes` 由 `y900-zram-setup` 按内存计算（ZRAM 50%，上限 8GiB，下限 1GiB；不再固定 4G/64MB）。
 14. **音频边界**。日用六路硬件上限 1023，monitor 超时/异常回 767 并 ramp；不要裸写 1023 或提高增益绕过 Awinic 监测。DAP（`y900-dolby.service`）与 StockDAX/Studio2 只保留一个音频路由；当前参考机 DAP 启用、StockDAX 保留回退，切换前停流并备份 `~/.local/state/y900-stockdax/`，DAP 回退见 `audio/dolby-dap/README.md`。
-15. **配置模板占位符**。`configs/y900/` 中 `/home/USER`、蓝牙 MAC（`XX_XX_XX_XX_XX_XX`）必须替换；`dms/plugin_settings.json` 不含个人设备 ID/局域网主机；逐机 ICC/3D LUT/原厂固件不公开分发；Gaze/HWKM 与 dux-greeter 已公开在 packages/ 与 y900-device-support-* release。
+15. **配置模板占位符与本机日常模板**。`configs/y900/` 中 `/home/USER`、`USER`、蓝牙 MAC（`XX_XX_XX_XX_XX_XX`）必须替换；`dms/plugin_settings.json` 不含个人设备 ID/局域网主机；逐机 ICC/3D LUT、原厂固件、私有 SSC/hexagonrpcd 二进制与传感器转储不公开分发；Gaze/HWKM、`tb522fu-camera-isp` 与 `dux-greeter` 已公开在 `packages/` 与 `y900-device-support-*` release。2.8.2 与 `configs/y900/system/README.md` 列出的 UPower/logind/s2idle/greeter/handoff/bluetooth/module-index/PM3/scx_lavd 等本机日常模板已公开，但需按自己的设备/用户选择启用。
 16. **AON 注视不息屏**。模块按需上电，daemon 仅在解锁+亮屏时打开 `/dev/tb522fu-aon-cam`；停止/锁屏/关屏会下电。`lenovo-extras-ctl attention status` 可查状态；后台模块常驻约 20 KB 但不持电。
 17. **SPlayer/WPS 等应用已知坑**。WPS 崩溃与 `lastSkin=2018white_dark`/`kconfigcenter` 缓存有关，清理 `~/.config/Kingsoft/Office.conf` 里的皮肤键及配置中心缓存（参考机备份 `~/.local/state/wps-fix-20261220/`）；SPlayer-Next 是 ARM64 包，首次启动依赖 Dux 重启后可见。
 18. **128G f2fs 方案不要用**。那是 f2fs-tools 的 WIP partial-shrink；本路径直接把整个 userdata 给 ext4。
@@ -887,13 +929,15 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 - `flash/arch/firmware-manifest.tsv`：107 个固件目标路径、大小、SHA-256 与来源（20 个 `cdsp*` 为公开 `firmware/npu/`，`aw88461_acf.bin` 为公开 `audio/firmware/`，其余来自自有转储）。
 - `flash/arch/board/`：`self-update.sh`（板端 release 自更新、companion 安装/回退）与 zram 模板；旧 `prepare-boot-loom10.sh`/`select-kernel.loom*` 因绑定个人路径/用户名与缺失脚本已移除。
 - `configs/y900/`：niri、DMS、EasyEffects、ambient daemon、systemd/udev/modprobe、greetd niri 模板（已脱敏）。
+- `packages/gaze-y900/`、`packages/gaze-y900-camera-gui/`、`packages/tb522fu-camera-isp/`：Gaze 0.6.2 Y900 源码/PAM/HWKM/相机 GUI 与 libcamera 软 ISP 配方/预编译包；`packages/dux-greeter/`：上游 v2.2.1 arm64 登录页包。
+- `configs/y900/system/` 新增的本机日常模板：UPower/logind/s2idle/backlight、greetd upower/DRM/handoff、greeter ACL 修复、蓝牙地址、hexagonrpcd 等待、module-index 冷插、`thp-madvise`、PM3、modprobe 配置与 scx_lavd manager（`packages/scx-scheds-y900/`）。
 - `audio/dolby-dap/`：原厂 Dolby DAP2 精确复刻的 LADSPA bridge、Bionic helper 启动器、systemd 用户服务/profile 切换（私有 runtime 不随仓库分发）。
 - `audio/loom10-stock/`：StockDAX 用户态源码、profile 打包/部署/回滚脚本（私有输入经 `Y900_AUDIO_PRIVATE` 传入；当前保留为 DAP 回退）。
 - 文档：`README.md`、`docs/Y900.md`、`docs/UNIVERSAL.md`、`docs/REPRODUCE.md`、`docs/REPOS.md`、`docs/BUILD.md`、`docs/RELEASES.md` 等。
 
 最新合适内核 release 由 [Releases](https://github.com/KIDult2226/linux/releases) 按资产发现（见 2.10；portable `boot_b`、Image/modules/DTB、userspace tar（含自适应 zram/memory-pressure 与手写笔/ath12k 模板）和 `SHA256SUMS`）；板端自更新见 2.10。旧 `arch-kit-*` 非通用 root-id `boot_b` release 已清理废弃，不再使用。
 
-留在本机、未上传的文件：原厂全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（13 GB）、UBL 包（第三方）、`y900-fw.tar` 与其余 vendor 固件（公开仓库已直接提供音频固件/驱动输入与 CDSP 20 文件）、`arch.img`/`arch-rootfs.tar.gz`（含固件）、Gaze/SPlayer/WPS 等本地包、原厂 DAX/IR/3D LUT 数据。复现时按脚本从自己的设备或官方包生成。
+留在本机、未上传的文件：原厂全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（13 GB）、UBL 包（第三方）、`y900-fw.tar` 与其余 vendor 固件（公开仓库已直接提供音频固件/驱动输入与 CDSP 20 文件）、`arch.img`/`arch-rootfs.tar.gz`（含固件）、SPlayer/WPS 等本地包、逐机 calibration、原厂 DAX/IR/3D LUT、私有 SSC `tb522fu-hexagonrpcd` 二进制/sns_reg.conf 与人脸模板。Gaze/dux-greeter 等已公开的包不再属于未上传项；复现时按脚本从自己的设备或官方包生成。
 
 ## 6. 过程时间线
 
