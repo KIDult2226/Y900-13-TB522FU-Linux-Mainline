@@ -9,6 +9,7 @@
 #include "ipe_still_crop.h"
 #include "fd_gpu.h"
 #include "iq_patch.h"
+#include "anr142_patch.h"
 #include "tf241.h"
 #include "ipe_striping.h"
 
@@ -229,6 +230,74 @@ static int hw_selftest(void)
         fail++;
     } else {
         printf("PASS linear_gamma152 default=0 (y_target=2200.0) opt-in=1 (y_target=3075.0) nocal/Mode0=0 bayer_wb_default=1 ltm_scale=0\n");
+    }
+
+    /* 3. 0.3.8: High-ISO ASF352 taper, CE121 rolloff, and HNR111 shadow floor. */
+    {
+        static const char *const k_sensors[3] = { "ov13b10", "sc820acs", "ov02b10" };
+        for (int si = 0; si < 3; si++) {
+            struct ipe_iq_3a_state hi = {
+                .sensor_id = k_sensors[si], .gain_x = 15.5f,
+                .y_mean = 2200.0f, .calib_active = 1, .is_still = 1,
+            };
+            struct ipe_iq_3a_state lo = hi;
+            lo.gain_x = 1.0f;
+            struct ipe_iq_dyn_params phi, plo;
+            ipe_iq_compute_params(&hi, &phi);
+            ipe_iq_compute_params(&lo, &plo);
+            if (!(phi.asf_scale <= 0.45f && phi.asf_scale >= 0.25f &&
+                  plo.asf_scale >= 1.15f &&
+                  phi.hnr_floor > 20.0f && plo.hnr_floor == 0.0f &&
+                  phi.ce121_u <= 0.78f && plo.ce121_u == 1.0f)) {
+                printf("FAIL high_iso_iq %s asf=%.2f/%.2f hnr_floor=%.1f/%.1f ce=%.2f/%.2f\n",
+                       k_sensors[si], phi.asf_scale, plo.asf_scale,
+                       phi.hnr_floor, plo.hnr_floor, phi.ce121_u, plo.ce121_u);
+                fail++;
+            }
+        }
+        /* Synthetic HNR111 LUT patch check (33 entries, word 8 upper bytes preserved). */
+        uint8_t orig[64], patched[64];
+        memset(orig, 0, sizeof(orig));
+        const uint8_t lut[33] = {
+            0, 4, 8, 16, 24, 32, 40, 56,
+            64, 72, 80, 88, 96, 104, 112, 120,
+            128, 128, 128, 128, 128, 128, 128, 128,
+            128, 128, 128, 128, 128, 128, 128, 128, 128,
+        };
+        memcpy(orig, lut, sizeof(lut));
+        orig[33] = 0xab; orig[34] = 0xcd; orig[35] = 0xef;
+        memcpy(patched, orig, sizeof(patched));
+        struct ipe_iq_index tidx;
+        memset(&tidx, 0, sizeof(tidx));
+        tidx.valid_flags = 1;
+        tidx.streams_len = sizeof(patched);
+        tidx.hnr111_lut_off = 0;
+        /* Use non-zero offset (4) to match index validation conventions. */
+        memmove(orig + 4, orig, 36);
+        memcpy(patched, orig, sizeof(patched));
+        tidx.hnr111_lut_off = 4;
+        struct ipe_iq_3a_state ov_hi = {
+            .sensor_id = "ov13b10", .gain_x = 15.5f, .calib_active = 1, .is_still = 1,
+        };
+        struct ipe_iq_dyn_params pov;
+        ipe_iq_compute_params(&ov_hi, &pov);
+        int hrc = ipe_iq_patch_hnr111_strength_floor(&tidx, patched, orig,
+                                                     pov.hnr_scale, pov.hnr_floor);
+        int mono_ok = 1;
+        for (int i = 1; i < 33; i++) {
+            if (patched[4 + i] < patched[4 + i - 1]) { mono_ok = 0; break; }
+        }
+        if (hrc != 0 || !mono_ok || patched[4 + 0] <= 20 || patched[4 + 32] != 128 ||
+            patched[4 + 33] != 0xab || patched[4 + 34] != 0xcd || patched[4 + 35] != 0xef) {
+            printf("FAIL hnr111_floor rc=%d mono=%d b0=%u b32=%u tail=%02x%02x%02x\n",
+                   hrc, mono_ok, patched[4 + 0], patched[4 + 32],
+                   patched[4 + 33], patched[4 + 34], patched[4 + 35]);
+            fail++;
+        } else {
+            printf("PASS high_iso_iq ASF352/CE121/HNR111_floor (ov13 15.5x asf=%.2f ce=%.2f hnr=%.2f+%.1f b0=%u b32=%u)\n",
+                   pov.asf_scale, pov.ce121_u, pov.hnr_scale, pov.hnr_floor,
+                   patched[4 + 0], patched[4 + 32]);
+        }
     }
 
     if (s_yt) { setenv("Y900_IPE_Y_TARGET", s_yt, 1); free(s_yt); }
@@ -826,9 +895,26 @@ static int run_frame(struct ipe_dev *d, const struct ipe_pkg *pkg, uint32_t in_h
             snprintf(err, elen, "dyn_iq apply failed rc=%d", irc);
             return irc;
         }
+        int anr_on = ipe_anr142_enabled();
+        if (anr_on && a3_state && a3_state->sensor_id) {
+            int anr_dmi_mut = 0;
+            irc = ipe_anr142_apply(&d->iq_idx,
+                                   d->b[B_STREAMS].m, pkg->streams,
+                                   d->b[B_DMI].m, pkg->dmi,
+                                   a3_state->sensor_id, a3_state->gain_x,
+                                   a3_state->is_still, &anr_dmi_mut);
+            if (irc != 0) {
+                snprintf(err, elen, "dyn_anr142 apply failed rc=%d", irc);
+                return irc;
+            }
+            if (anr_dmi_mut)
+                dmi_mutated = 1;
+        }
         if (!d->iq_verified || env_verify_iq()) {
             int vrc = ipe_iq_verify_framing(&d->iq_idx, d->b[B_STREAMS].m,
                                             pkg->streams, d->b[B_DMI].m);
+            if (!vrc && anr_on && a3_state && a3_state->sensor_id)
+                vrc = ipe_anr142_verify(&d->iq_idx, d->b[B_STREAMS].m, pkg->streams);
             if (vrc != 0) {
                 snprintf(err, elen, "dyn_iq framing verification failed rc=%d", vrc);
                 return vrc;
@@ -994,6 +1080,7 @@ static void vfe_reqbufs_zero(int fd)
 }
 
 static int capture_vfe_one(struct ipe_real *r, int vfe_w, int vfe_h, int pkg_w, int pkg_h,
+                           const struct ipe_a3_telemetry *cap_tel, int exp_swapped,
                            struct ibuf *in, char *err, size_t elen)
 {
     memset(in, 0, sizeof(*in)); in->fd = -1;
@@ -1051,10 +1138,11 @@ static int capture_vfe_one(struct ipe_real *r, int vfe_w, int vfe_h, int pkg_w, 
     }
     streaming = 1;
     /* 0.3.0: camss_vfe_start() resets FD defaults on STREAMON; re-apply live
-     * 3A/IQ and discard 2 warmup frames so CC131/GLUT160/LSC502 latch cleanly. */
-    if (r->vfe_subdev_fd >= 0 && r->a3_tel_valid && r->a3_tel.calib_active)
-        y900_ipe_a3_apply_telemetry(&r->a3_tel, r->vfe_subdev_fd);
-    int warm = (nbuf >= 2 && r->a3_tel_valid && r->a3_tel.calib_active) ? 2 : 0;
+     * (or still-swapped) 3A/IQ and discard 2 warmup frames so CC131/GLUT160/LSC502
+     * and any swapped sensor exposure/gain latch cleanly. */
+    if (r->vfe_subdev_fd >= 0 && cap_tel && cap_tel->calib_active)
+        y900_ipe_a3_apply_telemetry(cap_tel, r->vfe_subdev_fd);
+    int warm = (nbuf >= 2 && ((cap_tel && cap_tel->calib_active) || exp_swapped > 0)) ? 2 : 0;
     struct v4l2_buffer b; struct v4l2_plane pl;
     for (int wi = 0; wi <= warm; wi++) {
         struct pollfd pfd = { .fd = fd, .events = POLLIN | POLLERR };
@@ -1193,7 +1281,7 @@ static int real_open(void *ctx, const struct ipe_camera *cam, const struct ipe_p
             r->focus_min = q.minimum;
             r->focus_max = clamp_af_max(q.minimum, q.maximum);
             if (r->focus_max <= r->focus_min) r->focus_min = r->focus_max = 0;
-            if (env_flag_on("Y900_IPE_EEPROM", 0) && r->focus_max > r->focus_min) {
+            if (env_flag_on("Y900_IPE_EEPROM", 1) && r->focus_max > r->focus_min) {
                 int eep_inf = 0, eep_macro = 0;
                 if (y900_ipe_a3_focus_seed(cam->id, r->focus_min, r->focus_max,
                                            &eep_inf, &eep_macro) == 0) {
@@ -1238,23 +1326,31 @@ static void real_close(void *ctx)
     free(r);
 }
 
-static void build_a3_state(const struct ipe_real *r, const struct ipe_pkg *pkg,
-                           int is_still, struct ipe_iq_3a_state *out)
+static void build_a3_state_tel(const struct ipe_real *r, const struct ipe_pkg *pkg,
+                               const struct ipe_a3_telemetry *tel,
+                               int is_still, struct ipe_iq_3a_state *out)
 {
     memset(out, 0, sizeof(*out));
     out->sensor_id = (r && r->cam) ? r->cam->id : NULL;
-    out->gain_x = (r && r->a3_tel_valid && r->a3_tel.gain_x > 0.0) ? (float)r->a3_tel.gain_x : 1.0f;
-    out->exp_ms = (r && r->a3_tel_valid) ? (float)r->a3_tel.exp_ms : 16.0f;
-    out->y_mean = (r && r->a3_tel_valid && r->a3_tel.y_mean > 0.0) ? (float)r->a3_tel.y_mean : 2200.0f;
-    out->sat_frac = (r && r->a3_tel_valid) ? (float)r->a3_tel.sat_frac : 0.0f;
-    out->ct = (r && r->a3_tel_valid && r->a3_tel.ct > 0.0) ? (float)r->a3_tel.ct : 5000.0f;
-    out->wb_r = (r && r->a3_tel_valid && r->a3_tel.wb_r > 0.0) ? (float)r->a3_tel.wb_r : 1.0f;
-    out->wb_b = (r && r->a3_tel_valid && r->a3_tel.wb_b > 0.0) ? (float)r->a3_tel.wb_b : 1.0f;
-    out->lift = (r && r->a3_tel_valid) ? (float)r->a3_tel.lift : 0.10f;
-    out->contrast = (r && r->a3_tel_valid) ? (float)r->a3_tel.contrast : 0.12f;
-    out->calib_active = (r && r->a3_tel_valid) ? r->a3_tel.calib_active : 1;
+    out->gain_x = (tel && tel->gain_x > 0.0) ? (float)tel->gain_x : 1.0f;
+    out->exp_ms = tel ? (float)tel->exp_ms : 16.0f;
+    out->y_mean = (tel && tel->y_mean > 0.0) ? (float)tel->y_mean : 2200.0f;
+    out->sat_frac = tel ? (float)tel->sat_frac : 0.0f;
+    out->ct = (tel && tel->ct > 0.0) ? (float)tel->ct : 5000.0f;
+    out->wb_r = (tel && tel->wb_r > 0.0) ? (float)tel->wb_r : 1.0f;
+    out->wb_b = (tel && tel->wb_b > 0.0) ? (float)tel->wb_b : 1.0f;
+    out->lift = tel ? (float)tel->lift : 0.10f;
+    out->contrast = tel ? (float)tel->contrast : 0.12f;
+    out->calib_active = tel ? tel->calib_active : 1;
     out->is_still = is_still ? 1 : 0;
     out->is_single_pass = pkg_is_single_pass(pkg);
+}
+
+static void build_a3_state(const struct ipe_real *r, const struct ipe_pkg *pkg,
+                           int is_still, struct ipe_iq_3a_state *out)
+{
+    build_a3_state_tel(r, pkg, (r && r->a3_tel_valid) ? &r->a3_tel : NULL,
+                       is_still, out);
 }
 
 static int real_start_preview(void *ctx, int width, int height, int pitch, int nslots, char *err, size_t elen)
@@ -1427,11 +1523,25 @@ static int real_capture_still(void *ctx, const struct ipe_pkg *still_pkg, unsign
     int sw, sh; cam_still_geom(r->cam->id, &sw, &sh);
     vfe_ring_stop(r); r->active_preview = 0;
     ipe_tf241_reset(&r->prev_dev.tf);
-    struct ibuf in; int rc = capture_vfe_one(r, sw, sh, r->still_pkg->width, r->still_pkg->height, &in, err, elen);
+    struct ipe_still_exp_saved saved_exp;
+    memset(&saved_exp, 0, sizeof(saved_exp));
+    struct ipe_a3_telemetry still_tel;
+    memset(&still_tel, 0, sizeof(still_tel));
+    int exp_swapped = 0;
+    if (r->sensor_fd >= 0 && r->a3_tel_valid) {
+        still_tel = r->a3_tel;
+        exp_swapped = y900_ipe_a3_prepare_still_exposure(
+            r->sensor_fd, r->vfe_subdev_fd, &r->a3_tel, &saved_exp, &still_tel);
+    }
+    const struct ipe_a3_telemetry *cap_tel =
+        (exp_swapped > 0) ? &still_tel : (r->a3_tel_valid ? &r->a3_tel : NULL);
+    struct ibuf in;
+    int rc = capture_vfe_one(r, sw, sh, r->still_pkg->width, r->still_pkg->height,
+                             cap_tel, exp_swapped, &in, err, elen);
     if (rc == 0) {
         char e[128] = "";
         struct ipe_iq_3a_state a3s;
-        build_a3_state(r, r->still_pkg, 1, &a3s);
+        build_a3_state_tel(r, r->still_pkg, cap_tel, 1, &a3s);
         if (r->dyn_iq_fallback) r->still_dev.force_dyn_iq_off = 1;
         rc = run_frame(&r->still_dev, r->still_pkg, in.h, &r->s_out, &r->s_outuv, &a3s, e, sizeof(e));
         r->still_dev.force_dyn_iq_off = 0;
@@ -1469,6 +1579,8 @@ static int real_capture_still(void *ctx, const struct ipe_pkg *still_pkg, unsign
     if (rc == 0 && (!*jpeg || !*jpeg_len)) { snprintf(err, elen, "empty JPEG"); rc = -EIO; }
     if (rc != 0) rlog("still capture failed: %s; restoring preview", err && *err ? err : "unknown");
     ibuf_free(r->prev_dev.crm, &in);
+    if (saved_exp.valid)
+        y900_ipe_a3_restore_preview_exposure(r->sensor_fd, &saved_exp);
     /* Always restore preview, even when still failed before/inside VFE or IPE.
      * Re-route up first: a failed still may have left the media route down or
      * the VFE PIX source pad at full-res geometry. */
@@ -1588,9 +1700,19 @@ static int cmd_patch_hwl(const char *dir, const char *sensor, float gain_x,
     struct ipe_iq_dyn_params dyn;
     ipe_iq_compute_params(&a3s, &dyn);
     int dmi_mutated = 0;
+    int anr_on = ipe_anr142_enabled();
     rc = ipe_iq_apply_dynamic(&idx, st, pkg->streams, dm, pkg->dmi, &dyn, &dmi_mutated);
+    if (!rc && anr_on && a3s.sensor_id) {
+        int anr_dmi_mut = 0;
+        rc = ipe_anr142_apply(&idx, st, pkg->streams, dm, pkg->dmi,
+                              a3s.sensor_id, a3s.gain_x, a3s.is_still, &anr_dmi_mut);
+        if (anr_dmi_mut)
+            dmi_mutated = 1;
+    }
     if (!rc)
         rc = ipe_iq_verify_framing(&idx, st, pkg->streams, dm);
+    if (!rc && anr_on && a3s.sensor_id)
+        rc = ipe_anr142_verify(&idx, st, pkg->streams);
     if (!rc)
         rc = write_bin_file(dir, "streams.bin", st, pkg->streams_len);
     if (!rc && dmi_mutated)
@@ -1599,10 +1721,11 @@ static int cmd_patch_hwl(const char *dir, const char *sensor, float gain_x,
         fprintf(stderr, "IPE_HW: patch-hwl %s failed rc=%d\n", dir, rc);
     } else {
         fprintf(stderr,
-                "IPE_HW: patch-hwl %s ok sensor=%s gain=%.2fx cc141_id=%d gamma_lin=%d ce=%.2f hnr=%.2f asf=%.2f ltm=%.2f\n",
+                "IPE_HW: patch-hwl %s ok sensor=%s gain=%.2fx cc141_id=%d gamma_lin=%d ce=%.2f hnr=%.2f+%.1f asf=%.2f ltm=%.2f anr142=%d\n",
                 dir, sensor ? sensor : "?", a3s.gain_x,
                 dyn.neutralize_cc141, dyn.linearize_gamma152,
-                dyn.ce121_u, dyn.hnr_scale, dyn.asf_scale, dyn.ltm_scale);
+                dyn.ce121_u, dyn.hnr_scale, dyn.hnr_floor, dyn.asf_scale, dyn.ltm_scale,
+                anr_on);
     }
     free(st); free(dm); ipe_pkg_free(pkg);
     return rc == 0 ? 0 : 1;
@@ -1647,14 +1770,18 @@ int main(int argc, char **argv)
     }
     signal(SIGPIPE, SIG_IGN);
     ipe_3a_set_default_dyn_iq(env_dyn_iq_enabled());
-    rlog("startup: dyn_iq=%d y_target=%.1f linear_gamma152=%d bayer_wb=%d stock_3a=%d p2_tuning=%d eeprom=%d ae_bg64=%d",
+    rlog("startup: dyn_iq=%d y_target=%.1f linear_gamma152=%d bayer_wb=%d stock_3a=%d p2_tuning=%d eeprom=%d ae_bg64=%d dyn_vblank=%d preview_max_exp_ms=%s still_max_exp_ms=%s dyn_anr142=%d",
          env_dyn_iq_enabled(), ipe_3a_resolve_y_target_env(),
          (env_dyn_iq_enabled() && linear_gamma152_enabled()) ? 1 : 0,
          env_flag_on("Y900_IPE_BAYER_WB", 1),
          env_flag_on("Y900_IPE_STOCK_3A", 0),
-         env_flag_on("Y900_IPE_P2_TUNING", 0),
-         env_flag_on("Y900_IPE_EEPROM", 0),
-         env_flag_on("Y900_IPE_AE_BG64", 0));
+         env_flag_on("Y900_IPE_P2_TUNING", 1),
+         env_flag_on("Y900_IPE_EEPROM", 1),
+         env_flag_on("Y900_IPE_AE_BG64", 0),
+         env_flag_on("Y900_IPE_DYN_VBLANK", 1),
+         getenv("Y900_IPE_PREVIEW_MAX_EXP_MS") ? getenv("Y900_IPE_PREVIEW_MAX_EXP_MS") : "66.7",
+         getenv("Y900_IPE_STILL_MAX_EXP_MS") ? getenv("Y900_IPE_STILL_MAX_EXP_MS") : "auto",
+         env_flag_on("Y900_IPE_DYN_ANR142", 0));
     const char *root = getenv("Y900_IPE_PKG_ROOT"); if (!root || !*root) root = "/usr/lib/y900-ipe/hwl";
     struct ipe_provider_cfg cfg; memset(&cfg, 0, sizeof(cfg));
     cfg.pkg_root = root;

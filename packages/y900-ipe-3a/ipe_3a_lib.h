@@ -14,6 +14,26 @@ const struct ipe_a3_ops *y900_ipe_a3_ops(void);
  * keeps the legacy 2200.0 underexposure target. */
 #define IPE_3A_SINGLE_GAMMA_Y_TARGET 3075.0
 
+struct ipe_still_exp_saved {
+    int valid;
+    int vb_saved;
+    int cur_vb;
+    int cur_exp;
+    int cur_gain;
+    int cur_exp_max;
+    double cur_gain_x;
+    double cur_exp_ms;
+    double still_gain_x;
+    double still_exp_ms;
+};
+
+int y900_ipe_a3_prepare_still_exposure(int sensor_fd, int vfe_fd,
+                                       const struct ipe_a3_telemetry *preview_tel,
+                                       struct ipe_still_exp_saved *saved,
+                                       struct ipe_a3_telemetry *still_tel);
+void y900_ipe_a3_restore_preview_exposure(int sensor_fd,
+                                          const struct ipe_still_exp_saved *saved);
+
 double ipe_3a_select_y_target(int dyn_iq, int linear_gamma152,
                               int has_explicit, double explicit_target);
 double ipe_3a_resolve_y_target_env(void);

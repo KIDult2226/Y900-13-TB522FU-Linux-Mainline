@@ -8,7 +8,7 @@
 |---|---|---|
 | `y900-porting-services/` | 手写笔 UPower/udev 通知、`pen-charge-status`、自适应 ZRAM、协议感知手动 `y900-charge`/`y900-bypass-bar` 旁路（含 `usb_input_limit()`）、键盘灯/侧键/SD 挂载等 unit | `y900-porting-services-1.0.0-25-aarch64.pkg.tar.zst` |
 | `y900-fd-3a/` | IFE980 FD 3A/标定 helper、`ife980-fd-hw` 相机 provider（`0.1.11` 改为按 `/sys/class/video4linux` 名称查 `qcom-jpeg-enc`）、FD 默认 modprobe/broker drop-in、三摄 smoke 脚本 | `y900-fd-3a-0.1.11-1-aarch64.pkg.tar.zst` |
-| `y900-ipe-3a/` | Qualcomm IPE 常驻预览与全分辨率 still（`0.3.7-6`：`DYN_IQ=1`、`LINEAR_GAMMA152=0`、`BAYER_WB=1`、TF241 默认关闭、`ov13b10` 宽 1400 防 Meishe 斜切）；安装后启用 Mode1，`disable-preview` 回退 FD 并记住 opt-out | `y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst` |
+| `y900-ipe-3a/` | Qualcomm IPE 常驻预览与全分辨率 still（源码已至 `0.3.8-1`：动态预览 `VBLANK`、拍照长曝光降增益、高 ISO IQ、`P2_TUNING=1`/`EEPROM=1` 默认开启、opt-in `DYN_ANR142=0`、`TF241=0`、`STOCK_3A=0`）；安装后启用 Mode1，`disable-preview` 回退 FD 并记住 opt-out | `y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst`（源码已至 `0.3.8-1`，待下次 release 刷新） |
 | `dux-camera/` | Dux 原生相机、异步 broker、Iris 录像、qcom-jenc 拍照；源码已公开于 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e`）；r47 增加 Meishe NV21 4 字节对齐防御（参考机已装并实拍验证） | `dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst` |
 | `braun/` | TB522FU 相机管线服务（GPU demosaic/降噪/对焦/多帧；附 `tb522fu-braun-r26.tar.gz`） | `braun-2026.12.25.r26-1-aarch64.pkg.tar.zst` |
 | `power-profiles-daemon/` | Y900 SCMI cpufreq、Adreno/thermal 与 IPA 三档调校（`0.30-15`：balanced 250 mW，16 个单核热区走 `power_allocator` 80/85°C、`CoreCapSustainablePowerUw=300000`） | `power-profiles-daemon-0.30-15-aarch64.pkg.tar.zst` |

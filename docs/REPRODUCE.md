@@ -579,7 +579,7 @@ Release 中包含的 Y900 硬件/服务包（共 23 个预编译包，清单见 
 `droidloom-y900-notification-sound`；以及 `y900-cdsp-firmware.tar.zst`、
 `y900-npu-runtime.tar.zst`、`y900-audio-firmware.tar.zst`、`wowtype-0.7.18-npu-source.tar.zst`、
 `wowtype-npu-runtime.tar.zst`、`tb522fu-camera-loom10.service`。
-`y900-fd-3a` 提供 FD 默认 modprobe/broker drop-in；`y900-ipe-3a 0.3.7-6` 在静态相机 DT 可用时
+`y900-fd-3a` 提供 FD 默认 modprobe/broker drop-in；`y900-ipe-3a`（源码已至 `0.3.8-1`，当前 release 资产仍为 `0.3.7-6`）在静态相机 DT 可用时
 安装/升级自动启用 IPE 预览 Mode1（`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住
 opt-out）；`v4l2loopback-y900 0.15.4-4`（`this_module=0x500`）已与 `7.4.0-rc7-tb522fu-loom10` #190
 （`y900-loom10-20261230-ipa4`）匹配，后续换内核时仍需同树重建。

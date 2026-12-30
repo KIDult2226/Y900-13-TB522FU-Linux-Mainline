@@ -1,10 +1,10 @@
 # y900-ipe-3a
 
-> 公开源码与配方位于本目录（`KIDult2226/Y900-13-TB522FU-Linux-Mainline` `packages/y900-ipe-3a/`），预编译 aarch64 包随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 分发（`y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst`）。
+> 公开源码与配方位于本目录（`KIDult2226/Y900-13-TB522FU-Linux-Mainline` `packages/y900-ipe-3a/`），已同步至 `0.3.8-1`。当前已发布的公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 中预编译包仍为 `y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst`，待下次公开 release 资产刷新时替换为 `0.3.8-1`。
 > 适用设备：**Lenovo Y900 13（TB522FU / SM8750）**，不含逐机序列号、校准或用户数据。
 >
-> 板端验证：`0.3.7-6` 已在 Y900 通过（CP604，`ov13b10` 1400×1040 零斜切；`0.3.5`/`0.3.6-2`/`0.3.7` 各版改动见下文）。
-> 默认配置：`DYN_IQ=1`、`LINEAR_GAMMA152=0`、`BAYER_WB=1`；Stock 3A worker 等新特性默认关闭。
+> 板端验证：`0.3.8-1` 已在 Y900 通过（CP661：动态预览 `VBLANK`、拍照长曝光降增益、高 ISO IQ、`P2_TUNING=1`/`EEPROM=1` 默认开启、opt-in `DYN_ANR142=0`；三摄实拍 `σ_mean(Y)` 降 28%–41%，`ov02b10-otp4` 首次实机加载通过，零 fault）。
+> 默认配置：`DYN_IQ=1`、`LINEAR_GAMMA152=0`、`BAYER_WB=1`、`DYN_VBLANK=1`、`P2_TUNING=1`、`EEPROM=1`；`DYN_ANR142=0`、`STOCK_3A=0`、`TF241=0` 默认关闭。
 
 Qualcomm IPE still-capture frontend for Y900 / TB522FU. Loads the downstream
 camera/ICP modules plus the runtime pcoff overlay on demand, routes a sensor
@@ -449,3 +449,28 @@ code paths below are unchanged.
     `sudo y900-ipe enable-preview --no-linear-gamma --no-bayer-wb`.
   - Opt-in raw-linear single-gamma A/B: `--linear-gamma` (auto `y_target=3075.0`;
     `--no-linear-gamma` returns to `y_target=2200.0`).
+
+## 0.3.8 (Dynamic preview VBLANK, still long-exposure swap, high-ISO IQ, P2/EEPROM defaults, opt-in ANR142)
+
+- **Dynamic preview `VBLANK` (`Y900_IPE_DYN_VBLANK=1`, `Y900_IPE_PREVIEW_MAX_EXP_MS=66.7`)**:
+  expands/shrinks sensor `VBLANK` across 33.3 / 50.0 / 66.7 ms tiers with
+  12-frame + 600 ms hysteresis cooldown in both builtin and `stock_3a` AE loops
+  (expand: `VBLANK -> EXPOSURE+GAIN`; shrink: `EXPOSURE+GAIN -> VBLANK`).
+- **Still equivalent long-exposure / lower-gain swap (`Y900_IPE_STILL_MAX_EXP_MS`)**:
+  defaults to 125 ms (`ov13b10`) and 100 ms (`sc820acs`, `ov02b10`; `0` disables)
+  with 10 ms anti-flicker half-cycle flooring (`50ms/15.5x -> 120ms/6.46x` on
+  `ov13b10`). Restores preview `VBLANK`/exposure/gain unconditionally before
+  preview restart.
+- **High-ISO IQ tuning**: gain-aware `GLUT160` `lift` cap (down to `0.18` at
+  high gain underexposure), scalar `ABF451` fallback ceiling raised `52 -> 78`,
+  `ASF352` high-ISO taper (`min 0.30..0.38` instead of `0.90`), `HNR111` shadow
+  floor (`hnr_floor`), and stronger `CE121` high-ISO chroma rolloff.
+- **Defaults flipped ON from board A/B (`0.3.7-6`)**: `Y900_IPE_P2_TUNING=1`
+  (stock `ABF451_LUT`/`PDPC`/`BLS`, `ov13b10` preview `sigma_MAD` `0.31 -> 0.22`)
+  and `Y900_IPE_EEPROM=1`. `Y900_IPE_STOCK_3A=0` stays off (2.2x-3.1x
+  overexposure). `Y900_IPE_TF241=0` stays off (needs CamX dual-input HWL).
+  `Y900_IPE_LINEAR_GAMMA152=0` unchanged.
+- **Opt-in stock Chromatix `ANR142` (`Y900_IPE_DYN_ANR142=0`)**: adds
+  `anr142_patch.{h,c}` + `y900_anr142_tuning.h` for in-place per-sensor/per-gain
+  tuning across `AnrFull`/`AnrDc4`/`AnrDc16` while preserving `0x04870`/`0x04900`
+  bypass bits verbatim and keeping `AnrDc64` and `dmi.bin` untouched.

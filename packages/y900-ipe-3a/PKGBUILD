@@ -5,9 +5,9 @@
 # y900-ipe-assets.tar.zst; ife980-ipe-hw and ipe-rotate-jpeg are built from
 # vendored sources here.
 pkgname=y900-ipe-3a
-pkgver=0.3.7
-pkgrel=6
-pkgdesc='Y900 Qualcomm IPE still capture and persistent preview provider (downstream camera modules, tuned HWL, dynamic IQ/TF241, opt-in Stock 3A worker, P2 tuning/EEPROM/AE_BG64/CAF_SEQ)'
+pkgver=0.3.8
+pkgrel=1
+pkgdesc='Y900 Qualcomm IPE still capture and persistent preview provider (dynamic VBLANK + still long-exposure swap, high-ISO IQ, P2 tuning/EEPROM defaults, opt-in dynamic ANR142/Stock 3A/TF241)'
 arch=('aarch64')
 url='local://y900-ipe-3a'
 license=('GPL-2.0-only' 'proprietary')
@@ -36,6 +36,9 @@ source=(
   'y900_fd_calib.h'
   'iq_patch.c'
   'iq_patch.h'
+  'anr142_patch.c'
+  'anr142_patch.h'
+  'y900_anr142_tuning.h'
   'tf241.c'
   'tf241.h'
   'ipe_striping.c'
@@ -50,12 +53,12 @@ source=(
   'y900-stock-3a-bionic-0.3.7.4.tar.zst'
 )
 sha256sums=(
-  '2ae19b9d5562e9830dc3429797a531804a564736eb0db27e6ef4943c47e21bee'
+  '9ee1adf82f635a1d519ba3ab43f044c9c629e1347d4f80d8c0e0aec12dad1ce9'
   '005412cd8b6c82b40c9271b1122c91429afd8741a68de1f4dd6122531205689d'
   'f7e6466a0a91756be123c764503e2cea3d296cc362ba653e24fd062781510ee1'
   'f0250bed17e733512f010aa19228523e6724ac246569b984110f553625c4e570'
-  'c3b10dc59f40a41a9268a37105ed07996f8d7062f4881358029cc318241f0a11'
-  '3446bd790db31001b2acb0c1641dd27b22b0aaa3b751b937fbbee181bc0dac83'
+  'c1d40d2716766f8a94d28bc05aba7c3384785b019c4d2a4340a7d6f7065a60d2'
+  '0a6acc62cfa0270ecfe756bcfa25b2eb9ebf115ddd9b255a1e091f1235434b64'
   'c6f163b85eefabe9498b52c5c5bd7d127e43b99c8ce4c9fe247759f9deb3ce8f'
   'd06864332ddd39f06cc333b19a00112692ecd4c058c784c53eea070603156e34'
   'b2039fa83659d711dfc174b4956250dffe4ff5dfd044ca29d433fb3b29cdfc03'
@@ -64,11 +67,14 @@ sha256sums=(
   'adf988f5f5a4df2e3dedcfc37e45b4180192df9946c11569f57afe51ea7698e6'
   '2ee8bfe01f252c9196c7e11f384d71e95cdd0b6970885d7b2f13b866f081020a'
   '8f38d01d6c77223e34eb20ebd1df1a979e602891125ea96a6558029da3cd6b98'
-  'b8009b3765e936f2893fbefd0c49893ea6aeefbd4209a5addd19af138843a0a5'
-  '2dbeb0eb39caa145831a33a7780dc4156ca830fe453321b7773630d30c77c1e8'
+  '692616e27f79f9106837cd4854428b605198a8096297f8d4722f36e8684f84c0'
+  'eda92d5379cf4421460717adfaae9f9d597ecc4ced956fd2daf7833246208bf6'
   '4199ff03a56a086fb28db0286a39de0081745f58a09197185d6e36f0dbed5cfd'
-  '49838b1aecaf5169c72e432a723d5c5e11ed73ca145c79b760793108cda09596'
-  'd0ceb487366dc670bfc4cf315d5ef2e5a91734aa0a9d4221d16542c728bc1216'
+  '871584cbfec28b2a01d854584ba2753d779bcbc7a9af2eb9d2b6d481170c98e0'
+  '024baa437fb3e39041adde1a67e2581e2a3eb62a4e8988665b9738e2b4b12621'
+  'c37135a9f65d8c66d489e1c98ce6a0dd4e3aed80b70d9e1d0c1b50d62981d54c'
+  'edcfd06190de7937adb92d80e62490f06d970d7728f602099d0248add549ab29'
+  'a70653744f79c1818bbc8153ca00efb0d47a0b402273b773d612c4b2c9ad84db'
   'b67dbb7a2a8a4a80571ab63cc5fa34d5395e1da5dfbe4705dbd4c198be3c7dbe'
   '79b52bb42aef11203c0745d5ea479f2a20ca1ac885523471f23eb199037e7dc1'
   '865be67fc19f837263b6afdaa8481881194f0ec52292599b592f681c854f4b2c'
@@ -90,7 +96,7 @@ build() {
   cc -O2 -Wall -Wextra -Iuapi -DIPE_3A_NO_MAIN \
     ife980-ipe-hw.c ipe_still_crop.c ipe_provider.c ipe_pkg.c fd_gpu.c ipe_3a.c \
     stock_3a_client.c y900_eeprom_parse.c \
-    iq_patch.c tf241.c ipe_striping.c \
+    iq_patch.c anr142_patch.c tf241.c ipe_striping.c \
     -o ife980-ipe-hw -lturbojpeg -lm -ldl -pthread
   cc -O2 -Wall -Wextra ipe-rotate-jpeg.c -o ipe-rotate-jpeg -lturbojpeg
 }
@@ -105,7 +111,7 @@ package() {
   install -m644 ife980-ipe-hw.c ipe_still_crop.c ipe_still_crop.h ipe_provider.c ipe_provider.h ipe_pkg.c ipe_pkg.h \
     fd_gpu.c fd_gpu.h ipe_3a.c ipe_3a_lib.h y900_fd_calib.h \
     stock_3a_ipc.h stock_3a_client.c y900_p2_tuning.h y900_eeprom_parse.h y900_eeprom_parse.c \
-    iq_patch.c iq_patch.h tf241.c tf241.h ipe_striping.c ipe_striping.h \
+    iq_patch.c iq_patch.h anr142_patch.c anr142_patch.h y900_anr142_tuning.h tf241.c tf241.h ipe_striping.c ipe_striping.h \
     -t "$pkgdir/usr/share/y900-ipe-3a/src"
   install -m644 uapi/media/*.h "$pkgdir/usr/share/y900-ipe-3a/uapi/media"
   install -Dm644 README.md "$pkgdir/usr/share/doc/y900-ipe-3a/README.md"

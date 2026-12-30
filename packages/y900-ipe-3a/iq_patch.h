@@ -92,6 +92,7 @@ struct ipe_iq_dyn_params {
     float ce121_u;            /* CE121 U gain (1.0 = neutral 0x80) */
     float ce121_v;            /* CE121 V gain (1.0 = neutral 0x80) */
     float hnr_scale;          /* HNR111 strength multiplier vs frozen HWL */
+    float hnr_floor;          /* HNR111 additive shadow floor for low LUT entries */
     float asf_scale;          /* ASF352 sharpen gain multiplier vs frozen HWL */
     float ltm_scale;          /* LTM203 sel6/7 curve multiplier vs frozen HWL */
     int   anr_full_patch;     /* 1: explicitly patch AnrFull (always preserves 0x4900=1 guard) */
@@ -116,6 +117,9 @@ int ipe_iq_patch_ce121_gain(const struct ipe_iq_index *idx, uint8_t *streams,
                             float u1, float v1, float u2, float v2);
 int ipe_iq_patch_hnr111_strength(const struct ipe_iq_index *idx, uint8_t *streams,
                                  const uint8_t *orig_streams, float scale);
+int ipe_iq_patch_hnr111_strength_floor(const struct ipe_iq_index *idx, uint8_t *streams,
+                                       const uint8_t *orig_streams, float scale,
+                                       float floor_add);
 int ipe_iq_patch_asf352_gain(const struct ipe_iq_index *idx, uint8_t *streams,
                              const uint8_t *orig_streams, float gain_scale,
                              int set_tp, uint32_t tp_val);

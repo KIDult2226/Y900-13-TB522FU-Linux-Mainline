@@ -613,6 +613,158 @@ static int compute_vblank_for_exp(int cur_exp_max, int cur_vb, int target_lines,
                        (double)vb_min, (double)vb_max);
 }
 
+/* Compute the VBLANK value for either expanding or shrinking exp_max. */
+static int compute_vblank_target(int cur_exp_max, int cur_vb, int target_lines,
+                                 int vb_min, int vb_max)
+{
+    return (int)clampd((double)cur_vb + ((double)target_lines - (double)cur_exp_max),
+                       (double)vb_min, (double)vb_max);
+}
+
+/* Floor an exposure limit to the largest 10 ms (50 Hz half-cycle) multiple
+ * fitting within min(max_lines, exp_max). */
+static int snap_still_exp_half_cycle(int max_lines, double line_us,
+                                     int exp_min, int exp_max)
+{
+    int lim = max_lines < exp_max ? max_lines : exp_max;
+    if (lim < exp_min)
+        lim = exp_min;
+    if (line_us <= 0.0)
+        return lim;
+    double lim_us = (double)lim * line_us;
+    if (lim_us < 10000.0)
+        return lim;
+    /* Add half a line to tolerate lround() truncation of exact 10 ms multiples
+     * (e.g. 100 ms on sc820acs: 7727 * 12.9412 = 99996.65 us). */
+    int half = (int)floor((lim_us + 0.5 * line_us) / 10000.0);
+    if (half < 1)
+        half = 1;
+    int snapped = (int)lround((half * 10000.0) / line_us);
+    if (snapped > lim)
+        snapped = (half > 1) ? (int)lround(((half - 1) * 10000.0) / line_us) : lim;
+    return (int)clampd((double)snapped, (double)exp_min, (double)exp_max);
+}
+
+/* Gain-aware IFE980 GLUT160 shadow lift ceiling to avoid amplifying noise. */
+static double compute_lift_cap(double gain_x, double y_mean, double y_target)
+{
+    double gx = (isfinite(gain_x) && gain_x > 1.0) ? gain_x : 1.0;
+    double cap = (gx <= 2.0) ? 0.55
+                             : clampd(0.55 - 0.11 * log2(gx / 2.0), 0.18, 0.55);
+    if (gx >= 8.0 && y_target > 0.0 && y_mean < 0.75 * y_target)
+        cap = fmin(cap, 0.18);
+    return cap;
+}
+
+static double resolve_preview_max_exp_ms(void)
+{
+    const char *s = getenv("Y900_IPE_PREVIEW_MAX_EXP_MS");
+    if (!s || !*s)
+        return 66.7;
+    char *end = NULL;
+    double v = strtod(s, &end);
+    if (end == s || !end || *end != '\0' || !isfinite(v) || v <= 0.0)
+        return 66.7;
+    return clampd(v, 33.3, 250.0);
+}
+
+static double resolve_still_max_exp_ms(const char *sensor_name)
+{
+    double def = (sensor_name && !strcmp(sensor_name, "ov13b10")) ? 125.0 : 100.0;
+    const char *s = getenv("Y900_IPE_STILL_MAX_EXP_MS");
+    if (!s || !*s)
+        return def;
+    char *end = NULL;
+    double v = strtod(s, &end);
+    if (end == s || !end || *end != '\0' || !isfinite(v))
+        return def;
+    if (v <= 0.0)
+        return 0.0;
+    return clampd(v, 33.3, 500.0);
+}
+
+static double vblank_tier_target_ms(int tier, double preview_max_ms)
+{
+    if (tier <= 0)
+        return 33.3;
+    if (tier == 1)
+        return 50.0;
+    return preview_max_ms > 50.0 ? preview_max_ms : 50.0;
+}
+
+/* Dynamic preview VBLANK tier selector with hysteresis:
+ *   Tier 0 (33.3 ms, ~30 fps): shrink when exp <= 30 ms and gain_x <= 1.25x.
+ *   Tier 1 (50.0 ms, ~20 fps): default/mid tier (33.3 < exp <= 50 or gain >= 1.8x).
+ *   Tier 2 (preview_max_ms, ~15 fps): expand when exp >= 48 ms and gain >= 5.5x;
+ *          shrink back to Tier 1 only when gain_x <= 3.5x. */
+static int select_vblank_tier(int cur_tier, double target_exp_ms,
+                              double gain_x, double preview_max_ms)
+{
+    int allow_t2 = (preview_max_ms > 50.5);
+    if (cur_tier <= 0) {
+        if (allow_t2 && target_exp_ms >= 48.0 && gain_x >= 5.5)
+            return 2;
+        if (target_exp_ms > 33.3 || gain_x >= 1.8)
+            return 1;
+        return 0;
+    }
+    if (cur_tier == 1) {
+        if (target_exp_ms <= 30.0 && gain_x <= 1.25)
+            return 0;
+        if (allow_t2 && target_exp_ms >= 48.0 && gain_x >= 5.5)
+            return 2;
+        return 1;
+    }
+    /* cur_tier >= 2 */
+    if (!allow_t2 || gain_x <= 3.5)
+        return 1;
+    return 2;
+}
+
+/* Pure calculation for still-capture equivalent long-exposure / lower-gain swap.
+ * Returns 1 if a lower-gain swap should be applied, 0 otherwise. */
+static int compute_still_exp_swap(int cur_exp, int cur_gain, int cur_exp_max,
+                                  int exp_min, int gain_min, int gain_max,
+                                  int gain_unity, int cur_vb, int vb_min, int vb_max,
+                                  double line_us, double still_max_ms,
+                                  int *out_vb, int *out_exp, int *out_gain,
+                                  double *out_exp_ms, double *out_gain_x)
+{
+    if (still_max_ms <= 0.0 || line_us <= 0.0 || gain_unity <= 0 || cur_exp <= 0)
+        return 0;
+    double cur_gain_x = (double)cur_gain / (double)gain_unity;
+    double cur_exp_ms = (double)cur_exp * line_us / 1000.0;
+    if (cur_gain_x <= 2.2 || cur_exp_ms >= still_max_ms)
+        return 0;
+    double min_gx = (double)gain_min / (double)gain_unity;
+    double max_gx = (double)gain_max / (double)gain_unity;
+    double total_exp = (double)cur_exp * cur_gain_x;
+    int max_lines = (int)lround(still_max_ms * 1000.0 / line_us);
+    int energy_lines = (int)lround(clampd(total_exp / fmax(1e-6, min_gx),
+                                          (double)exp_min, (double)max_lines));
+    int target_lines = max_lines < energy_lines ? max_lines : energy_lines;
+    int new_vb = compute_vblank_for_exp(cur_exp_max, cur_vb, target_lines,
+                                        vb_min, vb_max);
+    int new_exp_max = cur_exp_max + (new_vb - cur_vb);
+    if (new_exp_max < exp_min)
+        new_exp_max = exp_min;
+    int still_exp = snap_still_exp_half_cycle(target_lines, line_us,
+                                              exp_min, new_exp_max);
+    if (still_exp <= cur_exp)
+        return 0;
+    double still_gx = clampd(total_exp / fmax(1.0, (double)still_exp), min_gx, max_gx);
+    int still_gain = (int)lround(clampd(still_gx * (double)gain_unity,
+                                        (double)gain_min, (double)gain_max));
+    if (still_gain >= cur_gain)
+        return 0;
+    if (out_vb) *out_vb = new_vb;
+    if (out_exp) *out_exp = still_exp;
+    if (out_gain) *out_gain = still_gain;
+    if (out_exp_ms) *out_exp_ms = (double)still_exp * line_us / 1000.0;
+    if (out_gain_x) *out_gain_x = (double)still_gain / (double)gain_unity;
+    return 1;
+}
+
 static int32_t s12(double v)
 {
     long r = lround(clampd(v, -2048.0, 2047.0));
@@ -928,7 +1080,7 @@ static bool program_lsc(int vfe_fd, int lsc_idx)
 static void update_abf(int vfe_fd, double gain_x, int *last_abf)
 {
     int abf = g_fixed_abf >= 0 ? g_fixed_abf :
-              (int)lround(clampd(12.0 + 2.5 * gain_x, 14.0, 52.0));
+              (int)lround(clampd(14.0 + 4.2 * gain_x, 14.0, 78.0));
     abf = (int)clampd(abf, 0.0, 100.0);
     if (*last_abf < 0 || abs(abf - *last_abf) >= 4 || g_fixed_abf >= 0) {
         if (set_ctrl(vfe_fd, CID_ABF451_STRENGTH, abf))
@@ -1086,6 +1238,13 @@ struct a3_state {
     int last_abf;
     uint64_t frame;
     double last_ae_write_ms;
+    /* 0.3.8 dynamic preview VBLANK state */
+    int vb_min, vb_max, cur_vb, vb_valid;
+    int vb_tier;
+    int dyn_vblank_en;
+    double preview_max_exp_ms;
+    uint64_t last_vb_frame;
+    double last_vb_ms;
     double weights[256];
     uint32_t stats[AE_BG_CELLS * AE_BG_WORDS_PER_CELL];
     /* 0.3.7 Stock 3A worker RPC state */
@@ -1859,26 +2018,47 @@ static void a3_init(struct a3_state *a, int sensor_fd, int vfe_fd)
         a->gain_max = mx >= a->gain_min ? mx : a->gain_max;
     }
     /* Extend VTS when the sensor's default exposure ceiling is below the
-     * requested low-light exposure (e.g. SC820ACS 20fps VTS=3867 lines). */
-    if (g_max_exp_ms > 0.0) {
+     * requested low-light exposure (e.g. SC820ACS 20fps VTS=3867 lines).
+     * Keep pre-STREAMON VBLANK at 50.0 ms for cold-start stability. */
+    a->dyn_vblank_en = env_flag_default("Y900_IPE_DYN_VBLANK", 1);
+    a->preview_max_exp_ms = resolve_preview_max_exp_ms();
+    {
         int vmn, vmx, vdf, vcur;
         if (query_range(sensor_fd, CID_VBLANK_ID, &vmn, &vmx, &vdf) &&
             get_ctrl(sensor_fd, CID_VBLANK_ID, &vcur)) {
-            int target = (int)lround(g_max_exp_ms * 1000.0 / a->line_us);
-            if (target > a->exp_max) {
-                int new_vb = compute_vblank_for_exp(a->exp_max, vcur, target,
-                                                    vmn, vmx);
-                if (new_vb > vcur &&
-                    set_ctrl(sensor_fd, CID_VBLANK_ID, new_vb)) {
-                    if (query_range(sensor_fd, CID_EXPOSURE_ID, &mn, &mx, &df) &&
-                        mx >= a->exp_min)
-                        a->exp_max = mx;
-                    printf("extend exposure vblank=%d..%d cur->%d exp_max=%d target=%.1fms\n",
-                           vmn, vmx, new_vb, a->exp_max, g_max_exp_ms);
+            a->vb_min = vmn;
+            a->vb_max = vmx;
+            a->cur_vb = vcur;
+            a->vb_valid = 1;
+            if (g_max_exp_ms > 0.0) {
+                int target = (int)lround(g_max_exp_ms * 1000.0 / a->line_us);
+                if (target > a->exp_max) {
+                    int new_vb = compute_vblank_for_exp(a->exp_max, vcur, target,
+                                                        vmn, vmx);
+                    if (new_vb > vcur &&
+                        set_ctrl(sensor_fd, CID_VBLANK_ID, new_vb)) {
+                        a->cur_vb = new_vb;
+                        if (query_range(sensor_fd, CID_EXPOSURE_ID, &mn, &mx, &df) &&
+                            mx >= a->exp_min)
+                            a->exp_max = mx;
+                        printf("extend exposure vblank=%d..%d cur->%d exp_max=%d target=%.1fms\n",
+                               vmn, vmx, new_vb, a->exp_max, g_max_exp_ms);
+                    }
                 }
             }
         }
     }
+    {
+        double init_exp_max_ms = (double)a->exp_max * a->line_us / 1000.0;
+        if (init_exp_max_ms <= 35.0)
+            a->vb_tier = 0;
+        else if (init_exp_max_ms <= 55.0)
+            a->vb_tier = 1;
+        else
+            a->vb_tier = 2;
+    }
+    a->last_vb_frame = 0;
+    a->last_vb_ms = mono_ms();
     int v = a->gain_min;
     if (!get_ctrl(sensor_fd, CID_ANALOGUE_GAIN_ID, &v))
         v = a->gain_min;
@@ -1924,8 +2104,8 @@ static void a3_init(struct a3_state *a, int sensor_fd, int vfe_fd)
     a->bls_base_q10[0] = a->bls_base_q10[1] = a->bls_base_q10[2] = a->bls_base_q10[3] = 1024u;
     a->frame = 0;
     a->last_ae_write_ms = 0.0;
-    a->p2_en = env_flag_default("Y900_IPE_P2_TUNING", 0);
-    a->eep_en = env_flag_default("Y900_IPE_EEPROM", 0);
+    a->p2_en = env_flag_default("Y900_IPE_P2_TUNING", 1);
+    a->eep_en = env_flag_default("Y900_IPE_EEPROM", 1);
     a->bg64_en = env_flag_default("Y900_IPE_AE_BG64", 0);
     a->stock3a_en = env_flag_default("Y900_IPE_STOCK_3A", 0);
     a->p2_caps = probe_p2_caps(vfe_fd);
@@ -1952,11 +2132,13 @@ static void a3_init(struct a3_state *a, int sensor_fd, int vfe_fd)
     }
 
     printf("y900-ipe-3a: init y_target=%.1f linear_gamma152=%d bayer_wb=%d bayer_wb_post=%d "
-           "stock_3a=%d p2_tuning=%d eeprom=%d ae_bg64=%d p2_caps=0x%x\n",
+           "stock_3a=%d p2_tuning=%d eeprom=%d ae_bg64=%d p2_caps=0x%x "
+           "dyn_vblank=%d preview_max_exp_ms=%.1f vb_tier=%d vb=%d\n",
            g_y_target, linear_gamma152_active(),
            env_flag_default("Y900_IPE_BAYER_WB", 1),
            env_flag_default("Y900_IPE_BAYER_WB_POST", 0),
-           a->stock3a_en, a->p2_en, a->eep_en, a->bg64_en, a->p2_caps);
+           a->stock3a_en, a->p2_en, a->eep_en, a->bg64_en, a->p2_caps,
+           a->dyn_vblank_en, a->preview_max_exp_ms, a->vb_tier, a->cur_vb);
     fflush(stdout);
 
     if (!g_calib_enabled)
@@ -2021,6 +2203,196 @@ a3_reapply(struct a3_state *a, int sensor_fd, int vfe_fd)
     if (g_ae_enabled &&
         !set_exp_gain_cooldown(sensor_fd, a->cur_exp, a->cur_gain))
         fprintf(stderr, "warn: exposure/gain reapply failed\n");
+}
+
+struct vblank_io {
+    bool (*set_vblank)(void *ctx, int vb);
+    bool (*query_exp_max)(void *ctx, int *out_max);
+    bool (*set_exp_gain)(void *ctx, int exp, int gain);
+};
+
+static bool vblank_io_set_vb(void *ctx, int vb)
+{
+    return set_ctrl(*(int *)ctx, CID_VBLANK_ID, vb);
+}
+
+static bool vblank_io_query_exp_max(void *ctx, int *out_max)
+{
+    int mn = 0, mx = 0, df = 0;
+    if (!query_range(*(int *)ctx, CID_EXPOSURE_ID, &mn, &mx, &df))
+        return false;
+    *out_max = mx;
+    return true;
+}
+
+static bool vblank_io_set_eg(void *ctx, int exp, int gain)
+{
+    return set_exp_gain_cooldown(*(int *)ctx, exp, gain);
+}
+
+static int a3_preview_ceil_exp_lines(const struct a3_state *a)
+{
+    if (!a->dyn_vblank_en || !a->vb_valid || a->line_us <= 0.0)
+        return a->exp_max;
+    int max_lines = (int)lround(a->preview_max_exp_ms * 1000.0 / a->line_us);
+    int hw_max_lines = a->exp_max + (a->vb_max - a->cur_vb);
+    if (max_lines > hw_max_lines)
+        max_lines = hw_max_lines;
+    return max_lines > a->exp_max ? max_lines : a->exp_max;
+}
+
+static bool a3_vblank_cooldown_ready(const struct a3_state *a, double now_ms)
+{
+    return a->dyn_vblank_en && a->vb_valid && a->line_us > 0.0 &&
+           a->frame >= a->last_vb_frame + 12u &&
+           (now_ms - a->last_vb_ms) >= 600.0;
+}
+
+static int a3_eval_want_tier(const struct a3_state *a, int target_exp_lines, int new_gain)
+{
+    if (!a->dyn_vblank_en || !a->vb_valid || a->line_us <= 0.0 || a->gain_unity <= 0)
+        return a->vb_tier;
+    double min_g = (double)a->gain_min / (double)a->gain_unity;
+    double max_g = (double)a->gain_max / (double)a->gain_unity;
+    double total_exp = (double)target_exp_lines * ((double)new_gain / (double)a->gain_unity);
+    int eval_exp_cur = target_exp_lines < a->exp_max ? target_exp_lines : a->exp_max;
+    double eval_gain_x = clampd(total_exp / fmax(1.0, (double)eval_exp_cur), min_g, max_g);
+    double eval_exp_ms = (double)target_exp_lines * a->line_us / 1000.0;
+    return select_vblank_tier(a->vb_tier, eval_exp_ms, eval_gain_x, a->preview_max_exp_ms);
+}
+
+static int calc_gain_for_exp(const struct a3_state *a, double total_exp, int exp_lines)
+{
+    double min_g = (double)a->gain_min / (double)a->gain_unity;
+    double max_g = (double)a->gain_max / (double)a->gain_unity;
+    double gx = clampd(total_exp / fmax(1.0, (double)exp_lines), min_g, max_g);
+    return (int)lround(clampd(gx * (double)a->gain_unity,
+                              (double)a->gain_min, (double)a->gain_max));
+}
+
+/* Enforce VBLANK/exposure ordering:
+ *   Expand: write VBLANK first -> re-query exp_max -> write EXPOSURE + GAIN.
+ *   Shrink: write lower EXPOSURE + GAIN first -> write smaller VBLANK -> re-query exp_max. */
+static bool a3_set_vblank_and_exp_gain_io(struct a3_state *a,
+                                          const struct vblank_io *io, void *ctx,
+                                          int target_exp_lines, int new_gain,
+                                          double now_ms, bool *out_wrote_eg)
+{
+    if (out_wrote_eg)
+        *out_wrote_eg = false;
+    if (!a || !io || a->gain_unity <= 0)
+        return false;
+    double min_g = (double)a->gain_min / (double)a->gain_unity;
+    double total_exp = (double)target_exp_lines * ((double)new_gain / (double)a->gain_unity);
+
+    if (a->dyn_vblank_en && a->vb_valid && a->line_us > 0.0 &&
+        a3_vblank_cooldown_ready(a, now_ms)) {
+        int want_tier = a3_eval_want_tier(a, target_exp_lines, new_gain);
+        if (want_tier != a->vb_tier) {
+            double tier_ms = vblank_tier_target_ms(want_tier, a->preview_max_exp_ms);
+            int tier_lines = (int)lround(tier_ms * 1000.0 / a->line_us);
+            int target_vb = compute_vblank_target(a->exp_max, a->cur_vb,
+                                                  tier_lines, a->vb_min, a->vb_max);
+            if (want_tier > a->vb_tier && target_vb > a->cur_vb) {
+                if (io->set_vblank(ctx, target_vb)) {
+                    a->cur_vb = target_vb;
+                    a->vb_tier = want_tier;
+                    a->last_vb_frame = a->frame;
+                    a->last_vb_ms = now_ms;
+                    int qmax = a->exp_max;
+                    if (io->query_exp_max(ctx, &qmax) && qmax >= a->exp_min)
+                        a->exp_max = qmax;
+                    int want_exp = (int)lround(clampd(total_exp / fmax(1e-6, min_g),
+                                                      (double)a->exp_min,
+                                                      (double)a->exp_max));
+                    int final_exp = snap_exp_half_cycle(want_exp, a->line_us,
+                                                        a->exp_min, a->exp_max);
+                    int final_gain = calc_gain_for_exp(a, total_exp, final_exp);
+                    bool ok = io->set_exp_gain(ctx, final_exp, final_gain);
+                    if (ok) {
+                        a->cur_exp = final_exp;
+                        a->cur_gain = final_gain;
+                        if (out_wrote_eg) *out_wrote_eg = true;
+                    }
+                    return ok;
+                }
+            } else if (want_tier < a->vb_tier && target_vb < a->cur_vb) {
+                int safe_max = a->exp_max + (target_vb - a->cur_vb);
+                if (safe_max < a->exp_min) safe_max = a->exp_min;
+                if (safe_max > a->exp_max) safe_max = a->exp_max;
+                int final_exp = (int)clampd((double)target_exp_lines,
+                                            (double)a->exp_min, (double)safe_max);
+                final_exp = snap_exp_half_cycle(final_exp, a->line_us,
+                                                a->exp_min, safe_max);
+                int final_gain = (final_exp != target_exp_lines)
+                    ? calc_gain_for_exp(a, total_exp, final_exp)
+                    : new_gain;
+                if (!io->set_exp_gain(ctx, final_exp, final_gain))
+                    return false;
+                a->cur_exp = final_exp;
+                a->cur_gain = final_gain;
+                if (out_wrote_eg) *out_wrote_eg = true;
+                if (io->set_vblank(ctx, target_vb)) {
+                    a->cur_vb = target_vb;
+                    a->vb_tier = want_tier;
+                    a->last_vb_frame = a->frame;
+                    a->last_vb_ms = now_ms;
+                    int qmax = a->exp_max;
+                    if (io->query_exp_max(ctx, &qmax) && qmax >= a->exp_min)
+                        a->exp_max = qmax;
+                    if (a->exp_max < a->cur_exp) {
+                        int adj_exp = a->exp_max;
+                        int adj_gain = calc_gain_for_exp(a, total_exp, adj_exp);
+                        if (io->set_exp_gain(ctx, adj_exp, adj_gain)) {
+                            a->cur_exp = adj_exp;
+                            a->cur_gain = adj_gain;
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+    }
+
+    int final_exp = (int)clampd((double)target_exp_lines,
+                                (double)a->exp_min, (double)a->exp_max);
+    final_exp = snap_exp_half_cycle(final_exp, a->line_us,
+                                    a->exp_min, a->exp_max);
+    int final_gain = (final_exp != target_exp_lines)
+        ? calc_gain_for_exp(a, total_exp, final_exp)
+        : new_gain;
+    if (final_exp == a->cur_exp && final_gain == a->cur_gain)
+        return true;
+    bool ok = io->set_exp_gain(ctx, final_exp, final_gain);
+    if (ok) {
+        a->cur_exp = final_exp;
+        a->cur_gain = final_gain;
+        if (out_wrote_eg) *out_wrote_eg = true;
+    }
+    return ok;
+}
+
+static bool a3_set_vblank_and_exp_gain(struct a3_state *a, int sensor_fd,
+                                       int target_exp_lines, int new_gain)
+{
+    static const struct vblank_io k_io = {
+        .set_vblank = vblank_io_set_vb,
+        .query_exp_max = vblank_io_query_exp_max,
+        .set_exp_gain = vblank_io_set_eg,
+    };
+    int old_tier = a->vb_tier, old_vb = a->cur_vb;
+    bool wrote_eg = false;
+    bool ok = a3_set_vblank_and_exp_gain_io(a, &k_io, &sensor_fd,
+                                            target_exp_lines, new_gain,
+                                            mono_ms(), &wrote_eg);
+    if (a->vb_tier != old_tier || a->cur_vb != old_vb) {
+        double gx = a->gain_unity > 0 ? (double)a->cur_gain / (double)a->gain_unity : 1.0;
+        fprintf(stderr,
+                "y900-ipe-3a: vblank tier %d -> %d (vb %d -> %d, exp_max=%d, exp=%d, gain=%.2fx)\n",
+                old_tier, a->vb_tier, old_vb, a->cur_vb,
+                a->exp_max, a->cur_exp, gx);
+    }
+    return ok && wrote_eg;
 }
 
 static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
@@ -2100,9 +2472,10 @@ static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
             double now = mono_ms();
             if (g_ae_enabled && !g_ae_hold && (sresp.flags & 0x1u) &&
                 sresp.exp_ns > 0u && (now - a->last_ae_write_ms) >= 100.0) {
+                int ceil_exp = a3_preview_ceil_exp_lines(a);
                 int new_exp = (int)lround((double)sresp.exp_ns / (a->line_us * 1000.0));
-                new_exp = (int)clampd((double)new_exp, (double)a->exp_min, (double)a->exp_max);
-                new_exp = snap_exp_half_cycle(new_exp, a->line_us, a->exp_min, a->exp_max);
+                new_exp = (int)clampd((double)new_exp, (double)a->exp_min, (double)ceil_exp);
+                new_exp = snap_exp_half_cycle(new_exp, a->line_us, a->exp_min, ceil_exp);
                 int new_gain = a->cur_gain;
                 uint16_t q10[4];
                 double new_isp_dg = 1.0;
@@ -2119,14 +2492,13 @@ static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
                 }
                 bool sensor_chg = (new_exp != a->cur_exp || new_gain != a->cur_gain);
                 bool dg_chg = fabs(new_isp_dg - a->cur_isp_dg) >= 0.01;
-                if (sensor_chg || dg_chg) {
-                    bool ok_s = !sensor_chg ||
-                                set_exp_gain_cooldown(sensor_fd, new_exp, new_gain);
-                    if (ok_s) {
-                        a->cur_exp = new_exp;
-                        a->cur_gain = new_gain;
+                bool vb_chg = a3_vblank_cooldown_ready(a, now) &&
+                              a3_eval_want_tier(a, new_exp, new_gain) != a->vb_tier;
+                if (sensor_chg || dg_chg || vb_chg) {
+                    bool ok_s = (sensor_chg || vb_chg) &&
+                                a3_set_vblank_and_exp_gain(a, sensor_fd, new_exp, new_gain);
+                    if (ok_s)
                         a->last_ae_write_ms = now;
-                    }
                     if ((a->p2_caps & P2_CAP_BLS_GAIN) &&
                         (a->p2_en || new_isp_dg > 1.001 || a->cur_isp_dg > 1.001)) {
                         if (program_bls_gain(vfe_fd, q10, a->bls_raw14, a->bls_offset)) {
@@ -2136,12 +2508,14 @@ static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
                     } else {
                         a->cur_isp_dg = 1.0;
                     }
-                    double total_g = ((double)a->cur_gain / a->gain_unity) * a->cur_isp_dg;
-                    if (a->p2_en)
-                        apply_p2_for_gain(a, vfe_fd, total_g, 0);
-                    if (!a->abf_custom_active)
-                        update_abf(vfe_fd, total_g, &a->last_abf);
-                    update_p2_tel_cache(a);
+                    if (ok_s || dg_chg) {
+                        double total_g = ((double)a->cur_gain / a->gain_unity) * a->cur_isp_dg;
+                        if (a->p2_en)
+                            apply_p2_for_gain(a, vfe_fd, total_g, 0);
+                        if (!a->abf_custom_active)
+                            update_abf(vfe_fd, total_g, &a->last_abf);
+                        update_p2_tel_cache(a);
+                    }
                 }
             }
         } else {
@@ -2200,7 +2574,8 @@ static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
         double p50 = fmax(50.0, ys[ae.cell_y_count / 2]);
         double p95 = ys[(ae.cell_y_count * 95) / 100];
         double dr = p95 / p50;
-        double target_lift = clampd(0.08 + (dr - 2.5) * 0.12 + ae.sat_frac * 3.0, 0.05, 0.55);
+        double lift_cap = compute_lift_cap(gain_x, ae.y_mean, g_y_target);
+        double target_lift = clampd(0.08 + (dr - 2.5) * 0.12 + ae.sat_frac * 3.0, 0.05, lift_cap);
         double target_contrast = dr > 3.5 ? 0.10 : 0.16;
         a->cur_lift = 0.80 * a->cur_lift + 0.20 * target_lift;
         a->cur_contrast = 0.80 * a->cur_contrast + 0.20 * target_contrast;
@@ -2218,28 +2593,31 @@ static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
             y_target *= backoff;
         }
         double ratio = y_target / ae.y_mean;
-        if (ratio < 0.94 || ratio > 1.06) {
-            double step = clampd(pow(ratio, 0.5), 0.70, 1.45);
+        bool need_ae = (ratio < 0.94 || ratio > 1.06);
+        bool vb_cd_ok = a3_vblank_cooldown_ready(a, now);
+        if (need_ae || vb_cd_ok) {
+            double step = need_ae ? clampd(pow(ratio, 0.5), 0.70, 1.45) : 1.0;
+            int ceil_exp = a3_preview_ceil_exp_lines(a);
             double total_exp = (double)a->cur_exp * gain_x * step;
-            int new_exp = (int)lround(clampd(total_exp, a->exp_min, a->exp_max));
+            int new_exp = (int)lround(clampd(total_exp, (double)a->exp_min, (double)ceil_exp));
             new_exp = snap_exp_half_cycle(new_exp, a->line_us,
-                                          a->exp_min, a->exp_max);
+                                          a->exp_min, ceil_exp);
             double min_g = (double)a->gain_min / a->gain_unity;
             double max_g = (double)a->gain_max / a->gain_unity;
             double new_gx = clampd(total_exp / fmax(1.0, (double)new_exp), min_g, max_g);
             int new_gain = (int)lround(clampd(new_gx * a->gain_unity,
-                                              a->gain_min, a->gain_max));
-            if ((new_exp != a->cur_exp || new_gain != a->cur_gain) &&
-                set_exp_gain_cooldown(sensor_fd, new_exp, new_gain)) {
-                a->cur_exp = new_exp;
-                a->cur_gain = new_gain;
-                a->last_ae_write_ms = now;
-                double total_g = ((double)a->cur_gain / a->gain_unity) * a->cur_isp_dg;
-                if (a->p2_en)
-                    apply_p2_for_gain(a, vfe_fd, total_g, 0);
-                if (!a->abf_custom_active)
-                    update_abf(vfe_fd, total_g, &a->last_abf);
-                update_p2_tel_cache(a);
+                                              (double)a->gain_min, (double)a->gain_max));
+            bool vb_chg = vb_cd_ok && (a3_eval_want_tier(a, new_exp, new_gain) != a->vb_tier);
+            if ((need_ae && (new_exp != a->cur_exp || new_gain != a->cur_gain)) || vb_chg) {
+                if (a3_set_vblank_and_exp_gain(a, sensor_fd, new_exp, new_gain)) {
+                    a->last_ae_write_ms = now;
+                    double total_g = ((double)a->cur_gain / a->gain_unity) * a->cur_isp_dg;
+                    if (a->p2_en)
+                        apply_p2_for_gain(a, vfe_fd, total_g, 0);
+                    if (!a->abf_custom_active)
+                        update_abf(vfe_fd, total_g, &a->last_abf);
+                    update_p2_tel_cache(a);
+                }
             }
         }
     }
@@ -2251,13 +2629,13 @@ static void a3_step(struct a3_state *a, int sensor_fd, int vfe_fd, bool verbose)
         printf("frame=%llu y=%.1f sat=%.4f exp=%d gain=%d (%.2fx) "
                "awb=%.3f/%.3f awb_cells=%.0f ct=%.0f lsc=%d lift=%.2f contrast=%.2f "
                "y_target=%.1f linear_gamma152=%d bayer_wb=%d "
-               "src=%s ag=%.2fx isp_dg=%.2fx stock_rc=%d\n",
+               "src=%s ag=%.2fx isp_dg=%.2fx stock_rc=%d vb=%d vb_tier=%d\n",
                (unsigned long long)a->frame, ae.y_mean, ae.sat_frac,
                a->cur_exp, a->cur_gain, log_ag * a->cur_isp_dg,
                a->cur_r, a->cur_b, ae.awb_w, a->cur_ct, a->cur_lsc,
                a->cur_lift, a->cur_contrast, g_y_target, linear_gamma152_active(),
                env_flag_default("Y900_IPE_BAYER_WB", 1),
-               src, log_ag, a->cur_isp_dg, stock_rc);
+               src, log_ag, a->cur_isp_dg, stock_rc, a->cur_vb, a->vb_tier);
         fflush(stdout);
     }
 }
@@ -2296,6 +2674,40 @@ static void rotate180_nv12(const unsigned char *src, unsigned char *dst,
             d[(w / 2 - 1 - x) * 2 + 1] = s[x * 2 + 1];
         }
     }
+}
+
+struct mock_vb_log {
+    int ops[16];
+    int vals[16];
+    int n;
+    int hw_vb;
+    int hw_exp_max;
+};
+
+static bool __attribute__((unused)) mock_vb_set_vb(void *ctx, int vb)
+{
+    struct mock_vb_log *l = (struct mock_vb_log *)ctx;
+    int delta = vb - l->hw_vb;
+    l->hw_vb = vb;
+    l->hw_exp_max += delta;
+    if (l->n < 16) { l->ops[l->n] = 1; l->vals[l->n] = vb; l->n++; }
+    return true;
+}
+
+static bool __attribute__((unused)) mock_vb_query_max(void *ctx, int *out_max)
+{
+    struct mock_vb_log *l = (struct mock_vb_log *)ctx;
+    *out_max = l->hw_exp_max;
+    if (l->n < 16) { l->ops[l->n] = 2; l->vals[l->n] = *out_max; l->n++; }
+    return true;
+}
+
+static bool __attribute__((unused)) mock_vb_set_eg(void *ctx, int exp, int gain)
+{
+    struct mock_vb_log *l = (struct mock_vb_log *)ctx;
+    (void)gain;
+    if (l->n < 16) { l->ops[l->n] = 3; l->vals[l->n] = exp; l->n++; }
+    return true;
 }
 
 static int __attribute__((unused)) selftest(void)
@@ -2811,6 +3223,160 @@ static int __attribute__((unused)) selftest(void)
         else unsetenv("Y900_IPE_DYN_IQ");
         if (saved_lin) { setenv("Y900_IPE_LINEAR_GAMMA152", saved_lin, 1); free(saved_lin); }
         else unsetenv("Y900_IPE_LINEAR_GAMMA152");
+    }
+    /* 0.3.8: Dynamic VBLANK tiering, hysteresis, cooldown, ordering, still swap, lift cap. */
+    {
+        /* Tier selection & hysteresis (Tier 0=33.3ms, 1=50ms, 2=66.7ms). */
+        if (select_vblank_tier(1, 25.0, 1.0, 66.7) != 0 ||
+            select_vblank_tier(1, 31.0, 1.0, 66.7) != 1 ||
+            select_vblank_tier(1, 28.0, 1.5, 66.7) != 1 ||
+            select_vblank_tier(0, 28.0, 1.5, 66.7) != 0 ||
+            select_vblank_tier(0, 35.0, 1.0, 66.7) != 1 ||
+            select_vblank_tier(0, 30.0, 1.9, 66.7) != 1 ||
+            select_vblank_tier(1, 49.0, 5.4, 66.7) != 1 ||
+            select_vblank_tier(1, 48.0, 5.5, 66.7) != 2 ||
+            select_vblank_tier(2, 60.0, 3.6, 66.7) != 2 ||
+            select_vblank_tier(2, 60.0, 3.5, 66.7) != 1 ||
+            select_vblank_tier(2, 60.0, 1.0, 66.7) != 1 ||
+            select_vblank_tier(1, 60.0, 10.0, 50.0) != 1) {
+            printf("FAIL dyn_vblank tier hysteresis\n");
+            fail++;
+        }
+        /* Ordering mock: expand => SET_VBLANK -> QUERY_EXP_MAX -> SET_EXP_GAIN;
+         * shrink => SET_EXP_GAIN -> SET_VBLANK -> QUERY_EXP_MAX. */
+        struct mock_vb_log log_exp, log_shr;
+        memset(&log_exp, 0, sizeof(log_exp));
+        memset(&log_shr, 0, sizeof(log_shr));
+        static const struct vblank_io k_mock_io = {
+            .set_vblank = mock_vb_set_vb,
+            .query_exp_max = mock_vb_query_max,
+            .set_exp_gain = mock_vb_set_eg,
+        };
+        struct a3_state sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.exp_min = 4; sa.exp_max = 4762; sa.gain_min = 128; sa.gain_max = 1984;
+        sa.gain_unity = 128; sa.line_us = 10.50;
+        sa.vb_min = 100; sa.vb_max = 20000; sa.cur_vb = 1642; sa.vb_valid = 1;
+        sa.vb_tier = 1; sa.dyn_vblank_en = 1; sa.preview_max_exp_ms = 66.7;
+        sa.cur_exp = 4762; sa.cur_gain = 1984; sa.frame = 5; sa.last_vb_frame = 0; sa.last_vb_ms = 1000.0;
+        log_exp.hw_vb = 1642; log_exp.hw_exp_max = 4762;
+        bool wrote = false;
+        /* Cooldown blocked (<12 frames or <600 ms): must NOT call set_vblank (op=1). */
+        a3_set_vblank_and_exp_gain_io(&sa, &k_mock_io, &log_exp, 6352, 1487, 1300.0, &wrote);
+        int saw_vb_cd1 = 0;
+        for (int i = 0; i < log_exp.n; i++) if (log_exp.ops[i] == 1) saw_vb_cd1 = 1;
+        if (saw_vb_cd1 || sa.vb_tier != 1 || sa.cur_vb != 1642 || sa.cur_exp > 4762) {
+            printf("FAIL dyn_vblank cooldown gate (both) n=%d vb=%d tier=%d\n",
+                   log_exp.n, saw_vb_cd1, sa.vb_tier);
+            fail++;
+        }
+        sa.frame = 12;
+        memset(&log_exp, 0, sizeof(log_exp));
+        log_exp.hw_vb = 1642; log_exp.hw_exp_max = 4762;
+        a3_set_vblank_and_exp_gain_io(&sa, &k_mock_io, &log_exp, 6352, 1487, 1599.0, &wrote);
+        int saw_vb_cd2 = 0;
+        for (int i = 0; i < log_exp.n; i++) if (log_exp.ops[i] == 1) saw_vb_cd2 = 1;
+        if (saw_vb_cd2 || sa.vb_tier != 1 || sa.cur_vb != 1642) {
+            printf("FAIL dyn_vblank cooldown gate (time) n=%d vb=%d tier=%d\n",
+                   log_exp.n, saw_vb_cd2, sa.vb_tier);
+            fail++;
+        }
+        sa.frame = 11;
+        memset(&log_exp, 0, sizeof(log_exp));
+        log_exp.hw_vb = 1642; log_exp.hw_exp_max = 4762;
+        a3_set_vblank_and_exp_gain_io(&sa, &k_mock_io, &log_exp, 6352, 1487, 2000.0, &wrote);
+        int saw_vb_cd3 = 0;
+        for (int i = 0; i < log_exp.n; i++) if (log_exp.ops[i] == 1) saw_vb_cd3 = 1;
+        if (saw_vb_cd3 || sa.vb_tier != 1 || sa.cur_vb != 1642) {
+            printf("FAIL dyn_vblank cooldown gate (frames) n=%d vb=%d tier=%d\n",
+                   log_exp.n, saw_vb_cd3, sa.vb_tier);
+            fail++;
+        }
+        /* Cooldown satisfied: expand Tier 1 -> Tier 2. */
+        sa.frame = 12;
+        memset(&log_exp, 0, sizeof(log_exp));
+        log_exp.hw_vb = 1642; log_exp.hw_exp_max = 4762;
+        a3_set_vblank_and_exp_gain_io(&sa, &k_mock_io, &log_exp, 6352, 1487, 1600.0, &wrote);
+        if (log_exp.n != 3 || log_exp.ops[0] != 1 || log_exp.ops[1] != 2 || log_exp.ops[2] != 3 ||
+            sa.vb_tier != 2 || sa.exp_max != 6352 || sa.cur_exp <= 4762 || sa.cur_gain >= 1984) {
+            printf("FAIL dyn_vblank expand order n=%d ops=%d,%d,%d tier=%d exp_max=%d exp=%d gain=%d\n",
+                   log_exp.n, log_exp.ops[0], log_exp.ops[1], log_exp.ops[2],
+                   sa.vb_tier, sa.exp_max, sa.cur_exp, sa.cur_gain);
+            fail++;
+        }
+        /* Shrink Tier 2 -> Tier 1 when gain <= 3.5x. */
+        sa.frame = 24;
+        log_shr.hw_vb = sa.cur_vb; log_shr.hw_exp_max = sa.exp_max;
+        a3_set_vblank_and_exp_gain_io(&sa, &k_mock_io, &log_shr, 6352, 384, 2200.0, &wrote);
+        if (log_shr.n != 3 || log_shr.ops[0] != 3 || log_shr.ops[1] != 1 || log_shr.ops[2] != 2 ||
+            sa.vb_tier != 1 || sa.cur_exp > 4762 || sa.exp_max != 4762) {
+            printf("FAIL dyn_vblank shrink order n=%d ops=%d,%d,%d tier=%d exp_max=%d exp=%d\n",
+                   log_shr.n, log_shr.ops[0], log_shr.ops[1], log_shr.ops[2],
+                   sa.vb_tier, sa.exp_max, sa.cur_exp);
+            fail++;
+        }
+        /* Shrink Tier 1 -> Tier 0 when exp <= 30ms and gain <= 1.25x.
+         * Note: vb_min=100 caps the minimum reachable exp_max at 3220 (33.8 ms). */
+        sa.frame = 36;
+        memset(&log_shr, 0, sizeof(log_shr));
+        log_shr.hw_vb = sa.cur_vb; log_shr.hw_exp_max = sa.exp_max;
+        a3_set_vblank_and_exp_gain_io(&sa, &k_mock_io, &log_shr, 2000, 128, 2800.0, &wrote);
+        if (log_shr.n != 3 || log_shr.ops[0] != 3 || log_shr.ops[1] != 1 || log_shr.ops[2] != 2 ||
+            sa.vb_tier != 0 || sa.cur_vb != sa.vb_min || sa.cur_exp > sa.exp_max || sa.exp_max != 3220) {
+            printf("FAIL dyn_vblank shrink 1->0 n=%d ops=%d,%d,%d tier=%d vb=%d exp_max=%d exp=%d\n",
+                   log_shr.n, log_shr.ops[0], log_shr.ops[1], log_shr.ops[2],
+                   sa.vb_tier, sa.cur_vb, sa.exp_max, sa.cur_exp);
+            fail++;
+        }
+        /* Still exposure swap math: ov13b10 50ms/15.5x -> ~120ms/~6.46x;
+         * sc820acs 50ms/16x -> ~100ms/~8.0x; ov02b10 50ms/15.5x -> ~100ms/~7.75x. */
+        int svb = 0, sexp = 0, sgain = 0;
+        double sexp_ms = 0.0, sgx = 0.0;
+        int sw_ok = compute_still_exp_swap(4762, 1984, 4762, 4, 128, 1984, 128,
+                                           1642, 100, 20000, 10.50, 125.0,
+                                           &svb, &sexp, &sgain, &sexp_ms, &sgx);
+        int svb_sc = 0, sexp_sc = 0, sgain_sc = 0;
+        double sexp_ms_sc = 0.0, sgx_sc = 0.0;
+        int sw_sc = compute_still_exp_swap(3863, 256, 3863, 2, 16, 256, 16,
+                                           1419, 0, 22552, 12.9412, 100.0,
+                                           &svb_sc, &sexp_sc, &sgain_sc, &sexp_ms_sc, &sgx_sc);
+        int svb_ov02 = 0, sexp_ov02 = 0, sgain_ov02 = 0;
+        double sexp_ms_ov02 = 0.0, sgx_ov02 = 0.0;
+        int sw_ov02 = compute_still_exp_swap(1842, 248, 1842, 4, 16, 248, 16,
+                                             627, 0, 20000, 27.151515, 100.0,
+                                             &svb_ov02, &sexp_ov02, &sgain_ov02, &sexp_ms_ov02, &sgx_ov02);
+        int sw_low = compute_still_exp_swap(4762, 256, 4762, 4, 128, 1984, 128,
+                                            1642, 100, 20000, 10.50, 125.0,
+                                            &svb, &sexp, &sgain, &sexp_ms, &sgx);
+        int sw_off = compute_still_exp_swap(4762, 1984, 4762, 4, 128, 1984, 128,
+                                            1642, 100, 20000, 10.50, 0.0,
+                                            &svb, &sexp, &sgain, &sexp_ms, &sgx);
+        if (sw_ok != 1 || fabs(sexp_ms - 120.0) > 0.1 || fabs(sgx - 6.46) > 0.03 ||
+            sw_sc != 1 || fabs(sexp_ms_sc - 100.0) > 0.1 || fabs(sgx_sc - 8.0) > 0.08 ||
+            sw_ov02 != 1 || fabs(sexp_ms_ov02 - 100.0) > 0.1 || fabs(sgx_ov02 - 7.75) > 0.08 ||
+            sw_low != 0 || sw_off != 0) {
+            printf("FAIL still_exp_swap ov13=%d(%.2f/%.3f) sc=%d(%.2f/%.3f) ov02=%d(%.2f/%.3f) low=%d off=%d\n",
+                   sw_ok, sexp_ms, sgx, sw_sc, sexp_ms_sc, sgx_sc,
+                   sw_ov02, sexp_ms_ov02, sgx_ov02, sw_low, sw_off);
+            fail++;
+        } else {
+            printf("PASS dyn_vblank hysteresis/order + still_exp_swap ov13=%.1fms/%.2fx sc=%.1fms/%.2fx ov02=%.1fms/%.2fx\n",
+                   sexp_ms, sgx, sexp_ms_sc, sgx_sc, sexp_ms_ov02, sgx_ov02);
+        }
+        /* High-gain lift cap (<= 0.18 at 15.5x underexposed). */
+        double lc_lo = compute_lift_cap(1.5, 2200.0, 2200.0);
+        double lc_mid = compute_lift_cap(6.46, 2200.0, 2200.0);
+        double lc_hi_ok = compute_lift_cap(15.5, 2200.0, 2200.0);
+        double lc_hi_ue = compute_lift_cap(15.5, 1200.0, 2200.0);
+        if (fabs(lc_lo - 0.55) > 1e-6 || !(lc_mid < 0.40 && lc_mid > 0.30) ||
+            !(lc_hi_ok < 0.25 && lc_hi_ok >= 0.18) || lc_hi_ue > 0.18 + 1e-9) {
+            printf("FAIL compute_lift_cap lo=%.3f mid=%.3f hi=%.3f ue=%.3f\n",
+                   lc_lo, lc_mid, lc_hi_ok, lc_hi_ue);
+            fail++;
+        } else {
+            printf("PASS lift_cap lo=%.2f mid=%.2f hi15.5x=%.2f hi15.5x_ue=%.2f\n",
+                   lc_lo, lc_mid, lc_hi_ok, lc_hi_ue);
+        }
     }
     printf("SELFTEST %s\n", fail ? "FAIL" : "PASS");
     return fail ? 1 : 0;
@@ -3530,14 +4096,142 @@ void y900_ipe_a3_apply_telemetry(const struct ipe_a3_telemetry *t, int vfe_fd)
             program_pdpc_cfg(vfe_fd, g_p2_tel.pdpc_cfg);
         if (g_p2_tel.abf_custom && g_p2_tel.abf_geom_valid &&
             (g_p2_tel.caps & P2_CAP_ABF451_LUT)) {
+            uint32_t d91c = g_p2_tel.abf_d91c;
+            uint32_t d920 = g_p2_tel.abf_d920;
+            const uint32_t *dmi = g_p2_tel.abf_dmi;
+            if (g_p2_tel.p2_en && t->gain_x > 0.0) {
+                const struct y900_p2_sensor_tuning *p2 = p2_tuning_for(g_cal->name);
+                if (p2 && p2->abf && p2->abf_inst_count > 0) {
+                    const struct y900_p2_abf_inst *ainst = &p2->abf[0];
+                    int at = select_abf_tier_idx(ainst, t->gain_x);
+                    d91c = ainst->tiers[at].d91c;
+                    d920 = ainst->tiers[at].d920;
+                    dmi = ainst->tiers[at].dmi_sel1;
+                }
+            }
             replay_abf451_lut_cached(vfe_fd, g_p2_tel.abf_geom,
-                                     g_p2_tel.abf_d860, g_p2_tel.abf_d91c,
-                                     g_p2_tel.abf_d920, g_p2_tel.abf_dmi);
+                                     g_p2_tel.abf_d860, d91c, d920, dmi);
             return;
         }
     }
     int abf_last = -1;
     update_abf(vfe_fd, t->gain_x > 0.0 ? t->gain_x : 1.0, &abf_last);
+}
+
+int y900_ipe_a3_prepare_still_exposure(int sensor_fd, int vfe_fd,
+                                       const struct ipe_a3_telemetry *preview_tel,
+                                       struct ipe_still_exp_saved *saved,
+                                       struct ipe_a3_telemetry *still_tel)
+{
+    (void)vfe_fd;
+    if (saved)
+        memset(saved, 0, sizeof(*saved));
+    if (still_tel && preview_tel)
+        *still_tel = *preview_tel;
+    if (sensor_fd < 0 || !preview_tel || !saved || !still_tel || !g_cal)
+        return 0;
+
+    double still_max_ms = resolve_still_max_exp_ms(g_cal->name);
+    if (still_max_ms <= 0.0 || preview_tel->gain_x <= 2.2 ||
+        preview_tel->exp_ms >= still_max_ms)
+        return 0;
+
+    int exp_min = g_cal->exp_min, exp_max = g_cal->exp_max, exp_def = 0;
+    int gain_min = g_cal->gain_min, gain_max = g_cal->gain_max, gain_def = 0;
+    int vb_min = 0, vb_max = 0, vb_def = 0, cur_vb = 0;
+    int cur_exp = 0, cur_gain = 0;
+    if (!query_range(sensor_fd, CID_EXPOSURE_ID, &exp_min, &exp_max, &exp_def) ||
+        !query_range(sensor_fd, CID_ANALOGUE_GAIN_ID, &gain_min, &gain_max, &gain_def) ||
+        !get_ctrl(sensor_fd, CID_EXPOSURE_ID, &cur_exp) ||
+        !get_ctrl(sensor_fd, CID_ANALOGUE_GAIN_ID, &cur_gain))
+        return 0;
+    bool have_vb = query_range(sensor_fd, CID_VBLANK_ID, &vb_min, &vb_max, &vb_def) &&
+                   get_ctrl(sensor_fd, CID_VBLANK_ID, &cur_vb);
+    if (!have_vb) {
+        vb_min = 0; vb_max = 0; cur_vb = 0;
+    }
+
+    int target_vb = cur_vb, still_exp = cur_exp, still_gain = cur_gain;
+    double still_exp_ms = 0.0, still_gain_x = 0.0;
+    if (!compute_still_exp_swap(cur_exp, cur_gain, exp_max,
+                                exp_min, gain_min, gain_max, g_cal->gain_unity,
+                                cur_vb, vb_min, vb_max, g_cal->line_us, still_max_ms,
+                                &target_vb, &still_exp, &still_gain,
+                                &still_exp_ms, &still_gain_x))
+        return 0;
+
+    saved->valid = 1;
+    saved->vb_saved = have_vb && (target_vb > cur_vb) ? 1 : 0;
+    saved->cur_vb = cur_vb;
+    saved->cur_exp = cur_exp;
+    saved->cur_gain = cur_gain;
+    saved->cur_exp_max = exp_max;
+    saved->cur_exp_ms = (double)cur_exp * g_cal->line_us / 1000.0;
+    saved->cur_gain_x = (double)cur_gain / (double)g_cal->gain_unity;
+
+    /* Expand ordering: write VBLANK FIRST -> re-query exp_max -> write EXP+GAIN. */
+    int eff_exp_max = exp_max;
+    if (saved->vb_saved) {
+        if (!set_ctrl(sensor_fd, CID_VBLANK_ID, target_vb)) {
+            memset(saved, 0, sizeof(*saved));
+            return -errno ? -errno : -EIO;
+        }
+        int mn = 0, mx = 0, df = 0;
+        if (query_range(sensor_fd, CID_EXPOSURE_ID, &mn, &mx, &df) && mx >= exp_min)
+            eff_exp_max = mx;
+    }
+
+    double min_gx = (double)gain_min / (double)g_cal->gain_unity;
+    double max_gx = (double)gain_max / (double)g_cal->gain_unity;
+    double total_exp = (double)cur_exp * saved->cur_gain_x;
+    int max_lines = (int)lround(still_max_ms * 1000.0 / g_cal->line_us);
+    int energy_lines = (int)lround(clampd(total_exp / fmax(1e-6, min_gx),
+                                          (double)exp_min, (double)max_lines));
+    int target_lines = max_lines < energy_lines ? max_lines : energy_lines;
+    still_exp = snap_still_exp_half_cycle(target_lines, g_cal->line_us,
+                                          exp_min, eff_exp_max);
+    still_gain_x = clampd(total_exp / fmax(1.0, (double)still_exp), min_gx, max_gx);
+    still_gain = (int)lround(clampd(still_gain_x * (double)g_cal->gain_unity,
+                                    (double)gain_min, (double)gain_max));
+    still_gain_x = (double)still_gain / (double)g_cal->gain_unity;
+    still_exp_ms = (double)still_exp * g_cal->line_us / 1000.0;
+
+    if (still_exp <= cur_exp || still_gain >= cur_gain) {
+        if (saved->vb_saved)
+            set_ctrl(sensor_fd, CID_VBLANK_ID, cur_vb);
+        memset(saved, 0, sizeof(*saved));
+        return 0;
+    }
+    if (!set_exp_gain_cooldown(sensor_fd, still_exp, still_gain)) {
+        if (saved->vb_saved)
+            set_ctrl(sensor_fd, CID_VBLANK_ID, cur_vb);
+        memset(saved, 0, sizeof(*saved));
+        return -EIO;
+    }
+
+    saved->still_exp_ms = still_exp_ms;
+    saved->still_gain_x = still_gain_x;
+    still_tel->exp_ms = still_exp_ms;
+    still_tel->gain_x = still_gain_x;
+    still_tel->lift = fmin(preview_tel->lift,
+                           compute_lift_cap(still_gain_x, preview_tel->y_mean, g_y_target));
+    fprintf(stderr,
+            "y900-ipe-3a: still exp swap: preview=%.1fms/%.2fx -> still=%.1fms/%.2fx\n",
+            preview_tel->exp_ms, preview_tel->gain_x,
+            still_tel->exp_ms, still_tel->gain_x);
+    return 1;
+}
+
+void y900_ipe_a3_restore_preview_exposure(int sensor_fd,
+                                          const struct ipe_still_exp_saved *saved)
+{
+    if (sensor_fd < 0 || !saved || !saved->valid)
+        return;
+    /* Shrink ordering: restore lower EXPOSURE + GAIN FIRST, then smaller VBLANK. */
+    if (!set_exp_gain_cooldown(sensor_fd, saved->cur_exp, saved->cur_gain))
+        fprintf(stderr, "warn: still preview exp/gain restore failed\n");
+    if (saved->vb_saved && !set_ctrl(sensor_fd, CID_VBLANK_ID, saved->cur_vb))
+        fprintf(stderr, "warn: still preview vblank restore failed\n");
 }
 static const struct ipe_a3_ops y900_ipe_a3_ops_impl = {
     .state_size = sizeof(struct a3_state),

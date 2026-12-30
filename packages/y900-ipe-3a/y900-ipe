@@ -33,7 +33,7 @@ Usage:
   y900-ipe probe-wb-tap <sc820acs|ov13b10|ov02b10>
   y900-ipe load
   y900-ipe unload
-  y900-ipe enable-preview [--no-dyn-iq] [--linear-gamma|--no-linear-gamma] [--no-bayer-wb] [--y-target V] [--tf241|--tf241-force] [--stock-3a|--no-stock-3a] [--p2-tuning|--no-p2-tuning] [--eeprom|--no-eeprom] [--ae-bg64|--no-ae-bg64]
+  y900-ipe enable-preview [--no-dyn-iq] [--linear-gamma|--no-linear-gamma] [--no-bayer-wb] [--y-target V] [--tf241|--tf241-force] [--stock-3a|--no-stock-3a] [--p2-tuning|--no-p2-tuning] [--eeprom|--no-eeprom] [--ae-bg64|--no-ae-bg64] [--dyn-vblank|--no-dyn-vblank] [--preview-max-exp-ms V] [--still-max-exp-ms V] [--dyn-anr142|--no-dyn-anr142]
   y900-ipe disable-preview
   y900-ipe status
 
@@ -49,9 +49,13 @@ Runtime env toggles for ife980-ipe-hw (also configurable via flags above):
   Y900_IPE_LINEAR_GAMMA152=0 (default) keep HWL Gamma152 (--no-linear-gamma); 1 opts into 1:1 Gamma152 (--linear-gamma, raw linear (ref/255)^2.2)
   Y900_IPE_Y_TARGET=<400..8000> optional explicit AE y-target override (default 2200.0, 3075.0 only for Mode1+--linear-gamma)
   Y900_IPE_STOCK_3A=0 (default) built-in 3A; 1 opts into vendor Bionic AEC+AWB worker RPC (--stock-3a/--no-stock-3a)
-  Y900_IPE_P2_TUNING=0 (default) opt-in Track C P2 tuning (+0x1009..+0x100b BLS/PDPC/ABF RMW; --p2-tuning/--no-p2-tuning)
-  Y900_IPE_EEPROM=0 (default) opt-in nvmem EEPROM/OTP golden-ratio AWB/AF seed (--eeprom/--no-eeprom)
+  Y900_IPE_P2_TUNING=1 (default) Track C P2 tuning (+0x1009..+0x100b BLS/PDPC/ABF RMW; --p2-tuning/--no-p2-tuning)
+  Y900_IPE_EEPROM=1 (default) nvmem EEPROM/OTP golden-ratio AWB/AF seed (--eeprom/--no-eeprom)
   Y900_IPE_AE_BG64=0 (default) opt-in pre-STREAMON 64x48 AE BG grid (+0x100d..+0x100f; --ae-bg64/--no-ae-bg64)
+  Y900_IPE_DYN_VBLANK=1 (default) dynamic preview VBLANK tiers 33.3/50.0/66.7ms (--dyn-vblank/--no-dyn-vblank)
+  Y900_IPE_PREVIEW_MAX_EXP_MS=66.7 (default) dynamic preview VBLANK Tier 2 ceiling in ms (33.3..250.0)
+  Y900_IPE_STILL_MAX_EXP_MS=<0|33.3..500> still capture long-exposure swap ceiling (default 125 ov13b10, 100 sc820acs/ov02b10; 0 disables)
+  Y900_IPE_DYN_ANR142=0 (default) opt-in dynamic ANR142 tuning (always keeps AnrFull 0x4900=1 guard; --dyn-anr142/--no-dyn-anr142)
 still: load IPE modules if needed, route the sensor through VFE PIX, run
 IFE980-FD 3A calibration (unless --no-calib), then capture one or more frames
 through the tuned IPE HWL and qcom-jenc DMABUF and write a JPEG.  Modules loaded
@@ -365,6 +369,34 @@ valid_y_target() {
     }' 2>/dev/null
 }
 
+# Validate a float in [lo, hi]; print normalized value (%.1f) and return 0.
+valid_float_range() {
+    local val=${1:-} lo=$2 hi=$3
+    [ -n "$val" ] || return 1
+    awk -v v="$val" -v lo="$lo" -v hi="$hi" 'BEGIN {
+        if (v !~ /^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$/) exit 1;
+        n = v + 0;
+        if (n < lo + 0 || n > hi + 0) exit 1;
+        printf "%.1f", n;
+    }' 2>/dev/null
+}
+
+valid_preview_max_exp_ms() {
+    valid_float_range "${1:-}" 33.3 250.0
+}
+
+valid_still_max_exp_ms() {
+    local val=${1:-}
+    [ -n "$val" ] || return 1
+    awk -v v="$val" 'BEGIN {
+        if (v !~ /^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$/) exit 1;
+        n = v + 0;
+        if (n == 0.0) { printf "0"; exit 0; }
+        if (n < 33.3 || n > 500.0) exit 1;
+        printf "%.1f", n;
+    }' 2>/dev/null
+}
+
 # resolve_y_target <dyn_iq 0/1> <linear_gamma152 0/1> [explicit_cli_target]
 resolve_y_target() {
     local dyn=$1 lin=$2 cli=${3:-} envv=${Y900_IPE_Y_TARGET:-} v
@@ -570,13 +602,16 @@ cmd_enable_preview() {
     fi
     local dyn_iq linear_gamma bayer_wb tf241="${Y900_IPE_TF241:-0}" y_target_cli=""
     local stock_3a p2_tuning eeprom ae_bg64
+    local dyn_vblank dyn_anr142 pmax_cli="" smax_cli=""
     dyn_iq=$(flag01 "${Y900_IPE_DYN_IQ:-1}" 1)
     linear_gamma=$(flag01 "${Y900_IPE_LINEAR_GAMMA152:-0}" 0)
     bayer_wb=$(flag01 "${Y900_IPE_BAYER_WB:-1}" 1)
     stock_3a=$(flag01 "${Y900_IPE_STOCK_3A:-0}" 0)
-    p2_tuning=$(flag01 "${Y900_IPE_P2_TUNING:-0}" 0)
-    eeprom=$(flag01 "${Y900_IPE_EEPROM:-0}" 0)
+    p2_tuning=$(flag01 "${Y900_IPE_P2_TUNING:-1}" 1)
+    eeprom=$(flag01 "${Y900_IPE_EEPROM:-1}" 1)
     ae_bg64=$(flag01 "${Y900_IPE_AE_BG64:-0}" 0)
+    dyn_vblank=$(flag01 "${Y900_IPE_DYN_VBLANK:-1}" 1)
+    dyn_anr142=$(flag01 "${Y900_IPE_DYN_ANR142:-0}" 0)
     while [ $# -gt 0 ]; do
         case "$1" in
             --no-dyn-iq) dyn_iq=0; shift ;;
@@ -597,6 +632,12 @@ cmd_enable_preview() {
             --no-eeprom) eeprom=0; shift ;;
             --ae-bg64) ae_bg64=1; shift ;;
             --no-ae-bg64) ae_bg64=0; shift ;;
+            --dyn-vblank) dyn_vblank=1; shift ;;
+            --no-dyn-vblank) dyn_vblank=0; shift ;;
+            --preview-max-exp-ms) [ $# -ge 2 ] || die "--preview-max-exp-ms needs a value"; pmax_cli=$2; shift 2 ;;
+            --still-max-exp-ms) [ $# -ge 2 ] || die "--still-max-exp-ms needs a value"; smax_cli=$2; shift 2 ;;
+            --dyn-anr142) dyn_anr142=1; shift ;;
+            --no-dyn-anr142) dyn_anr142=0; shift ;;
             --help|-h) usage; exit 0 ;;
             *) die "unknown enable-preview option '$1'" ;;
         esac
@@ -612,7 +653,7 @@ cmd_enable_preview() {
             echo "y900-ipe: warning: stock-3a vendor libs missing under $sroot; runtime will fall back to built-in 3A" >&2
         fi
     fi
-    local eff_y explicit_y="" tmp
+    local eff_y explicit_y="" eff_pmax="66.7" explicit_smax="" tmp
     eff_y=$(resolve_y_target "$dyn_iq" "$linear_gamma" "$y_target_cli")
     if [ -n "$y_target_cli" ]; then
         explicit_y=$(valid_y_target "$y_target_cli" || true)
@@ -621,6 +662,20 @@ cmd_enable_preview() {
         explicit_y=$(valid_y_target "$Y900_IPE_Y_TARGET" || true)
         [ -n "$explicit_y" ] || echo "y900-ipe: warning: ignoring invalid Y900_IPE_Y_TARGET='$Y900_IPE_Y_TARGET' (expected 400..8000)" >&2
     fi
+    if [ -n "$pmax_cli" ]; then
+        eff_pmax=$(valid_preview_max_exp_ms "$pmax_cli" || true)
+        [ -n "$eff_pmax" ] || { eff_pmax="66.7"; echo "y900-ipe: warning: ignoring invalid --preview-max-exp-ms '$pmax_cli' (expected 33.3..250.0)" >&2; }
+    elif [ -n "${Y900_IPE_PREVIEW_MAX_EXP_MS:-}" ]; then
+        eff_pmax=$(valid_preview_max_exp_ms "$Y900_IPE_PREVIEW_MAX_EXP_MS" || true)
+        [ -n "$eff_pmax" ] || { eff_pmax="66.7"; echo "y900-ipe: warning: ignoring invalid Y900_IPE_PREVIEW_MAX_EXP_MS='$Y900_IPE_PREVIEW_MAX_EXP_MS' (expected 33.3..250.0)" >&2; }
+    fi
+    if [ -n "$smax_cli" ]; then
+        explicit_smax=$(valid_still_max_exp_ms "$smax_cli" || true)
+        [ -n "$explicit_smax" ] || echo "y900-ipe: warning: ignoring invalid --still-max-exp-ms '$smax_cli' (expected 0 or 33.3..500.0)" >&2
+    elif [ -n "${Y900_IPE_STILL_MAX_EXP_MS:-}" ]; then
+        explicit_smax=$(valid_still_max_exp_ms "$Y900_IPE_STILL_MAX_EXP_MS" || true)
+        [ -n "$explicit_smax" ] || echo "y900-ipe: warning: ignoring invalid Y900_IPE_STILL_MAX_EXP_MS='$Y900_IPE_STILL_MAX_EXP_MS' (expected 0 or 33.3..500.0)" >&2
+    fi
     tmp=$(mktemp) || die "mktemp failed"
     {
         printf '[Service]\nEnvironment=Y900_BROKER_HW_CMD=%s\n' "$BIN_DIR/ife980-ipe-hw"
@@ -628,26 +683,16 @@ cmd_enable_preview() {
         printf 'Environment=Y900_IPE_LINEAR_GAMMA152=%s\n' "$linear_gamma"
         printf 'Environment=Y900_IPE_BAYER_WB=%s\n' "$bayer_wb"
         printf 'Environment=Y900_IPE_TF241=%s\n' "$tf241"
-        if [ "$stock_3a" = "1" ]; then
-            printf 'Environment=Y900_IPE_STOCK_3A=1\n'
-        else
-            printf 'Environment=Y900_IPE_STOCK_3A=0\n'
+        printf 'Environment=Y900_IPE_STOCK_3A=%s\n' "$stock_3a"
+        printf 'Environment=Y900_IPE_P2_TUNING=%s\n' "$p2_tuning"
+        printf 'Environment=Y900_IPE_EEPROM=%s\n' "$eeprom"
+        printf 'Environment=Y900_IPE_AE_BG64=%s\n' "$ae_bg64"
+        printf 'Environment=Y900_IPE_DYN_VBLANK=%s\n' "$dyn_vblank"
+        printf 'Environment=Y900_IPE_PREVIEW_MAX_EXP_MS=%s\n' "$eff_pmax"
+        if [ -n "$explicit_smax" ]; then
+            printf 'Environment=Y900_IPE_STILL_MAX_EXP_MS=%s\n' "$explicit_smax"
         fi
-        if [ "$p2_tuning" = "1" ]; then
-            printf 'Environment=Y900_IPE_P2_TUNING=1\n'
-        else
-            printf 'Environment=Y900_IPE_P2_TUNING=0\n'
-        fi
-        if [ "$eeprom" = "1" ]; then
-            printf 'Environment=Y900_IPE_EEPROM=1\n'
-        else
-            printf 'Environment=Y900_IPE_EEPROM=0\n'
-        fi
-        if [ "$ae_bg64" = "1" ]; then
-            printf 'Environment=Y900_IPE_AE_BG64=1\n'
-        else
-            printf 'Environment=Y900_IPE_AE_BG64=0\n'
-        fi
+        printf 'Environment=Y900_IPE_DYN_ANR142=%s\n' "$dyn_anr142"
         if [ -n "$explicit_y" ]; then
             printf 'Environment=Y900_IPE_Y_TARGET=%s\n' "$explicit_y"
         fi
@@ -664,7 +709,7 @@ cmd_enable_preview() {
         die "failed to restart $BROKER_UNIT; removed drop-in and attempted IFE980-FD restore"
     fi
     rm -f "$DISABLED_MARKER"
-    echo "y900-ipe: broker preview backend enabled ($BIN_DIR/ife980-ipe-hw dyn_iq=${dyn_iq} tf241=${tf241} y_target=${eff_y} linear_gamma152=${linear_gamma} bayer_wb=${bayer_wb} stock_3a=${stock_3a} p2_tuning=${p2_tuning} eeprom=${eeprom} ae_bg64=${ae_bg64})"
+    echo "y900-ipe: broker preview backend enabled ($BIN_DIR/ife980-ipe-hw dyn_iq=${dyn_iq} tf241=${tf241} y_target=${eff_y} linear_gamma152=${linear_gamma} bayer_wb=${bayer_wb} stock_3a=${stock_3a} p2_tuning=${p2_tuning} eeprom=${eeprom} ae_bg64=${ae_bg64} dyn_vblank=${dyn_vblank} preview_max_exp_ms=${eff_pmax} still_max_exp_ms=${explicit_smax:-auto} dyn_anr142=${dyn_anr142})"
 }
 
 cmd_disable_preview() {
@@ -715,16 +760,24 @@ cmd_status() {
     else
         echo "broker drop-in: absent ($BROKER_DROPIN)"
     fi
-    local st_dyn st_lin st_bw st_s3a st_p2 st_eep st_bg64
+    local st_dyn st_lin st_bw st_s3a st_p2 st_eep st_bg64 st_dvb st_pmax st_smax st_anr
     st_dyn=$(flag01 "${Y900_IPE_DYN_IQ:-1}" 1)
     st_lin=$(flag01 "${Y900_IPE_LINEAR_GAMMA152:-0}" 0)
     st_bw=$(flag01 "${Y900_IPE_BAYER_WB:-1}" 1)
     st_s3a=$(flag01 "${Y900_IPE_STOCK_3A:-0}" 0)
-    st_p2=$(flag01 "${Y900_IPE_P2_TUNING:-0}" 0)
-    st_eep=$(flag01 "${Y900_IPE_EEPROM:-0}" 0)
+    st_p2=$(flag01 "${Y900_IPE_P2_TUNING:-1}" 1)
+    st_eep=$(flag01 "${Y900_IPE_EEPROM:-1}" 1)
     st_bg64=$(flag01 "${Y900_IPE_AE_BG64:-0}" 0)
+    st_dvb=$(flag01 "${Y900_IPE_DYN_VBLANK:-1}" 1)
+    st_pmax=$(valid_preview_max_exp_ms "${Y900_IPE_PREVIEW_MAX_EXP_MS:-66.7}" || printf '66.7')
+    st_smax=""
+    if [ -n "${Y900_IPE_STILL_MAX_EXP_MS:-}" ]; then
+        st_smax=$(valid_still_max_exp_ms "$Y900_IPE_STILL_MAX_EXP_MS" || printf 'invalid')
+    fi
+    st_anr=$(flag01 "${Y900_IPE_DYN_ANR142:-0}" 0)
     echo "iq defaults: dyn_iq=${st_dyn} y_target=$(resolve_y_target "$st_dyn" "$st_lin" "") linear_gamma152=${st_lin} bayer_wb=${st_bw} (single-gamma target=${SINGLE_GAMMA_Y_TARGET})"
     echo "0.3.7 defaults: stock_3a=${st_s3a} p2_tuning=${st_p2} eeprom=${st_eep} ae_bg64=${st_bg64}"
+    echo "0.3.8 defaults: dyn_vblank=${st_dvb} preview_max_exp_ms=${st_pmax} still_max_exp_ms=${st_smax:-auto(125/100)} dyn_anr142=${st_anr}"
     local sbin="${Y900_IPE_STOCK_3A_BIN:-$LIBDIR/stock-3a/stock_3a_worker}"
     local sroot="${Y900_IPE_STOCK_3A_ROOT:-/usr/lib/y900-stock-3a}"
     if [ -r "$sbin" ]; then
