@@ -63,7 +63,7 @@
 | 音频 | 六路 AW88461 + SKTune bc25 拓扑（`y900-audio-firmware 1.0.0-10`，`8efa4d5a…`）；`y900-dolby-dap 1.0.0-7`（13 份 profile、`loud` 后处理链、空闲 SIGHUP 热切，板端默认 `loud-landscape` + `post=loud`）；StockDAX 保留回退 |
 | Android 应用 | [DroidLoom](https://github.com/KIDult2226/droidloom) `main` `5e7ffa9`（Monet `.path`/`.service` 防限频修复；`v0.1.0-69` 构建提交 `8eb992e3`，Mesa 26.3.3 IR3 FP32 MAD 延迟修复）；5 个扩展包已公开并实装 |
 | 锁屏与 AON | Gaze 前摄刷脸（仅 Dux 锁屏，UID 1001，HWKM 封存）；AON 注视不息屏依赖私有 SSC `hexagonrpcd` |
-| 已知差异 / 待办 | TPM（SEC1）、触觉（H1）、满电 PPS 重协商根因（S7）未闭合；参考机已升 `dux-camera r47`、`gaze-y900 0.6.2-6` 并修复 `droidloom-monet-overlay.path`（`0 failed units`）；其余差异（`dux-imefocus` 与 `dux-plugin-virtualkeyboard` 内置新版冲突、`dux-greeter-git` 按 `IgnorePkg` 保持、`y900-porting-services 1.0.0-24` 打包早于 `usb_input_limit()`）见 [RELEASES.md](docs/RELEASES.md) |
+| 已知差异 / 待办 | TPM（SEC1）、满电 PPS 重协商根因（S7）未闭合；参考机已升 `dux-camera r47`、`gaze-y900 0.6.2-6` 并修复 `droidloom-monet-overlay.path`（`0 failed units`）；其余差异（`dux-imefocus` 与 `dux-plugin-virtualkeyboard` 内置新版冲突、`dux-greeter-git` 按 `IgnorePkg` 保持、`y900-porting-services 1.0.0-24` 打包早于 `usb_input_limit()`）见 [RELEASES.md](docs/RELEASES.md) |
 
 ## 仓库结构
 

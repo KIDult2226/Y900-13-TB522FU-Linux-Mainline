@@ -92,7 +92,7 @@ Linux 侧此前 probe 得到 `-ENXIO` 的直接原因：当前主线 DTS 在 `&t
 
 - 后置闪光灯、背部灯环、键盘 RGB 三项在 `docs/HARDWARE-MATRIX.md` 中均保持未通过状态（`I3 ⛔`、`L1 ⛔`、`L2 ⛔`），不把原厂能力等同于 Linux 已通过。
 - 原厂 `leds-qcom-lpg` 只说明 PMIC LPG 存在，仍没有独立物理通知 LED 的装配证据。
-- 原厂 `vendor_dlkm.modules.load` 还包含 `qcom-hv-haptics` 等；马达/haptics 仍按矩阵的未验证边界处理。
+- 原厂 `vendor_dlkm.modules.load` 还包含 `qcom-hv-haptics` 等；2026-12-30 用户已确认 TB522FU 无振动马达（`H1` 标为不适用），不要尝试加载 `qcom-hv-haptics`。
 
 
 ## 实现跟进(2026-12-18)

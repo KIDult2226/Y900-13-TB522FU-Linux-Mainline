@@ -29,7 +29,7 @@
 | L1 | 背部 AW22xxx 灯环和灯带 | 原厂 | ✅ | — | 已释放 GPIO28–29 并启用 i2c8；`leds-aw22127` 在 0x6a probe 成功(chip ID 0x27)，按原厂时序发送复位/固件；Dux helper 可写颜色/亮度/steady-rotation-cycle。`LenovoExtrasDaemon` 已实现充电电量颜色、通知分类闪灯并实测 sysfs/真实通知；`plugin_lenovoRingLight` 总开关瓦片已加入。用户确认灯环通过。 | 后续可按原厂通知/充电场景继续细化颜色表与时长。 | 用户确认（2026-12-18）、[ANDROID-HARDWARE-EVIDENCE.md](ANDROID-HARDWARE-EVIDENCE.md)、[DUX-LENOVO-EXTRAS.md](DUX-LENOVO-EXTRAS.md)；R/cp85/ring-live.log |
 | L2 | 后置补光灯 | 原厂 | ✅ | — | PM8550 4 通道(源 1+4)torch 已在主线 `leds-qcom-flash` 中补 0x65 master switch，DTS 启用；用户已确认灯珠点亮。原厂 camera `torchStrengthMaxLevel=5`，Dux 手电筒 tile/设置页按 5 档映射(约 100–500 mA，总限流 500 mA)。 | 相机 HAL strobe/闪光拍照路径后续可继续接入;保持 torch 热/电流回归观察。 | 用户确认（2026-12-18）、[DUX-LENOVO-EXTRAS.md](DUX-LENOVO-EXTRAS.md)、R/cp91/daily/display95/flash-targeted.log |
 | L3 | 另设通知 LED | 未见 | ➖ | — | LPG 无独立消费者，背部通知效果归 L1。 | 有独立装配证据再拆项。 | R/factory-gap-audit/inventory.tsv |
-| H1 | 线性马达/触觉 | 待定 | ⛔ | 冻结 | 只有 HV haptics DT，未见 EV_FF；曾发生硬复位，不能断言因果或有马达。 | 缺实际装配及安全证据，禁止重载、校准或波形试验。 | R/factory-gap-audit/CP36-CLOSEOUT.md |
+| H1 | 线性马达/触觉 | 无 | ➖ | — | 2026-12-30 用户确认 TB522FU 无振动马达；dtbo `qcom,hv-haptics@f000` 与 `aw8697_haptic.bin` 等仅为厂商残留配置/效果固件，继续禁止加载 `qcom-hv-haptics`。 | 确认无硬件，不再跟踪。 | 用户确认（2026-12-30）；R/factory-gap-audit/CP36-CLOSEOUT.md |
 
 ## 硬件 · 摄像、音频、网络与存储
 
