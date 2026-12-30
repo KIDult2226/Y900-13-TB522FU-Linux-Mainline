@@ -130,8 +130,9 @@ camera service unit. Source recipes and tarballs are in `KIDult2226/y900-porting
 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services` (or manual
 `pacman -U` + `tar` commands above). Do not compile on the Y900 tablet. Device-series
 scope only; no per-unit serials/calibration/credentials; vendor assets remain under their
-original licenses. Charging firmware PPS full-charge root cause and optional third-party
-Gaze/HWKM app remain pending.
+original licenses. Charging firmware PPS full-charge root cause remains pending; Gaze
+(`gaze-y900`, `gaze-y900-camera-gui`, `tb522fu-camera-isp`) and `dux-greeter` are now
+included, with source/recipes in `packages/`.
 
 Updated packages in this sync:
 - `y900-audio-firmware 1.0.0-8`: full 642c companion topology (deep-buffer SKTune
