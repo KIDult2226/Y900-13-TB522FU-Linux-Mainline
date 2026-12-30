@@ -8,7 +8,7 @@
 
 - 内核：`KIDult2226/linux` 分支 `y900/loom10-7.5-ipa` @ `917c0a450`；prerelease `y900-loom10-20261230-ipa4`（#190）。含 DSI AHB suspend 修复、GPU `opp-microwatt`/devfreq cooling EM、16 个单核 80°C switch_on trip；板端 s2idle/RTC 120s 唤醒（CP655）通过；稳定 latest 仍为 `y900-loom10-20261229-i2c5-fix`。
 - PPD / v4l2loopback：`y900-local-pkgs` `cand/ppd-030-15` @ `7757429` → prerelease `ppd-030-15-rc1`（PPD 0.30-15）；`cand/v4l2loopback-0.15.4-4` @ `5a6e84b` → prerelease `v4l2loopback-0.15.4-4-rc1`（`this_module=0x500`）；`y900-porting` `cand/ppd-030-15` @ `f6fd42a` 的示例配置已同步到 `main`。公开 `y900-device-support-20261226` 仍带 PPD 0.30-10 / v4l2loopback 0.15.4-3（旧 ABI）。
-- 桌面栈：B2 候选 prerelease `desktop-2026.12.30-b2`（`desktop-env-forks` `candidate/phase2-4` @ `d8afa9b`，stack `b2`）；正式 latest 仍为 `desktop-2026.12.28.1`。Dux Shell main `e9b2a079a`（v2.3-beta），runtime `2075c2b1`、qml-common `9526abe9`。
+- 桌面栈：B2 候选 prerelease `desktop-2026.12.30-b2`（`desktop-env-forks` `candidate/phase2-4` @ `d8afa9b`，stack `b2`，仅 aarch64 4 个包：`dux-shell-touch`、`dux-qt-runtime`、`niri-dux-touch`、`dux-plugin-virtualkeyboard` + `stack.json`/`y900.db`/`SHA256SUMS`）；正式 latest 仍为 `desktop-2026.12.28.1`。Dux Shell main `e9b2a079a`（v2.3-beta），runtime `2075c2b1`、qml-common `9526abe9`。
 - DroidLoom：`v0.1.0-69` 已发布到 `KIDult2226/droidloom`（Mesa 26.3.3 IR3 A8XX FP32 MAD→ALU delay +1；issue #220 / Mesa MR !47871）；main `8eb992e`。
 
 ## 当前分发源（2026-12-26；版本号以 Releases/latest 与 `stacks/desktop.json` 为准）
