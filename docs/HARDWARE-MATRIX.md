@@ -70,7 +70,7 @@
 | S4 | USB Host/OTG | 在机 | ✅ | — | 修复 `qcom,select-utmi-as-pipe-clk` 与 QMP 冷启动竞态后，冷启即枚举 USB3 Hub（5000M）与 1TB 外置盘（5000M）；`CONFIG_HIDRAW=y` 下 `/dev/hidraw0` 识别 Watchdata UKey。 | 后续顺带补普通 USB HID 键鼠与热插拔回退回归（非阻塞）。 | CP322; CP346 |
 | S5 | USB-C DP 外屏 | 在机 | ✅ | — | `DP-1` 8.1 Gbps×2 lanes 3840×2160@60 与内置 DSI 120 Hz 同亮，热插拔同 boot 恢复无复位，逐 CRTC 色彩与 `DP-*` GPU gamma shader（`niri 758ee1bb`）均已实测。 | 后续按需补 HDMI 音频与长稳（非阻塞）。 | CP311; CP317; CP322 |
 | S6 | 无线充电（磁吸手写笔） | 在机 | 🟡 | P1 | DTS 声明 CPS8601 `charger@41` 与 `CONFIG_CHARGER_TB522FU_PEN=m`，已合入 `y900/loom10`；尚无实笔满电截止复验。 | 新镜像上板复验吸附充电、满电 3 s/低电流截止与 24 h 复检。 | CP368; `e2539e91c` |
-| S7 | 电量、充放电方向与有线充电 | 在机 | 🟡 | P1 | 基础有线充放电与 UPower 正常；`battmgr -110` 根因（`&i2c5`/SE5）已由 `#178` 修复；`y900-porting-services 1.0.0-25` 已含 `usb_input_limit()` 与重协商 hold 存活；`flash/arch/overlay/etc/modules-load.d/tb522fu.conf` 已把 `i2c_qcom_geni`/`wcd939x_usbss`/`pmic_glink*`/`ucsi_glink`/`qcom_battmgr` 移至 `qcom_q6v5_pas` 前（`ISSUE-2` 缓解）；ADSP 满电 PPS 循环重协商根因仍未闭合。 | 补 `1.0.0-25` 带电 `PD_PPS` 实插回归；内核侧继续跟进 `ISSUE-2` 竞态与 ADSP 满电 PPS 重协商策略（[CHARGING.md](CHARGING.md)）。 | CP187; CP459; CP478; CP626; CP660; CP661 |
+| S7 | 电量、充放电方向与有线充电 | 在机 | 🟡 | P1 | 基础有线充放电与 UPower 正常；`battmgr -110` 根因（`&i2c5`/SE5）已由 `#178` 修复；`y900-porting-services 1.0.0-25` 已含 `usb_input_limit()` 与重协商 hold 存活；`flash/arch/overlay/etc/modules-load.d/tb522fu.conf` 已把 `i2c_qcom_geni`/`wcd939x_usbss`/`pmic_glink*`/`ucsi_glink`/`qcom_battmgr` 移至 `qcom_q6v5_pas` 前（`ISSUE-2` 缓解）；ADSP 满电 PPS 循环重协商根因仍未闭合。 | 补 `1.0.0-25` 带电 `PD_PPS` 实插回归；内核侧继续跟进 `ISSUE-2` 竞态与 ADSP 满电 PPS 重协商策略（[CHARGING.md](CHARGING.md)）。 | CP187; CP459; CP478; CP626; CP660; CP662 |
 | S8 | 断电后硬件 RTC | 在机 | ✅ | — | PMK8550 SDAM `rtc-offset@60` nvmem offset + `RTC_HCTOSYS/SYSTOHC=rtc0`；`hwclock --systohc` 与跨重启硬件持久读回一致（非 NTP）。 | 变更 RTC DT/驱动后复验。 | CP319 |
 | S9 | 温度监测与降频 | 在机 | ✅ | — | 54 个热区；`#190`（`y900-loom10-20261230-ipa4`）接入 16 个单核 80/85 °C `power_allocator` hard cap 与 GPU EM，满载热控正常（旧 102–105 °C 消除）。 | 保留热保护；长烤对比见 PF3。 | CP653 |
 
@@ -79,7 +79,7 @@
 | ID | 能力 | 设备 | 状态 | 优先 | 实测与边界 | 下一步或重开条件 | 证据 |
 |---|---|---|---|---|---|---|---|
 | P1 | Oryon 双簇调度与调频 | 在机 | ✅ | — | 6+2、SCMI schedutil、balanced，上限 3532.8/4089.6 MHz。 | 异构权重见 PF2。 | CP99 |
-| P2 | Adreno 830 桌面与 3D | 在机 | ✅ | — | 2026-12-30 参考机已通过 `tb522fu-desktop-policy 20261230-1` 解除 Mesa 三包 `IgnorePkg` 并切至 ALARM `mesa` / `vulkan-freedreno` / `vulkan-mesa-implicit-layers 1:26.3.3-1`（含 A8xx autotune fence 泄漏修复 `MR !47597` / `ISSUE-4`）；`eglinfo`/`vulkaninfo`/`vainfo`/`ife980-fd-hw --gpu-selftest` 均通过。 | 注销/重启后运行中 `niri`/`dms` 完全切换新库；帧时见 UX7。 | CP37; CP661 |
+| P2 | Adreno 830 桌面与 3D | 在机 | ✅ | — | 2026-12-30 参考机已通过 `tb522fu-desktop-policy 20261230-1` 解除 Mesa 三包 `IgnorePkg` 并切至 ALARM `mesa` / `vulkan-freedreno` / `vulkan-mesa-implicit-layers 1:26.3.3-1`（含 A8xx autotune fence 泄漏修复 `MR !47597` / `ISSUE-4`）；`eglinfo`/`vulkaninfo`/`vainfo`/`ife980-fd-hw --gpu-selftest` 均通过。 | 注销/重启后运行中 `niri`/`dms` 完全切换新库；帧时见 UX7。 | CP37; CP662 |
 | P3 | CDSP/HTP 普通用户按需计算 | 在机 | ✅ | — | 按需单元启停 15/15、热态 5/5；空闲 NSP 双域 off。 | 跨断电冷启见 AI1。 | CP80 |
 | P4 | IRIS H.264/HEVC/VP9/AV1 解码 | 在机 | ✅ | — | 28 个文件、37 次播放通过；AVC High 10 软解后恢复。 | 新崩溃按片源排查。 | CP76 |
 | P5 | IRIS H.264 High、HEVC Main 编码 | 在机 | ✅ | — | video16 短编码各 8 帧（256×192）；无 Main10 编码入口。 | 不代表 4K 连续录像已接入。 | CP77 |
@@ -108,7 +108,7 @@
 | SN2 | 重力旋转及转场 | 在机 | 🟡 | 等待 | 六轴可读，duxZones 软件四向切换通过。 | 补手持四向转动与方向锁逐帧对照。 | CP201 |
 | SN3 | 实际步数 | 在机 | ⏳ | 等待 | 已有计数接口，静止 0；尚未做实走测试。 | 补实走、静止对照。 | CP78 |
 | SN4 | 机身音量键随横竖屏换向 | 在机 | ✅ | — | 四向短/长按已验，外接键盘不反转。 | 改输入路径后复验。 | CP205 |
-| PF1 | niri 内存长稳 | 在机 | 🟡 | P2 | 同一进程 41.5 分钟两段空桌面 PSS `176613→175470 KiB`；旧 Mesa 27 devel（2026-12-13）及 `26.3.2` 受 A8xx autotune fence 堆泄漏影响（`ISSUE-4`），参考机已装 `mesa 1:26.3.3-1`。 | 注销/重启后在 `mesa 1:26.3.3-1` 下补持续亮屏交互长稳复验。 | CP158; CP661 |
+| PF1 | niri 内存长稳 | 在机 | 🟡 | P2 | 同一进程 41.5 分钟两段空桌面 PSS `176613→175470 KiB`；旧 Mesa 27 devel（2026-12-13）及 `26.3.2` 受 A8xx autotune fence 堆泄漏影响（`ISSUE-4`），参考机已装 `mesa 1:26.3.3-1`。 | 注销/重启后在 `mesa 1:26.3.3-1` 下补持续亮屏交互长稳复验。 | CP158; CP662 |
 | PF2 | 异构容量和能效调度 | 在机 | 🟡 | P2 | `#190` 实载 TEO、RT clamp、EM、PPD `0.30-15` IPA；`scx-scheds-y900 1.1.5-2` 无 ordering cycle（默认仍 EEVDF）；保留原厂 1792/1894 capacity 权重。 | 后续补 EAS 选核与功耗对照。 | CP623; CP626; CP653 |
 | PF3 | 平衡档 SoC 热点温控 | 在机 | 🟡 | P1 | 撤回与 ADSP 冲突的 `xo-therm` ADC 方案后，`#190` + `PPD 0.30-15`（balanced 250 mW、16 单核 80/85 °C `power_allocator`、GPU EM）8 核满载 balanced `59.1/58.1 °C`（hot `73.6 °C`），performance hot max `84.9 °C`，glmark 150 s GPU max `73.8 °C`（消除旧 102–105 °C）。 | 补跨启动与充电长烤稳态对比。 | CP622; CP653 |
 | IRQ1 | GPU SMMU 中断表 0292 | 在机 | ✅ | — | GPUCC 前整表修正，GIC 706/710/711 分组正常，GLES 通过。 | 变更内核/时钟顺序后重验。 | CP180 |
