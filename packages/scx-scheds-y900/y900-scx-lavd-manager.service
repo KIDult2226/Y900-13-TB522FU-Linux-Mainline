@@ -1,0 +1,13 @@
+[Unit]
+Description=Y900 sched_ext scx_lavd profile manager
+ConditionPathExists=/usr/bin/scx_lavd
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/y900-scx-lavd-manager
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=no
+
+[Install]
+WantedBy=multi-user.target

@@ -92,6 +92,34 @@ The Dux plugin overlay is in `y900-porting/configs/y900/dms/plugins/powerUsagePl
 `inotify-tools` (`inotifywait`). The package depends on `python`, `glib2` and
 `polkit`; `inotify-tools` is an optional dependency.
 
+
+## Scheduler and power tuning (1.0.0-16, pending board)
+
+- `etc/sysctl.d/90-y900-sched.conf`: sets `kernel.sched_util_clamp_min_rt_default=0`
+  to stop RT/audio threads inheriting util_clamp 1024 (matches stock post_boot).
+- Foreground drop-ins (`niri.service`, `dms.service`): `TimerSlackNSec=1` and
+  `touch /dev/shm/y900-uclamp.trigger` so the root helper applies the configured
+  `cpu.uclamp.min` (default 300) to the delegated service cgroups.
+- Background drop-ins (`y900-local-sync`, `systemd-timesyncd`, `NetworkManager`,
+  `plocate-updatedb`, `packagekit`, `snapper-cleanup`, `cachyos-rate-mirrors`,
+  `reflector`, `paccache`, DroidLoom helper): `Nice=19`, `AllowedCPUs=0-5`,
+  `TimerSlackNSec=50ms`, `y900-uclamp-set max` (default 350). Audio/media user
+  units (pipewire, wireplumber, y900-cinema/studio2/dolby/stax-eq,
+  easyeffects) are kept on efficiency cores `AllowedCPUs=0-5` without lowering
+  priority.
+- `y900-irq-affinity.service` + `90-y900-irq-affinity.rules`: balances GIC SPI
+  peripheral IRQs over cpu0-3 only (never Prime cpu6-7), idempotently on boot
+  and when PCI/platform/net devices are hotplugged.
+- `y900-lpm-bias.service`: opens `/dev/cpu_dma_latency` and holds a 10 us
+  constraint while niri reports active frames over
+  `/run/y900-lpm-bias/sock`; releases to default after the 50 ms trailing
+  window so static screens enter cluster-sleep-0.
+- `y900-uclamp-apply.service` + `y900-uclamp-trigger.path`: root cgroup layer
+  applier for foreground `cpu.uclamp.min` and background `cpu.uclamp.max` /
+  `cpuset.cpus` using `/etc/y900-power-tuning.conf`.
+- Tunables live in `/etc/y900-power-tuning.conf` (foreground min, background
+  max/cpuset, service lists, LPM window).
+
 The remaining units are not enabled automatically. On the tablet, enable the units
 that should start with the graphical session and keep `y900-lid-accept.service`
 disabled after its physical acceptance is complete.

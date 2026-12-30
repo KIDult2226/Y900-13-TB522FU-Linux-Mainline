@@ -1,7 +1,6 @@
 # Example greetd configuration for Dux greeter (dms-greeter).
-# Requires greetd and a dms-greeter build (duxlabs-dev/dux-greeter).
-# The greeter user must exist: useradd --system --home-dir /var/lib/greeter \
-#   --shell /usr/bin/nologin greeter  (or whatever your package creates)
+# Requires greetd and the public dux-greeter package (see docs/REPRODUCE.md 2.8.1).
+# The package's sysusers.d file creates the greeter user and cache directories.
 [terminal]
 vt = 1
 

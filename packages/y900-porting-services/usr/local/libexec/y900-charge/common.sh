@@ -152,6 +152,18 @@ load_adapter_raw() {
 # Unknown (0) and Type-C (5) need a higher capability floor; SDP (1) and
 # ACA (4) are rejected.  Without the identity attribute keep the same
 # verified PD high-voltage rule.
+usb_input_limit() {
+    # PD_PPS can report only 200 mA in input_current_limit while current_max
+    # still carries the negotiated ceiling; use the larger positive value.
+    local limit current_max
+    limit=$(read_attr "$USB/input_current_limit")
+    current_max=$(read_attr "$USB/current_max")
+    is_int "$limit" && (( limit > 0 )) || limit=0
+    is_int "$current_max" && (( current_max > 0 )) || current_max=0
+    (( current_max > limit )) && limit=$current_max
+    printf '%s\n' "$limit"
+}
+
 adapter_allowed() { # vbus_uV current_uA input_limit_uA
     local v=$1 cur=$2 lim=$3 raw
     is_int "$v" && is_int "$cur" || return 1
@@ -183,7 +195,7 @@ charger_ready() {
         [[ $(read_attr "$USB/online") == 1 ]] &&
         adapter_allowed "$(read_attr "$USB/voltage_now")" \
             "$(read_attr "$USB/current_now")" \
-            "$(read_attr "$USB/input_current_limit")"
+            "$(usb_input_limit)"
 }
 
 bind_charger() {

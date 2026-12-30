@@ -190,7 +190,7 @@ validate_sample() { # min_soc
     fi
     # Do not let a failed charger contract recover under the original tap.
     if ! adapter_allowed "$S_VBUS" "$(read_attr "$USB/current_now")" \
-        "$(read_attr "$USB/input_current_limit")"; then
+        "$(usb_input_limit)"; then
         SAMPLE_ERROR="adapter no longer eligible for bypass (usb_uV=$S_VBUS)"
         return 65
     fi
@@ -300,7 +300,7 @@ set_behaviour() {
         local usb_v usb_i usb_limit
         usb_v=$(read_attr "$USB/voltage_now")
         usb_i=$(read_attr "$USB/current_now")
-        usb_limit=$(read_attr "$USB/input_current_limit")
+        usb_limit=$(usb_input_limit)
         is_int "$usb_i" || die "invalid USB input current '$usb_i'"
         # During a PPS renegotiation the USB input current can be 0 for a
         # moment while the controller re-asserts a hold.  Keep the strict

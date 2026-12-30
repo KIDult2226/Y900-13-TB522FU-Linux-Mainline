@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply Y900 foreground/background uclamp and cpuset layers
+After=multi-user.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStartPre=-/bin/rm -f /dev/shm/y900-uclamp.trigger
+ExecStart=/usr/local/libexec/y900-uclamp-apply
+Nice=10

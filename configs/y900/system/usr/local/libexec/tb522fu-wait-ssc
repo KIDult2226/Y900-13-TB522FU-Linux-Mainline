@@ -1,0 +1,34 @@
+#!/usr/bin/python3 -I
+"""Wait for the ADSP sensor service, not just its shared FastRPC node."""
+import socket
+import struct
+import time
+
+# QRTR NEW_LOOKUP enumerates existing servers and then subscribes to changes.
+# The empty NEW_SERVER finishes enumeration; it is not a readiness event.
+CTRL = 0xfffffffe
+NEW_SERVER = 4
+NEW_LOOKUP = 10
+SSC = 0x190
+ADSP = 5
+packet = struct.Struct('<5I')
+
+with socket.socket(socket.AF_QIPCRTR, socket.SOCK_DGRAM) as lookup:
+    ns = (lookup.getsockname()[0], CTRL)
+    lookup.sendto(packet.pack(NEW_LOOKUP, SSC, 0, 0, 0), ns)
+    deadline = time.monotonic() + 12
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SystemExit('SSC: timed out waiting for the ADSP QMI service')
+        lookup.settimeout(remaining)
+        try:
+            data, peer = lookup.recvfrom(256)
+        except TimeoutError:
+            raise SystemExit('SSC: timed out waiting for the ADSP QMI service') from None
+        if peer != ns or len(data) != packet.size:
+            continue
+        cmd, service, instance, node, port = packet.unpack(data)
+        if cmd == NEW_SERVER and service == SSC and node == ADSP and port:
+            print(f'SSC QMI service ready: instance={instance} node={node} port={port}')
+            break

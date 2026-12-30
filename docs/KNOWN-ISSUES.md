@@ -1,6 +1,6 @@
 # 已知问题与规避（Y900 / TB522FU）
 
-[返回 Hub](../README.md) · [硬件矩阵](HARDWARE-MATRIX.md) · [复现教程](REPRODUCE.md)
+[返回 Hub](../README.md) · [硬件矩阵](HARDWARE-MATRIX.md) · [复现教程](REPRODUCE.md) · [还原常见坑](RESTORE-PITFALLS.md)
 
 ## ISSUE-1：ath12k/WCN7850 长时 s2idle 唤醒后 WiFi 不可用，后续唤醒卡 ~20s
 

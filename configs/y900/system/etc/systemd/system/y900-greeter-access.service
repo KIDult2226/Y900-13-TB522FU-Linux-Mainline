@@ -1,0 +1,18 @@
+[Unit]
+Description=Restore access to live Dux greeter profile after private atomic saves
+Before=greetd.service
+RequiresMountsFor=/home/USER /var/cache/dms-greeter
+
+[Service]
+Type=oneshot
+User=USER
+ExecStart=/usr/local/libexec/y900-greeter-access
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/home/USER/.config/dms -/home/USER/.local/state/dms
+PrivateDevices=yes
+PrivateNetwork=yes
+TimeoutStartSec=4s
+
+[Install]
+WantedBy=greetd.service

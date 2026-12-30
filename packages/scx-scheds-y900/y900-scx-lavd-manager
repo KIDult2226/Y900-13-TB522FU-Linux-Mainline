@@ -1,0 +1,157 @@
+#!/usr/bin/python3
+"""Y900 profile manager for scx_lavd.
+
+PPD writes /run/y900-scx-lavd.mode atomically (off|powersave|balanced|performance).
+This root manager watches /run with inotify, starts scx_lavd with the profile's
+mode, restarts it on profile changes, and stops it on off/suspend. If scx_lavd
+exits or fails to start, no scheduler remains loaded and the kernel falls back
+to EEVDF (safe fallback).
+"""
+import ctypes
+import os
+import select
+import signal
+import struct
+import subprocess
+import sys
+
+MODE_FILE = "/var/lib/power-profiles-daemon/y900-scx-lavd.mode"
+SCX_BIN = "/usr/bin/scx_lavd"
+IN_CLOSE_WRITE = 0x00000008
+IN_MOVED_TO = 0x00000080
+IN_CREATE = 0x00000100
+IN_DELETE = 0x00000200
+
+ARGS = {
+    "balanced": ["--autopower"],
+    "powersave": ["--powersave"],
+    "performance": ["--performance"],
+}
+
+
+def read_mode():
+    try:
+        text = open(MODE_FILE, encoding="utf-8").read().strip()
+    except OSError:
+        return "off"
+    return text if text in ARGS else "off"
+
+
+class Manager:
+    def __init__(self):
+        self.proc = None
+        self.mode = "off"
+        self.rfd, self.wfd = os.pipe()
+        os.set_blocking(self.rfd, False)
+        os.set_blocking(self.wfd, False)
+        signal.set_wakeup_fd(self.wfd)
+        signal.signal(signal.SIGCHLD, lambda *_: None)
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        self.libc = libc
+        self.watching = False
+        self.inotify = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        self.ensure_watch()
+
+    def ensure_watch(self):
+        if self.watching or self.inotify < 0:
+            return self.watching
+        directory = os.path.dirname(MODE_FILE)
+        if not os.path.isdir(directory):
+            return False
+        wd = self.libc.inotify_add_watch(
+            self.inotify, os.fsencode(directory),
+            IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE)
+        if wd >= 0:
+            self.watching = True
+        return self.watching
+
+    def stop(self):
+        if self.proc is None:
+            return
+        p = self.proc
+        self.proc = None
+        try:
+            p.terminate()
+            p.wait(timeout=2)
+        except Exception:
+            try:
+                p.kill()
+                p.wait(timeout=1)
+            except Exception:
+                pass
+
+    def apply(self, mode):
+        if mode == self.mode:
+            return
+        self.mode = mode
+        self.stop()
+        if mode == "off":
+            return
+        if not os.path.exists(SCX_BIN):
+            print("y900-scx-lavd-manager: scx_lavd missing", file=sys.stderr)
+            return
+        cmd = [SCX_BIN] + ARGS[mode]
+        try:
+            self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL,
+                                         stderr=sys.stderr, close_fds=True)
+            print("y900-scx-lavd-manager: started scx_lavd " + " ".join(ARGS[mode]), flush=True)
+        except OSError as exc:
+            print(f"y900-scx-lavd-manager: start failed: {exc}", file=sys.stderr)
+            self.proc = None
+
+    def reap(self):
+        if self.proc is not None and self.proc.poll() is not None:
+            rc = self.proc.returncode
+            self.proc = None
+            print(f"y900-scx-lavd-manager: scx_lavd exited rc={rc}; EEVDF fallback active", flush=True)
+
+    def run(self):
+        self.apply(read_mode())
+        while True:
+            fds = [self.rfd]
+            if self.inotify >= 0:
+                fds.append(self.inotify)
+            timeout = None if self.watching else 0.5
+            try:
+                ready, _, _ = select.select(fds, [], [], timeout)
+            except InterruptedError:
+                continue
+            if not self.watching and self.ensure_watch():
+                self.apply(read_mode())
+            for fd in ready:
+                if fd == self.rfd:
+                    try:
+                        os.read(self.rfd, 4096)
+                    except BlockingIOError:
+                        pass
+                    self.reap()
+                elif fd == self.inotify:
+                    changed = False
+                    while True:
+                        try:
+                            data = os.read(self.inotify, 4096)
+                        except BlockingIOError:
+                            break
+                        except OSError:
+                            break
+                        if not data:
+                            break
+                        off = 0
+                        while off + 16 <= len(data):
+                            wd, mask, cookie, length = struct.unpack_from("iIII", data, off)
+                            name = data[off+16:off+16+length].split(b"\0", 1)[0]
+                            off += 16 + length
+                            if name == b"y900-scx-lavd.mode":
+                                changed = True
+                    if changed:
+                        self.apply(read_mode())
+            self.reap()
+
+
+if __name__ == "__main__":
+    m = Manager()
+    try:
+        m.run()
+    finally:
+        m.stop()

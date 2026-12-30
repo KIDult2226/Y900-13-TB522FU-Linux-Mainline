@@ -1,6 +1,8 @@
 pre_upgrade() {
 	# Stop the removed automatic service and release any auto-owned hold
 	# before its files are replaced.  Manual holds are left untouched.
+	systemctl disable --now y900-adsp-charger-guard.service y900-adsp-charger-guard-recheck.timer y900-adsp-charger-guard-recheck.service >/dev/null 2>&1 || true
+	rm -f /etc/systemd/system/multi-user.target.wants/y900-adsp-charger-guard.service /etc/systemd/system/timers.target.wants/y900-adsp-charger-guard-recheck.timer
 	if [ -f /run/y900-charge/auto-owned ] && [ -x /usr/local/bin/y900-charge ]; then
 		Y900_CHARGE_AUTO_RELEASE=1 /usr/local/bin/y900-charge off >/dev/null 2>&1 || true
 	fi
@@ -17,6 +19,8 @@ post_install() {
 	systemctl disable --now y900-charge-auto.service >/dev/null 2>&1 || true
 	rm -f /etc/y900-charge-auto.conf /etc/y900-charge-auto.conf.pacsave
 	rm -f /run/y900-charge/auto-owned /run/y900-charge/auto-suppressed /run/y900-charge/auto-latched
+	systemctl disable --now y900-adsp-charger-guard.service y900-adsp-charger-guard-recheck.timer y900-adsp-charger-guard-recheck.service >/dev/null 2>&1 || true
+	rm -f /etc/systemd/system/multi-user.target.wants/y900-adsp-charger-guard.service /etc/systemd/system/timers.target.wants/y900-adsp-charger-guard-recheck.timer
 	systemctl daemon-reload >/dev/null 2>&1 || true
 	if systemctl enable --now y900-bypass-bar.socket >/dev/null 2>&1; then
 		:
@@ -25,7 +29,14 @@ post_install() {
 	fi
 	# Battery policy remains the stock firmware policy: no charge-control
 	# thresholds are written by this package.
+	# Scheduler/power defaults: RT util clamp, IRQ affinity, uclamp layering and
+	# short-window LPM bias helper.
+	sysctl -p /etc/sysctl.d/90-y900-sched.conf >/dev/null 2>&1 || true
+	for unit in y900-irq-affinity.service y900-lpm-bias.service y900-uclamp-apply.service y900-uclamp-trigger.path; do
+		systemctl enable --now "$unit" >/dev/null 2>&1 || true
+	done
 	udevadm control --reload-rules >/dev/null 2>&1 || true
+	udevadm trigger --settle --subsystem-match=pci >/dev/null 2>&1 || true
 	for dev in /sys/class/typec/port0-partner /sys/class/power_supply/qcom-battmgr-usb; do
 		[ -d "$dev" ] && udevadm trigger --settle --action=change "$dev" >/dev/null 2>&1 || true
 	done
@@ -37,4 +48,5 @@ post_upgrade() {
 
 pre_remove() {
 	systemctl disable --now y900-bypass-bar.socket >/dev/null 2>&1 || true
+	systemctl disable --now y900-irq-affinity.service y900-lpm-bias.service y900-uclamp-apply.service y900-uclamp-trigger.path >/dev/null 2>&1 || true
 }

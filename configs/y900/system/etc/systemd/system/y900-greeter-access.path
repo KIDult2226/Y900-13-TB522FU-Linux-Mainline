@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch only the three Dux greeter profile files
+
+[Path]
+PathChanged=/home/USER/.config/dms/settings.json
+PathChanged=/home/USER/.local/state/dms/session.json
+PathChanged=/home/USER/.local/state/dms/dms-colors.json
+
+[Install]
+WantedBy=multi-user.target

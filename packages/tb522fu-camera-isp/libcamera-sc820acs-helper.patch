@@ -1,0 +1,33 @@
+--- a/src/ipa/libipa/camera_sensor_helper.cpp	2026-12-14 14:49:57.165602017 +0800
++++ b/src/ipa/libipa/camera_sensor_helper.cpp	2026-12-14 14:49:57.179024118 +0800
+@@ -827,6 +827,30 @@
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("ov13858", CameraSensorHelperOv13858)
+ 
++class CameraSensorHelperSc820acs : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperSc820acs()
++	{
++		/*
++		 * The TB522FU sc820acs driver exposes V4L2_CID_ANALOGUE_GAIN in
++		 * Q4: 16 is 1.0x and 256 is 16.0x.  The driver translates that
++		 * internally, but libcamera only sees the Q4 V4L2 control and
++		 * that is the only unit used here.  The vendor mode
++		 * data agrees on maxAnalogGain = 16.0 and maxDigitalGain = 1.0.
++		 *
++		 * Black level 65 at 10 bits comes from the vendor sensormodule
++		 * colorLevelInfo (whiteLevel 1023), scaled to 16 bits the same
++		 * way as the measured OV02B10 value.  No physical dark frame
++		 * has been captured for this module yet.
++		 */
++		blackLevel_ = 4160;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 16 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("sc820acs", CameraSensorHelperSc820acs)
++
++
+ class CameraSensorHelperVd55g1 : public CameraSensorHelper
+ {
+ public:

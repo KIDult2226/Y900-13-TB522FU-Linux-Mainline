@@ -1,0 +1,109 @@
+#!/usr/bin/python3
+"""Balance Y900 GIC SPI IRQ affinity across cpu0-3, never the Prime cluster."""
+import argparse
+import os
+import sys
+
+SKIP_WORDS = (
+    "arch_timer", "IPI", "Rescheduling", "Function call", "Call-function",
+    "function", "timer", "pmu", "irq_work", "smp", "resched", "gpio-irqchip",
+)
+RULES = (
+    ("msmgpio", 1), ("gpu", 2), ("msm_mdss", 3), ("mdss", 3), ("dsi", 3),
+    # IPCC/glink child IRQs use the non-movable "ipcc" irqchip; the parent
+    # GIC SPI "406000.mailbox" is movable and moves all IPCC clients with it.
+    ("mailbox", 1), ("ipcc", 1), ("glink", 2), ("smp2p", 3), ("pcie", 1), ("ath", 2),
+    ("wcn", 3), ("slim", 2), ("wcd", 3), ("i2c", 1), ("spi", 2), ("uart", 3),
+)
+POOL = (1, 2, 3, 0)
+
+
+def online_targets():
+    cpus = []
+    for cpu in range(4):
+        try:
+            val = open(f"/sys/devices/system/cpu/cpu{cpu}/online").read().strip()
+        except OSError:
+            val = "1"  # cpu0 has no online file
+        if val != "0":
+            cpus.append(cpu)
+    return cpus
+
+
+def parse_interrupts():
+    out = []
+    with open("/proc/interrupts", encoding="utf-8", errors="replace") as fh:
+        lines = fh.readlines()
+    for line in lines[1:]:
+        if ":" not in line:
+            continue
+        num_s, rest = line.split(":", 1)
+        num_s = num_s.strip()
+        if not num_s.isdigit():
+            continue
+        irq = int(num_s)
+        tokens = rest.split()
+        if not tokens:
+            continue
+        # Names are the trailing token; counters/masks precede it.
+        name = tokens[-1]
+        if any(word.lower() in name.lower() for word in SKIP_WORDS):
+            continue
+        out.append((irq, name))
+    return out
+
+
+def desired_cpu(irq, name, targets, rr):
+    for needle, cpu in RULES:
+        if needle in name.lower() and cpu in targets:
+            return cpu
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+    targets = online_targets()
+    if not targets:
+        return 0
+    rr = 1
+    changed = 0
+    entries = parse_interrupts()
+    for irq, name in entries:
+        path = f"/proc/irq/{irq}/smp_affinity_list"
+        if not os.path.exists(path):
+            continue
+        want = desired_cpu(irq, name, targets, rr)
+        if want is None:
+            want = POOL[rr % len(POOL)]
+            if want not in targets:
+                for cand in POOL:
+                    if cand in targets:
+                        want = cand
+                        break
+            rr += 1
+        try:
+            cur = open(path).read().strip()
+        except OSError:
+            continue
+        if cur == str(want):
+            continue
+        if not args.quiet and not args.dry_run:
+            print(f"irq {irq} {name}: {cur} -> {want}")
+        if args.dry_run:
+            changed += 1
+            continue
+        try:
+            with open(path, "w") as fh:
+                fh.write(str(want) + "\n")
+            changed += 1
+        except OSError as exc:
+            if not args.quiet:
+                print(f"irq {irq} {name}: cannot set cpu{want}: {exc}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

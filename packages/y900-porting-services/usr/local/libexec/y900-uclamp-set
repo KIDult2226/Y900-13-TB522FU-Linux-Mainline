@@ -1,0 +1,51 @@
+#!/usr/bin/python3
+"""Apply cpu.uclamp.min/max to the caller's cgroup (best effort)."""
+import os
+import sys
+
+CONF = "/etc/y900-power-tuning.conf"
+
+
+def read_conf(key, default):
+    try:
+        with open(CONF, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() == key:
+                    return v.strip()
+    except OSError:
+        pass
+    return default
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ("min", "max"):
+        return 0
+    kind = sys.argv[1]
+    if len(sys.argv) > 2:
+        value = sys.argv[2]
+    else:
+        value = read_conf("FOREGROUND_UCLAMP_MIN" if kind == "min" else "BACKGROUND_UCLAMP_MAX",
+                          "300" if kind == "min" else "350")
+    try:
+        with open("/proc/self/cgroup", encoding="utf-8") as fh:
+            lines = [l.strip() for l in fh if l.strip()]
+        path = lines[-1].split("::", 1)[1] if lines else "/"
+        if not path.startswith("/"):
+            path = "/" + path
+        cg_root = os.environ.get("Y900_CGROUP_ROOT", "/sys/fs/cgroup")
+        target = os.path.join(cg_root, path.lstrip("/"), f"cpu.uclamp.{kind}")
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write(str(value) + "\n")
+    except (OSError, IndexError, ValueError):
+        # Foreground drop-ins run as the user; the root trigger service applies
+        # the values to delegated cgroups when the user cannot write them.
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

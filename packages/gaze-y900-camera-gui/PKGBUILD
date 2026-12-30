@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# TB522FU camera picker and viewer-relative enrollment preview. Built from the
+# Y900 Gaze 0.6.2 source with gui.patch on an arm64 workstation/container.
+pkgname=gaze-y900-camera-gui
+pkgver=0.6.2
+pkgrel=6
+pkgdesc='Gaze GTK camera picker and front camera mirror correction for TB522FU'
+arch=(aarch64)
+url='https://gaze.gundulabs.com'
+license=(GPL-3.0-or-later)
+depends=('gaze-y900>=0.6.2-4' 'tb522fu-camera-isp>=0.7.2-7')
+makedepends=(rust cmake ninja pkgconf gcc clang gettext)
+options=('!debug' '!lto')
+source=('gaze-0.6.2-y900-source.tar.gz' 'gui.patch')
+sha256sums=('e9ff1b56ea7de64085bbce45fbcbfc5f60203986915862ac45b087d51b9dd1e3'
+            '243977b46454bfb7767675ac88e1789a57a9dae771bf4c9a1c1cdfbad3ae4cf9')
+
+prepare() {
+    cd "$srcdir"
+    tar -xzf gaze-0.6.2-y900-source.tar.gz
+    patch -p1 --fuzz=0 -d . < gui.patch
+}
+
+build() {
+    cd "$srcdir"
+    export CARGO_TARGET_DIR="$srcdir/target"
+    if [[ -n ${OPENCV_LINK_PATHS-} ]]; then
+        export OPENCV_DISABLE_PROBES=pkg_config,cmake,vcpkg_cmake,vcpkg
+        export OPENCV_LINK_LIBS=${OPENCV_LINK_LIBS:-static=opencv_imgproc,static=opencv_core,dylib=z}
+        export OPENCV_INCLUDE_PATHS=${OPENCV_INCLUDE_PATHS:-}
+    fi
+    cargo build --locked --release -p gaze-gui
+}
+
+package() {
+    install -Dm0755 "$srcdir/target/release/gaze-gui" "$pkgdir/usr/lib/gaze/gaze-gui-y900"
+}

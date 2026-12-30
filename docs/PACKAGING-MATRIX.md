@@ -27,7 +27,7 @@
 | Dux Zones | `KIDult2226/dux-zones` | `8c16a423` | `dux-plugin-zones` | 同上 |
 | Dux 虚拟键盘 | `KIDult2226/dux-virtualkeyboard` | `6284c072` | `dux-plugin-virtualkeyboard` | 含空格滑动移动光标；下一次双架构 release 生效 |
 | VAAPI 驱动 | `radxa-pkg/qcom-va-driver` | `1.2.0` | `qcom-va-driver` | 源码配方在 `desktop-env-forks/aur/qcom-va-driver`，**不在 `[y900]` release**；按需从 AUR 配方构建/本地安装，`IgnorePkg` 保护本地 ABI |
-| Greeter | `duxlabs-dev/dux-greeter` | 外部 | `dux-greeter-git` | 继续外部（`desktop-env-forks/aur/dux-greeter-git` 或上游包）；不在 `[y900]` release；见 `tb522fu.conf` IgnorePkg |
+| Greeter | `duxlabs-dev/dux-greeter` | 上游 v2.2.1 aarch64 release | `dux-greeter`（provides/conflicts `dux-greeter-git`） | `packages/dux-greeter/` 从上游 release 打包；预编译包随公开 `y900-device-support-*` release 分发；板端 `pacman -U`，不依赖 AUR 编译 |
 
 `build-all.yml` 仍为手动 `workflow_dispatch`（遵循“不擅自触发公开 fork CI”）；`publish-pacman-repo.yml` 可在已有 release 上重建 `y900.db`。板端 `[y900]` 的 `Server = .../releases/latest/download` 直接以最新 release 作为更新源。
 
@@ -58,7 +58,7 @@
 | `cmb-firmbank` | `build: "manual"`；app tar 只在平板缓存 | 平板已有包保留不重编；重建须在工作站备好 tar 上传 `build-inputs` | 需内核 `CONFIG_HIDRAW=y`；无后台服务 |
 | `dux-handwriting`、`dux-imefocus`、`y900-porting-services` | 配方目录内 vendored 源码/脚本 | 直接改配方目录并 bump pkgrel | `y900-porting-services` 含 SD 挂载/侧键/键盘灯等 helper |
 | `v4l2loopback-y900` | 本地预编译模块（对应当前内核） | 内核更新后用同一内核树重建模块并更新配方 | `build: manual`，workflow 需 `allow_manual=true` |
-| `tb522fu-camera-isp`、`braun`、`gaze-y900`、`gaze-y900-camera-gui`、`wowtype-npu` | 私有 ISP/Gaze/QNN 产物或本地 overlay | 相机/Gaze session 产出后刷新 | 不在公开仓库分发私有二进制；按 `BUILD.md` 本地构建 |
+| `tb522fu-camera-isp`、`gaze-y900`、`gaze-y900-camera-gui` | 公开源码/补丁 + `y900-device-support-*` 预编译包（`packages/tb522fu-camera-isp/`、`packages/gaze-y900/`、`packages/gaze-y900-camera-gui/`） | 改源码/patch 后用工作站或 GitHub-hosted arm64 构建，更新公开 release | Gaze 密码会话与 Dux 锁屏；当前 prebuilt Gaze 的 `gazed` 按 UID 1001 识别本地用户，PAM session 模块从公开源码编译 |
 
 ### 2.3 上游 release / 外部源
 

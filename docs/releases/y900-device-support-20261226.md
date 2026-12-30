@@ -10,7 +10,7 @@
 
 ### 可直接安装的 pacman 预编译包（aarch64，除注明外）
 
-- `y900-porting-services-1.0.0-15-aarch64.pkg.tar.zst` — 手写笔 UPower/udev、`pen-charge-status`、自适应 ZRAM、协议感知手动 `y900-charge`/`y900-bypass-bar` 旁路、键盘灯/侧键/SD 挂载等 units
+- `y900-porting-services-1.0.0-24-aarch64.pkg.tar.zst` — 手写笔 UPower/udev、`pen-charge-status`、自适应 ZRAM、协议感知手动 `y900-charge`/`y900-bypass-bar` 旁路、键盘灯/侧键/SD 挂载等 units
 - `y900-fd-3a-0.1.11-1-aarch64.pkg.tar.zst` — IFE980 FD 3A/标定 helper、`ife980-fd-hw` 相机 provider（VFE dma-buf→EGL 零拷贝预览、多 EGL context 修复、自动发现 `qcom-camss` media 设备以兼容静态相机 DT、`qcom-jpeg-enc` 改由 `/sys/class/video4linux` 名称查找消除盲扫 open/close 触发面）、FD 默认 modprobe/broker drop-in、三摄 smoke 脚本
 - `y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst` — Qualcomm IPE 常驻预览 provider 与全分辨率 still（3A→VFE 零拷贝→tuned HWL IPE→qcom-jenc；0.3.5 HAF10 CAF/LSC 插值/AWB 改进、0.3.6-2 默认 `DYN_IQ=1`/`LINEAR_GAMMA152=0`/`BAYER_WB=1`、0.3.7 opt-in Stock 3A Bionic worker/P2/EEPROM-OTP/CAF_SEQ、0.3.7-5 冷启动预热、0.3.7-6 `ov13b10` 预览宽 1400 + route 顺序修复 Meishe 斜切；安装后自动启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD 并跨升级记住 opt-out；含预编译模块/overlay/固件/调优 HWL 资产；0.3.7-6 已板端验证）
 - `dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst` — Dux 原生相机/broker/Iris/qcom-jenc/FD provider hook；r47 Meishe NV21 4 字节宽度补齐/裁回防御（非 4 字节对齐预览宽如 1402x1040），避免 stock `libNvEffectSdkCore.so` 逐行斜切（r47 板端复验待做）
@@ -21,6 +21,10 @@
 - `v4l2loopback-y900-0.15.4-3-aarch64.pkg.tar.zst` — Y900 修补的 v4l2loopback 0.15.4（sysfs `capture_open`/`capture_streaming`/`reader_count`，WeMeet `memory=0`/nonblocking 兼容）；**预编译模块绑定 `7.4.0-rc7-tb522fu-loom10`（ABI `this_module=0x0004c0`）**，内核更新后须按同内核树重建
 - `tb522fu-desktop-policy-20261225-1-aarch64.pkg.tar.zst` — 升级/ABI 策略与 `/etc/pacman.d/tb522fu.conf`
 - `dux-lenovo-extras-0.2.2-1-any.pkg.tar.zst` — 键盘 RGB/灯环/手电筒/AON 注视/电源策略
+- `tb522fu-camera-isp-0.7.2-8-aarch64.pkg.tar.zst` — Y900 libcamera 0.7.2 软 ISP（OV13B10/SC820ACS/OV02B10 helper；`gaze-y900` 直接依赖）
+- `gaze-y900-0.6.2-6-aarch64.pkg.tar.zst` — Gaze 0.6.2 Y900（密码/HWKM、Dux 锁屏、通用 PAM session 模块、相机 drop-in）
+- `gaze-y900-camera-gui-0.6.2-6-aarch64.pkg.tar.zst` — Y900 Gaze 相机选择器与前摄镜像修正
+- `dux-greeter-2.2.1-1-aarch64.pkg.tar.zst` — Dux Shell 风格 greetd 登录页（上游 arm64 release；含 sysusers/tmpfiles 与补全；provides `dux-greeter-git`）
 
 ### 固件、runtime 与脚本
 
@@ -59,7 +63,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now tb522fu-ambient.service
 
 # 5) 验证
-pacman -Q y900-porting-services y900-fd-3a y900-ipe-3a dux-camera braun power-profiles-daemon y900-dolby-dap y900-audio-firmware v4l2loopback-y900
+pacman -Q y900-porting-services y900-fd-3a y900-ipe-3a dux-camera braun power-profiles-daemon y900-dolby-dap y900-audio-firmware v4l2loopback-y900 gaze-y900 gaze-y900-camera-gui tb522fu-camera-isp dux-greeter
 systemctl is-active y900-camera-broker tb522fu-camera-loom10 y900-bypass-bar.socket power-profiles-daemon
 systemctl --failed --no-pager
 powerprofilesctl list
@@ -74,13 +78,17 @@ sudo pacman -U --noconfirm --needed \
   dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst \
   y900-fd-3a-0.1.11-1-aarch64.pkg.tar.zst \
   y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst \
-  y900-porting-services-1.0.0-15-aarch64.pkg.tar.zst \
+  y900-porting-services-1.0.0-24-aarch64.pkg.tar.zst \
   power-profiles-daemon-0.30-10-aarch64.pkg.tar.zst \
   y900-dolby-dap-1.0.0-6-aarch64.pkg.tar.zst \
   y900-audio-firmware-1.0.0-8-aarch64.pkg.tar.zst \
   v4l2loopback-y900-0.15.4-3-aarch64.pkg.tar.zst \
   tb522fu-desktop-policy-20261225-1-aarch64.pkg.tar.zst \
-  dux-lenovo-extras-0.2.2-1-any.pkg.tar.zst
+  dux-lenovo-extras-0.2.2-1-any.pkg.tar.zst \
+  tb522fu-camera-isp-0.7.2-8-aarch64.pkg.tar.zst \
+  gaze-y900-0.6.2-6-aarch64.pkg.tar.zst \
+  gaze-y900-camera-gui-0.6.2-6-aarch64.pkg.tar.zst \
+  dux-greeter-2.2.1-1-aarch64.pkg.tar.zst
 sudo tar --no-same-owner --no-overwrite-dir --zstd -xf y900-cdsp-firmware.tar.zst -C /
 sudo tar --no-same-owner --no-overwrite-dir --zstd -xf y900-audio-firmware.tar.zst -C /
 sudo tar --no-same-owner --no-overwrite-dir --zstd -xf y900-npu-runtime.tar.zst -C /
@@ -102,7 +110,8 @@ y900-npu status
 ## 已知边界
 
 - **充电协议**：手动旁路与 PPS 重协商 reacquire 已在此包；ADSP 固件满电 PPS 重协商根因仍待完善（S7 部分），自动满电旁路按用户要求移除。
-- **Gaze/HWKM**：`packages/gaze-y900/` 公开了 PAM/HWKM 配方与源码；Gaze 上游基础包是第三方可选件，不随本 release 分发；不装 Gaze 时使用密码登录。
+- **Gaze/HWKM**：`gaze-y900`、`gaze-y900-camera-gui`、`tb522fu-camera-isp` 的源码/补丁在 `packages/`，本 release 直接提供预编译 aarch64 包；未安装时仍可密码登录。Gaze 密码会话当前按本地用户 UID 1001 绑定。
+- **Dux greeter**：`dux-greeter-2.2.1-1-aarch64.pkg.tar.zst` 打包上游 `duxlabs-dev/dux-greeter` v2.2.1 arm64 二进制与 sysusers/tmpfiles；`docs/REPRODUCE.md` 2.8.1 给出完整安装和启用步骤。
 - **相机 FD / IPE**：release 提供 `y900-fd-3a 0.1.11`、`y900-ipe-3a 0.3.7`（pkgrel 6）与 `dux-camera 0.1.0.r47.g8cf420e` 预编译包；仓库 `packages/y900-fd-3a/`、`packages/y900-ipe-3a/`、`packages/dux-camera/` 同版本源码。FD 含 GPU still 后处理、VFE dma-buf→EGL 预览、多 context 修复、静态相机 DT 下的 `qcom-camss` media 设备自动发现及 `qcom-jpeg-enc` sysfs 查找。IPE 0.3.7-6 在安装/升级时自动启用 IPE 常驻预览（Mode1 `Y900_IPE_DYN_IQ=1`/`LINEAR_GAMMA152=0`/`BAYER_WB=1`/TF241 关；三摄 still/预览/冷启动/ov13b10 1400 宽防斜切已板端验证），`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住 opt-out；需要静态相机 DT 内核 `y900-loom10-20261226-ipe-phase1f`+（推荐 `y900-loom10-20261227-ipe-p2-ofe-v2` 或更新，含 FD `qcom-jenc` NRT 修复）。FD 回退时 `qcom-jenc` 在 `cam_cpas` 非活跃场景的超时已由内核 `phase4e-jenc-nrt`（#147）修复并回归（27/27 硬编 8–46 ms，0 timeout/fallback）。仍属 pending/观察项：TF241 双输入 HWL（默认关闭）、sc820acs 高增益 AWB/噪声标定、`BAYER_WB=1` 下 sc820 顶灯高光比例（0.17%→4.23% 观察）、2–3px 边缘微绿边 cosmetic、`dux-camera r47` 板端复验、`dux-gallery 0.1.2` pending-board。
 - **v4l2loopback-y900**：模块与 `7.4.0-rc7-tb522fu-loom10` 内核 ABI 绑定；更换内核后必须按同内核树重建/更新包，否则加载失败。
 - **Y900 平板绝不编译**；仅在主机或 GitHub-hosted arm64 runner 构建。

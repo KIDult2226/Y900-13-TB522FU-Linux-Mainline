@@ -1,0 +1,25 @@
+#!/usr/bin/bash
+# Dux uses atomic saves. A new 0600 file can inherit the greeter ACL with
+# an empty access mask. Only repair explicitly live-linked profile files.
+set -euo pipefail
+cache=/var/cache/dms-greeter
+for entry in settings session colors; do
+    case $entry in
+        settings) file=$HOME/.config/dms/settings.json ;;
+        session)  file=$HOME/.local/state/dms/session.json ;;
+        colors)   file=$HOME/.local/state/dms/dms-colors.json ;;
+    esac
+    [[ -f $file && ! -L $file && -O $file ]] || continue
+    [[ $(readlink "$cache/$entry.json") == "$file" ||
+       $(readlink "$cache/users/$USER/$entry.json") == "$file" ]] || continue
+    [[ $(stat -c '%a:%h' "$file") == 600:1 ]] || continue
+    # Don't unmask the owning group or unrelated named ACLs.
+    acl=$(getfacl -cpE "$file")
+    if grep -Eq '^(user|group):[^:]+:' <<<"$acl" &&
+       grep -E '^(user|group):[^:]+:' <<<"$acl" | grep -v '^group:greeter:' >/dev/null; then
+        echo "Skipping shared $entry profile: other ACL principals" >&2
+        continue
+    fi
+    setfacl -m g::---,g:greeter:r--,m::r-- -- "$file"
+    echo "Restored greeter read access: $entry"
+done

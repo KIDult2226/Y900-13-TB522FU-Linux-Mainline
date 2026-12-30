@@ -38,7 +38,8 @@ environment {
     QT_QPA_PLATFORMTHEME "qt6ct"
     QT_QPA_PLATFORMTHEME_QT6 "qt6ct"
     // 让 quickshell/dms 与 GTK 使用同一套图标主题
-    QS_ICON_THEME "Tela-circle-dark"
+    // 统一使用已安装的 Adwaita；若你安装了 Tela/其他图标包可自行替换
+    QS_ICON_THEME "Adwaita"
     // GTK软件使用的渲染器，可以解决n卡双显卡导致的GTK应用启动缓慢问题，AMD或Intel单显卡不需要这行设置可以注释掉
     //GSK_RENDERER "gl"
     // 默认文本编辑器
@@ -243,6 +244,7 @@ include "blur.kdl"
 debug {
     honor-xdg-activation-with-invalid-serial
     keep-laptop-panel-on-when-lid-is-closed
+    wait-for-frame-completion-before-queueing
 }
 
 include "dms/layout.kdl"

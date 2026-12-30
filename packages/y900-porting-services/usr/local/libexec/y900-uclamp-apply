@@ -1,0 +1,114 @@
+#!/usr/bin/python3
+"""Root helper: apply configured uclamp/cpuset values to active service cgroups."""
+import os
+import sys
+
+CONF = "/etc/y900-power-tuning.conf"
+CGROUP_ROOT = os.environ.get("Y900_CGROUP_ROOT", "/sys/fs/cgroup")
+
+
+def read_conf(key, default):
+    try:
+        with open(CONF, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() == key:
+                    return v.strip()
+    except OSError:
+        pass
+    return default
+
+
+def split_csv(value):
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def uclamp_util_to_cgroup(value):
+    """Convert a 0..1024 util value to cgroup v2 percentage (0..100)."""
+    try:
+        util = float(value)
+    except (TypeError, ValueError):
+        return None
+    pct = max(0.0, min(100.0, util * 100.0 / 1024.0))
+    return f"{pct:.2f}"
+
+
+def write_cgroup(path, name, value):
+    target = os.path.join(path, name)
+    if not os.path.exists(target):
+        return False
+    if name.startswith("cpu.uclamp."):
+        converted = uclamp_util_to_cgroup(value)
+        if converted is None:
+            return False
+        value = converted
+    else:
+        value = str(value)
+    try:
+        if open(target, encoding="utf-8").read().strip() == value:
+            return False
+    except OSError:
+        pass
+    try:
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write(value + "\n")
+        return True
+    except OSError:
+        return False
+
+
+def ensure_cpuset_controller():
+    controllers = os.path.join(CGROUP_ROOT, "cgroup.controllers")
+    subtree = os.path.join(CGROUP_ROOT, "cgroup.subtree_control")
+    try:
+        if "cpuset" not in open(controllers, encoding="utf-8").read().split():
+            return
+        current = open(subtree, encoding="utf-8").read()
+        if "cpuset" not in current.split():
+            with open(subtree, "w", encoding="utf-8") as fh:
+                fh.write("+cpuset\n")
+    except OSError:
+        pass
+
+
+def main():
+    ensure_cpuset_controller()
+    fg = read_conf("FOREGROUND_UCLAMP_MIN", "300")
+    bg = read_conf("BACKGROUND_UCLAMP_MAX", "350")
+    bg_cpus = read_conf("BACKGROUND_CPUS", "0-5")
+    fg_names = set(split_csv(read_conf("FOREGROUND_SERVICES", "niri.service,dms.service")))
+    bg_names = set(split_csv(read_conf("BACKGROUND_SERVICES", "")))
+    audio_names = set(split_csv(read_conf("AUDIO_SERVICES", "")))
+    changed = 0
+    if not os.path.isdir(CGROUP_ROOT):
+        return 0
+    for dirpath, dirnames, _ in os.walk(CGROUP_ROOT):
+        base = os.path.basename(dirpath)
+        if base in fg_names:
+            if write_cgroup(dirpath, "cpu.uclamp.min", fg):
+                changed += 1
+        elif base in bg_names:
+            if write_cgroup(dirpath, "cpu.uclamp.max", bg):
+                changed += 1
+            if write_cgroup(dirpath, "cpuset.cpus", bg_cpus):
+                changed += 1
+        elif base in audio_names:
+            if write_cgroup(dirpath, "cpuset.cpus", bg_cpus):
+                changed += 1
+        # do not descend past a few levels if huge; cgroups are shallow
+        if dirpath.count(os.sep) - CGROUP_ROOT.count(os.sep) >= 8:
+            dirnames[:] = []
+    if changed:
+        print(f"y900-uclamp-apply: updated {changed} cgroup attributes")
+    try:
+        os.unlink("/dev/shm/y900-uclamp.trigger")
+    except OSError:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

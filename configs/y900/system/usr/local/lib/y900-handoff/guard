@@ -1,0 +1,64 @@
+#!/usr/bin/bash
+set -euo pipefail
+export PATH=/usr/bin
+export LC_ALL=C
+cd /usr/local/lib/y900-handoff
+
+# niri handles both directions on the same VT. Never launch a second compositor here.
+# Verify just the executable against pacman's installed manifest, never against
+# a digest learned from the live file or an old bundle.
+verify_binary() {
+    local pkg=$1 file=$2 installed digest
+    installed=$(pacman -Q "$pkg")
+    [[ -f $file && -x $file && ! -L $file && $(pacman -Qqo "$file") == "$pkg" ]]
+    digest=$(gzip -dc "$db/local/${installed/ /-}/mtree" | awk -v path=".$file" '
+        $1 == path { for (i=2; i<=NF; i++) if ($i ~ /^sha256digest=/) print substr($i,14) }
+    ')
+    [[ $digest =~ ^[0-9a-f]{64}$ ]]
+    printf '%s  %s\n' "$digest" "$file" | sha256sum --strict --check -
+}
+
+# Dux sync replaces the TOML, including its owner. Accept its fixed niri
+# options, not arbitrary greeter commands. Render from the same validated read.
+handoff_config() {
+    /usr/bin/python3 -I - <<'PY'
+import tomllib
+
+with open('/etc/greetd/config.toml', 'rb') as f:
+    cfg = tomllib.load(f)
+cmd = cfg.get('default_session', {}).get('command')
+base = '/usr/bin/dms-greeter --command niri'
+cache = ' --cache-dir /var/cache/dms-greeter'
+kdl = ' -C /etc/greetd/niri/config.kdl'
+if (cfg != {'terminal': {'vt': 1}, 'default_session': {'user': 'greeter', 'command': cmd}}
+        or type(cfg['terminal']['vt']) is not int
+        or cmd not in (base, base + cache, base + cache + kdl)):
+    raise SystemExit('Y900: unexpected greetd account, session, VT or command')
+print('[terminal]\nvt = 1\n[default_session]')
+print(f'command = "/usr/bin/env RUST_LOG=warn,niri::backend::tty=debug,niri::input=info {cmd}"')
+print('user = "greeter"')
+PY
+}
+
+verify() {
+    [[ $EUID == 0 && $(</etc/tb522fu/board) == lenovo-tb522fu ]]
+    [[ $(id -u greeter 2>/dev/null || echo 0) -gt 0 ]]
+    [[ ! -f original.sha256 ]] || sha256sum --strict --check original.sha256
+    config=$(handoff_config)
+    local db
+    db=$(pacman-conf DBPath)
+    verify_binary niri-dux-touch /usr/bin/niri
+    local greeter_pkg
+    greeter_pkg=$(pacman -Qqo /usr/bin/dms-greeter)
+    verify_binary "$greeter_pkg" /usr/bin/dms-greeter
+    echo 'Y900: greeter configuration and installed binaries verified'
+}
+
+case ${1:-} in
+    verify) verify ;;
+    prepare)
+        verify
+        printf '%s\n' "$config" > /run/y900-handoff/greetd.toml
+        ;;
+    *) exit 2 ;;
+esac

@@ -1,0 +1,13 @@
+# Optional template for installations that provide the private SSC service
+# tb522fu-hexagonrpcd.service. It is not installed/enabled by the public repo.
+[Unit]
+Description=Restart TB522FU hexagonrpcd after resume
+After=suspend.target
+Wants=tb522fu-hexagonrpcd.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/systemctl try-restart tb522fu-hexagonrpcd.service
+
+[Install]
+WantedBy=suspend.target

@@ -1,0 +1,28 @@
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -30,6 +30,7 @@
+ #include <libcamera/control_ids.h>
+ #include <libcamera/geometry.h>
+ #include <libcamera/pixel_format.h>
++#include <libcamera/property_ids.h>
+ #include <libcamera/stream.h>
+ 
+ #include "libcamera/internal/camera.h"
+@@ -1999,6 +2000,17 @@
+ 		entities_[entity] = { std::move(video), std::move(subdev), {} };
+ 	}
+ 
++	/* PipeWire clients without facing-mode support (notably Firefox on
++	 * Linux) default to the first enumerated source. Present the front
++	 * sensor first, retaining the order and IDs of the other cameras.
++	 */
++	auto front = std::find_if(pipelines.begin(), pipelines.end(), [](const auto &data) {
++		return data->sensor_->properties().get(properties::Location) ==
++		       properties::CameraLocationFront;
++	});
++	if (front != pipelines.end() && front != pipelines.begin())
++		std::rotate(pipelines.begin(), front, std::next(front));
++
+ 	/* Initialize each pipeline and register a corresponding camera. */
+ 	bool registered = false;
+ 

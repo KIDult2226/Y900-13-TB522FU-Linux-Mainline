@@ -1,5 +1,6 @@
 # Y900 实机配置说明
 
+> 现场还原问题与仓库覆盖清单见 [RESTORE-PITFALLS](../docs/RESTORE-PITFALLS.md)。
 ## niri
 
 把 `niri/` 下的 `config.kdl`、`layout.kdl`、`animations.kdl`、`blur.kdl`、`fcitx.kdl`、

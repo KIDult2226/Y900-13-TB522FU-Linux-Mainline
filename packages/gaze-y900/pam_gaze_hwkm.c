@@ -11,6 +11,7 @@
 #include <security/pam_modutil.h>
 #include <sodium.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
@@ -29,12 +30,8 @@
 #define BUNDLE "password-session.v2"
 #define SLOT "gaze.session.v2"
 #define DEK_BYTES GAZE_KEY_LEN
-#define ACCOUNT "kidult226"
-#define OWNER 1001
-
 /* CP103 is read-only. A v2 record is mandatory once present, even when a
  * crash has left both names. Never use the legacy record to bypass HWKM. */
-static const unsigned char context[] = "Gaze/Y900/v1:Argon2id13:3:67108864:1001:" ACCOUNT;
 struct envelope {
     unsigned char salt[crypto_pwhash_SALTBYTES];
     unsigned char nonce[crypto_aead_xchacha20poly1305_ietf_NPUBBYTES];
@@ -43,6 +40,8 @@ struct envelope {
 _Static_assert(sizeof(struct envelope) == 88 && sizeof(struct gaze_blob) == 176 &&
                sizeof(struct gaze_request) == 208, "Gaze record ABI changed");
 struct candidate {
+    char context[256];
+    size_t context_len;
     struct envelope legacy;
     unsigned char legacy_key[crypto_aead_xchacha20poly1305_ietf_KEYBYTES];
     struct gaze_request request;
@@ -52,6 +51,7 @@ struct candidate {
 };
 struct lease {
     int fd;
+    uid_t uid;
     struct candidate *pending;
 };
 
@@ -114,6 +114,11 @@ static bool users_empty(int dir) {
     return empty;
 }
 
+static bool build_context(char *buf, size_t size, uid_t uid, const char *account) {
+    int n = snprintf(buf, size, "Gaze/Y900/v1:Argon2id13:3:67108864:%u:%s", (unsigned)uid, account);
+    return n > 0 && (size_t)n < size;
+}
+
 static bool derive(unsigned char *key, const char *token, const unsigned char *salt) {
     return !crypto_pwhash(key, GAZE_KEY_LEN, token, strlen(token), salt,
                          3, 64U << 20, crypto_pwhash_ALG_ARGON2ID13);
@@ -121,8 +126,10 @@ static bool derive(unsigned char *key, const char *token, const unsigned char *s
 
 /* Authentication only derives factors. No file writes, hardware calls,
  * plaintext data key or retained login password before open_session. */
-static bool prepare(int dir, const char *token, struct candidate *c) {
+static bool prepare(int dir, const char *token, struct candidate *c, const char *account, uid_t uid) {
     sodium_memzero(c, sizeof(*c));
+    if (!build_context(c->context, sizeof(c->context), uid, account)) return false;
+    c->context_len = strlen(c->context);
     if (!token || !*token || !store_ok(dir)) return false;
     c->fresh = absent(dir, BUNDLE);
     c->migrate = !absent(dir, LEGACY);
@@ -159,7 +166,7 @@ static bool unlock_record(int dir, int device, struct candidate *c) {
         const struct envelope *old = &c->legacy;
         if (!matches(dir, LEGACY, old, sizeof(*old)) ||
             crypto_aead_xchacha20poly1305_ietf_decrypt(c->dek, NULL, NULL, old->box, sizeof(old->box),
-                context, sizeof(context) - 1, old->nonce, c->legacy_key)) return false;
+                (const unsigned char *)c->context, c->context_len, old->nonce, c->legacy_key)) return false;
     } else if (!absent(dir, LEGACY) || (c->fresh && !empty_store(dir))) return false;
 
     struct gaze_request *req = &c->request;
@@ -202,22 +209,24 @@ static int hardware(void) {
     return fd;
 }
 
-static bool local_user(pam_handle_t *pamh) {
+static bool local_user(pam_handle_t *pamh, char *account, size_t size, uid_t *owner) {
     const void *service, *name, *remote;
     if (getuid() || geteuid() || pam_get_item(pamh, PAM_SERVICE, &service) || !service ||
         strcmp(service, "greetd") || pam_get_item(pamh, PAM_RHOST, &remote) ||
         (remote && *(const char *)remote) || pam_get_item(pamh, PAM_USER, &name) ||
-        !name || strcmp(name, ACCOUNT)) return false;
+        !name || !*(const char *)name) return false;
     struct passwd *pw = pam_modutil_getpwnam(pamh, name);
-    return pw && pw->pw_uid == OWNER;
+    if (!pw || pw->pw_uid == 0 || (size_t)snprintf(account, size, "%s", (const char *)name) >= size) return false;
+    *owner = pw->pw_uid;
+    return true;
 }
 
-static bool local_session(void) {
+static bool local_session(uid_t owner) {
     char *sid = NULL, *service = NULL, *seat = NULL, *class = NULL;
     uid_t uid;
     pid_t leader;
     bool ok = sd_pid_get_session(0, &sid) >= 0 && sd_session_is_remote(sid) == 0 &&
-              sd_session_get_uid(sid, &uid) >= 0 && uid == OWNER &&
+              sd_session_get_uid(sid, &uid) >= 0 && uid == owner &&
               sd_session_get_leader(sid, &leader) >= 0 && leader == getpid() &&
               sd_session_get_service(sid, &service) >= 0 && !strcmp(service, "greetd") &&
               sd_session_get_seat(sid, &seat) >= 0 && !strcmp(seat, "seat0") &&
@@ -248,17 +257,20 @@ static void cleanup(pam_handle_t *pamh, void *data, int status) {
 ENTRY(pam_sm_authenticate) {
     UNUSED_ARGS;
     const void *prior = NULL, *token = NULL;
+    char account[128];
+    uid_t owner = 0;
     if (pam_get_data(pamh, SLOT, &prior) == PAM_SUCCESS) end_lease((struct lease *)prior);
-    if (!local_user(pamh) || pam_get_item(pamh, PAM_AUTHTOK, &token) || !token ||
+    if (!local_user(pamh, account, sizeof(account), &owner) || pam_get_item(pamh, PAM_AUTHTOK, &token) || !token ||
         !*(const char *)token || sodium_init() < 0) return PAM_IGNORE;
     int dir = state_dir(STATE);
     if (dir < 0) return PAM_IGNORE;
     struct lease *l = calloc(1, sizeof(*l));
     if (l) {
         l->fd = -1;
+        l->uid = owner;
         l->pending = sodium_malloc(sizeof(*l->pending));
         if (!l->pending || sodium_mlock(l->pending, sizeof(*l->pending)) ||
-            !prepare(dir, token, l->pending) || pam_set_data(pamh, SLOT, l, cleanup))
+            !prepare(dir, token, l->pending, account, owner) || pam_set_data(pamh, SLOT, l, cleanup))
             cleanup(pamh, l, 0);
     }
     close(dir);
@@ -288,14 +300,16 @@ static int connect_daemon(void) {
 ENTRY(pam_sm_open_session) {
     UNUSED_ARGS;
     const void *data;
-    if (!local_user(pamh)) return PAM_IGNORE;
+    char account[128];
+    uid_t owner = 0;
+    if (!local_user(pamh, account, sizeof(account), &owner)) return PAM_IGNORE;
     if (pam_get_data(pamh, SLOT, &data) != PAM_SUCCESS || !data) {
         pam_syslog(pamh, LOG_NOTICE, "Gaze remains locked: no usable password envelope");
         return PAM_IGNORE;
     }
     struct lease *l = (struct lease *)data;
     if (!l->pending) return PAM_IGNORE;
-    if (local_session()) {
+    if (l->uid == owner && local_session(l->uid)) {
         int dir = state_dir(STATE);
         int device = hardware();
         if (dir >= 0 && device >= 0) {

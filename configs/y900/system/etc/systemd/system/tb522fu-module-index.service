@@ -1,0 +1,17 @@
+[Unit]
+Description=Refresh Y900 kernel module index after initramfs restores its base archive
+DefaultDependencies=no
+ConditionPathExists=/etc/y900-arch-root
+ConditionPathExists=/usr/lib/modules/%v/extra/tb522fu_sd.ko
+Before=systemd-modules-load.service systemd-udevd.service systemd-udev-trigger.service sysinit.target
+
+[Service]
+Type=oneshot
+# The archive also reapplies the build user's numeric ownership at every boot.
+ExecStart=/usr/bin/chown root:root /usr/lib/modules
+ExecStart=/usr/bin/chown -Rh root:root /usr/lib/modules/%v
+ExecStart=/usr/bin/depmod -a %v
+RemainAfterExit=yes
+
+[Install]
+WantedBy=systemd-modules-load.service

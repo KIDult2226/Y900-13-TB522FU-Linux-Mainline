@@ -1,0 +1,45 @@
+--- a/include/libcamera/internal/camera_sensor.h
++++ b/include/libcamera/internal/camera_sensor.h
+@@ -83,6 +83,20 @@
+ 	testPatternModes() const = 0;
+ 	virtual int setTestPatternMode(controls::draft::TestPatternModeEnum mode) = 0;
+ 	virtual const CameraSensorProperties::SensorDelays &sensorDelays() = 0;
++
++protected:
++	/* TB522FU's internal cameras already deliver landscape frames. The
++	 * firmware rotation is for a portrait device. Correct it before the
++	 * orientation is cached, not after negotiating the PipeWire stream.
++	 */
++	int32_t mountingRotation(int32_t rotation) const
++	{
++		if ((model() == "sc820acs" && rotation == 270) ||
++		    ((model() == "ov13b10" || model() == "ov02b10") && rotation == 90))
++			return 0;
++
++		return rotation;
++	}
+ };
+ 
+ class CameraSensorFactoryBase
+--- a/src/libcamera/sensor/camera_sensor_legacy.cpp
++++ b/src/libcamera/sensor/camera_sensor_legacy.cpp
+@@ -598,7 +598,7 @@
+ 	const auto &rotationControl = controls.find(V4L2_CID_CAMERA_SENSOR_ROTATION);
+ 	if (rotationControl != controls.end()) {
+-		int32_t propertyValue = rotationControl->second.def().get<int32_t>();
++		int32_t propertyValue = mountingRotation(rotationControl->second.def().get<int32_t>());
+ 
+ 		/*
+ 		 * Cache the Transform associated with the camera mounting
+ 		 * rotation for later use in computeTransform().
+--- a/src/libcamera/sensor/camera_sensor_raw.cpp
++++ b/src/libcamera/sensor/camera_sensor_raw.cpp
+@@ -605,7 +605,7 @@
+ 	const auto &rotationControl = controls.find(V4L2_CID_CAMERA_SENSOR_ROTATION);
+ 	if (rotationControl != controls.end()) {
+-		int32_t propertyValue = rotationControl->second.def().get<int32_t>();
++		int32_t propertyValue = mountingRotation(rotationControl->second.def().get<int32_t>());
+ 
+ 		/*
+ 		 * Cache the Transform associated with the camera mounting
+ 		 * rotation for later use in computeTransform().

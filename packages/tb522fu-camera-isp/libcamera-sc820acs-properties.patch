@@ -1,0 +1,17 @@
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -503,6 +503,14 @@
+ 			},
+ 			.sensorDelays = { },
+ 		} },
++		{ "sc820acs", {
++			/*
++			 * From the vendor sensor-module decode for this exact
++			 * module: 1.12 µm pixels (spec value, not measured).
++			 * No test pattern mapping is known for this module.
++			 */
++			.unitCellSize = { 1120, 1120 },
++		} },
+ 		{ "vd55g1", {
+ 			.unitCellSize = { 2160, 2160 },
+ 			.testPatternModes = {

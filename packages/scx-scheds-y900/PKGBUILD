@@ -1,0 +1,31 @@
+# Maintainer: KIDult2226
+# Repack the Arch Linux ARM aarch64 scx-scheds package (only scx_lavd) and add
+# the Y900 profile-mode manager driven by PPD's /var/lib/power-profiles-daemon/y900-scx-lavd.mode file.
+pkgname=scx-scheds-y900
+pkgver=1.1.5
+pkgrel=2
+pkgdesc='sched_ext scx_lavd scheduler for Y900 (repacked from Arch Linux ARM scx-scheds)'
+arch=('aarch64')
+license=('GPL-2.0-only')
+url='https://github.com/sched-ext/scx'
+depends=('glibc' 'libgcc' 'libelf' 'zlib')
+provides=('scx-scheds')
+conflicts=('scx-scheds')
+options=(!strip)
+install=y900-scx-lavd.install
+source=("scx-scheds-${pkgver}-1-aarch64.pkg.tar.xz::http://mirror.archlinuxarm.org/aarch64/extra/scx-scheds-${pkgver}-1-aarch64.pkg.tar.xz"
+        "y900-scx-lavd-manager"
+        "y900-scx-lavd-manager.service"
+        "y900-scx-lavd.install")
+sha256sums=('8a44846bdc56798a53d728177adda1d71a164abd62d358fd7d75a95e7ebaba43'
+            'aab8d208030023f186269982ac4e9b12b019c1269574a411a0d56e2f3519b333'
+            '83f8f6eb80fd9dbd97bbe35fd707007cd03ddd7ec97048f28918a1d5af7f0cb6'
+            '2668af4ee007f9093a1b0c5a6c038e013e31cdba4f87801c1ba6ba65829d0c4f')
+
+package() {
+  bsdtar -xf "scx-scheds-${pkgver}-1-aarch64.pkg.tar.xz" -C "$pkgdir" usr/bin/scx_lavd
+  install -Dm644 /dev/null "$pkgdir/usr/share/licenses/scx-scheds-y900/LICENSE"
+  printf 'GPL-2.0-only\nhttps://github.com/sched-ext/scx\n' > "$pkgdir/usr/share/licenses/scx-scheds-y900/LICENSE"
+  install -Dm755 "$srcdir/y900-scx-lavd-manager" "$pkgdir/usr/local/libexec/y900-scx-lavd-manager"
+  install -Dm644 "$srcdir/y900-scx-lavd-manager.service" "$pkgdir/usr/lib/systemd/system/y900-scx-lavd-manager.service"
+}

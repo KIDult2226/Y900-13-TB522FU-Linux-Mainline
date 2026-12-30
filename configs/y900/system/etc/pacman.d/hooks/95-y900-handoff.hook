@@ -1,0 +1,13 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Path
+Target = usr/bin/niri
+Target = usr/bin/dms-greeter
+Target = etc/greetd/config.toml
+
+[Action]
+Description = Checking Y900 greeter handoff against installed package digests before next boot
+When = PostTransaction
+Exec = /usr/bin/bash /usr/local/lib/y900-handoff/guard verify

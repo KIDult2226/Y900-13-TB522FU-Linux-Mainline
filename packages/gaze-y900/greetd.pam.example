@@ -1,0 +1,10 @@
+#%PAM-1.0
+# Example /etc/pam.d/greetd for Gaze password-session handoff.
+# Keep your distro's account/session includes; add only the two optional lines.
+auth       required     pam_securetty.so
+auth       requisite    pam_nologin.so
+auth       include      system-local-login
+auth       optional     pam_gaze_session.so
+account    include      system-local-login
+session    include      system-local-login
+session    optional     pam_gaze_session.so

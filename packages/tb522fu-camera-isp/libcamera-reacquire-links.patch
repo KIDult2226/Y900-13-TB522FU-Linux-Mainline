@@ -1,0 +1,34 @@
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -793,19 +793,23 @@
+ 				continue;
+ 
+ 			for (MediaLink *link : pad->links()) {
+-				if (link == sinkLink)
++				if (link == sinkLink || link == e.sourceLink ||
++				    (link->flags() & MEDIA_LNK_FL_IMMUTABLE))
+ 					continue;
+ 
+-				if ((link->flags() & MEDIA_LNK_FL_ENABLED) &&
+-				    !(link->flags() & MEDIA_LNK_FL_IMMUTABLE)) {
+-					ret = link->setEnabled(false);
+-					if (ret < 0)
+-						return ret;
+-				}
++				/*
++				 * A native camera client may have changed the CSID
++				 * route since WirePlumber released the device. Only
++				 * immutable flags survive a hand-off. Reconcile both
++				 * sides of the route; the kernel elides no-op changes.
++				 */
++				ret = link->setEnabled(false);
++				if (ret < 0)
++					return ret;
+ 			}
+ 		}
+ 
+-		if (!(sinkLink->flags() & MEDIA_LNK_FL_ENABLED)) {
++		if (!(sinkLink->flags() & MEDIA_LNK_FL_IMMUTABLE)) {
+ 			ret = sinkLink->setEnabled(true);
+ 			if (ret < 0)
+ 				return ret;

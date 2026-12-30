@@ -13,6 +13,8 @@
 # Optional overrides:
 #   RELEASE_TAG=<tag>   pin a specific release (default: newest suitable release)
 #   REPO=<owner/repo>   kernel repository (default: KIDult2226/linux)
+#   Y900_UPDATE_API=<url>   override GitHub Releases API base (mirror/proxy)
+#   Y900_UPDATE_BASE=<url>  override release asset download base
 set -euo pipefail
 
 REPO=${REPO:-KIDult2226/linux}
@@ -59,7 +61,7 @@ fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/y900-self-update.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
-API="https://api.github.com/repos/${REPO}/releases"
+API=${Y900_UPDATE_API:-"https://api.github.com/repos/${REPO}/releases"}
 META_JSON="$TMP/release.json"
 if [[ -n $RELEASE_TAG ]]; then
     curl -fLsS --retry 3 --connect-timeout 15 -H 'Accept: application/vnd.github+json' \
@@ -182,7 +184,7 @@ if [[ $COMPANIONS_ONLY != 1 ]]; then
     fi
 fi
 
-BASE="https://github.com/${REPO}/releases/download/${release_tag}"
+BASE=${Y900_UPDATE_BASE:-"https://github.com/${REPO}/releases/download/${release_tag}"}
 BK="/var/lib/tb522fu/self-update-${release_tag}"
 WORK="$BK/download"
 install -d -m 700 "$BK" "$WORK"

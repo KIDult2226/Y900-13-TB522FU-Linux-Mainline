@@ -1,0 +1,361 @@
+--- a/crates/gaze-gui/src/daemon_mode.rs
++++ b/crates/gaze-gui/src/daemon_mode.rs
+@@ -86,11 +86,8 @@
+     }
+ }
+ 
+-/// Short, honest label for a configured camera source.
+-///
+-/// libcamera names are device-tree paths on many ARM boards; showing the trailing node plus
+-/// the `libcamera` tag keeps two sensors distinguishable while the full name stays available
+-/// as the row subtitle.
++/// TB522FU's front and main rear sensors both end in camera-sensor@36.
++/// Match the complete board path, not discovery order or the I²C address alone.
+ pub fn camera_label_for_source(source: &str) -> String {
+     let Some(name) = source.strip_prefix("libcamera:") else {
+         return source.to_string();
+@@ -98,12 +95,16 @@
+     if name.is_empty() {
+         return source.to_string();
+     }
+-    let short = name.rsplit('/').next().unwrap_or(name);
+-    if short == name {
+-        format!("libcamera {name}")
+-    } else {
+-        format!("{short} (libcamera)")
+-    }
++    let Some(bus) = name.strip_prefix("/base/soc@0/") else {
++        return format!("libcamera {name}");
++    };
++    let camera = match bus {
++        "cci@ac7b000/i2c-bus@1/camera-sensor@36" => tr("Front · SC820ACS"),
++        "cci@ac7b000/i2c-bus@0/camera-sensor@36" => tr("Main rear · OV13B10"),
++        "cci@ac7c000/i2c-bus@0/camera-sensor@3c" => tr("Secondary rear · OV02B10"),
++        _ => return format!("libcamera {name}"),
++    };
++    format!("{camera} · {bus} (libcamera)")
+ }
+ 
+ /// Adds libcamera cameras and the configured source to a picker list.
+@@ -254,7 +255,7 @@
+     fn libcamera_labels_keep_the_node_visible() {
+         assert_eq!(
+             camera_label_for_source("libcamera:/base/soc@0/cci@ac7b000/i2c-bus@1/camera-sensor@36"),
+-            "camera-sensor@36 (libcamera)"
++            "Front · SC820ACS · cci@ac7b000/i2c-bus@1/camera-sensor@36 (libcamera)"
+         );
+         assert_eq!(camera_label_for_source("libcamera:cam1"), "libcamera cam1");
+         assert_eq!(camera_label_for_source("primary"), "primary");
+@@ -289,13 +290,28 @@
+                 == "libcamera:/base/soc@0/cci@ac7c000/i2c-bus@0/camera-sensor@3c"),
+             "the unconfigured sensor stays selectable"
+         );
++    }
++
++    #[test]
++    fn identifies_board_cameras_even_when_they_share_an_address() {
++        let sensors = [
++            ("cci@ac7b000/i2c-bus@0/camera-sensor@36", "Main rear · OV13B10"),
++            ("cci@ac7c000/i2c-bus@0/camera-sensor@3c", "Secondary rear · OV02B10"),
++            ("cci@ac7b000/i2c-bus@1/camera-sensor@36", "Front · SC820ACS"),
++        ];
++        let names = sensors.map(|(bus, _)| format!("/base/soc@0/{bus}"));
++        let configured = format!("libcamera:{}", names[2]);
++        let options = merge_camera_choices(Vec::new(), &names, Some(&configured));
++        assert_eq!(options.len(), sensors.len());
++        for (bus, position) in sensors {
++            let target = format!("libcamera:/base/soc@0/{bus}");
++            let option = options.iter().find(|option| option.target == target).unwrap();
++            assert_eq!(option.label, format!("{position} · {bus} (libcamera)"));
++        }
++        let unknown = "/base/soc@0/cci@ac7c000/i2c-bus@1/camera-sensor@36";
+         assert_eq!(
+-            merged
+-                .iter()
+-                .find(|choice| choice.target == configured)
+-                .expect("configured source is listed")
+-                .label,
+-            "camera-sensor@36 (libcamera)"
++            camera_label_for_source(&format!("libcamera:{unknown}")),
++            format!("libcamera {unknown}")
+         );
+     }
+ 
+--- a/crates/gaze-gui/src/window.rs
++++ b/crates/gaze-gui/src/window.rs
+@@ -461,7 +461,15 @@
+ 
+     let camera = match load_config_from_daemon(proxy).await {
+         Ok(cfg) => capture::CameraSetup::from_config(&cfg.cameras),
+-        Err(_) => capture::CameraSetup::fallback(),
++        Err(err) => {
++            // Never warm an unrelated default camera if the pinned source is unavailable.
++            show_error(
++                window,
++                tr("Could not start camera"),
++                &crate::daemon_mode::config_load_error_text(&err.to_string()),
++            );
++            return;
++        }
+     };
+     let feed = match capture::prepare_camera_feed(&camera) {
+         Ok(feed) => feed,
+--- a/crates/gaze-gui/src/dialog/capture.rs
++++ b/crates/gaze-gui/src/dialog/capture.rs
+@@ -4,7 +4,7 @@
+ use crate::camera::{CameraFeed, build_camera_widget};
+ use crate::i18n::{tr, trf};
+ use futures::StreamExt;
+-use gaze_core::config::{CameraConfig, CameraSources, DEFAULT_RGB_CAMERA};
++use gaze_core::config::{CameraConfig, CameraSources};
+ use gaze_core::dbus::{EnrollPrompt, GazeProxy};
+ use gtk4::glib;
+ use gtk4::prelude::*;
+@@ -51,13 +51,6 @@
+         let (device, is_ir) = gaze_vision::camera::preferred_capture_source(cameras);
+         Self { device, is_ir }
+     }
+-
+-    pub fn fallback() -> Self {
+-        Self {
+-            device: DEFAULT_RGB_CAMERA.into(),
+-            is_ir: false,
+-        }
+-    }
+ }
+ 
+ /// Begin warming the camera before the enrollment authorization dialog appears.
+@@ -122,6 +115,15 @@
+     } else {
+         camera_kind
+     }));
++    let mut sources = camera.device.iter();
++    if !is_ir
++        && let Some(source) = sources.next()
++        && source.starts_with("libcamera:")
++        && sources.next().is_none()
++    {
++        camera_mode.set_text(&crate::daemon_mode::camera_label_for_source(source));
++        camera_mode.set_wrap(true);
++    }
+     camera_mode.add_css_class("caption");
+     camera_mode.add_css_class("dim-label");
+     camera_mode.set_halign(gtk4::Align::Start);
+@@ -682,13 +684,6 @@
+     }
+ 
+     #[test]
+-    fn fallback_is_the_default_rgb_camera() {
+-        let setup = CameraSetup::fallback();
+-        assert_eq!(setup.device, DEFAULT_RGB_CAMERA.into());
+-        assert!(!setup.is_ir);
+-    }
+-
+-    #[test]
+     fn from_config_preserves_rgb_fallbacks_for_the_preview() {
+         let cameras = CameraConfig {
+             rgb: CameraSources::Ordered(vec!["usb:046d:081b".into(), "primary".into()]),
+--- a/crates/gaze-gui/po/zh_CN.po
++++ b/crates/gaze-gui/po/zh_CN.po
+@@ -847,3 +847,12 @@
+ 
+ msgid "Use the front camera to enroll. Your face only unlocks the Dux lock screen after password login, never login or sudo."
+ msgstr "请用前置摄像头录入。用密码登录后，刷脸只能解锁 Dux 锁屏，不能用于登录或 sudo。"
++
++msgid "Front · SC820ACS"
++msgstr "前置 · SC820ACS"
++
++msgid "Main rear · OV13B10"
++msgstr "后置主摄 · OV13B10"
++
++msgid "Secondary rear · OV02B10"
++msgstr "后置副摄 · OV02B10"
+--- a/crates/gaze-gui/src/daemon_mode.rs
++++ b/crates/gaze-gui/src/daemon_mode.rs
+@@ -86,6 +86,8 @@
+     }
+ }
+ 
++pub(super) const SC820ACS: &str = "libcamera:/base/soc@0/cci@ac7b000/i2c-bus@1/camera-sensor@36";
++
+ /// TB522FU's front and main rear sensors both end in camera-sensor@36.
+ /// Match the complete board path, not discovery order or the I²C address alone.
+ pub fn camera_label_for_source(source: &str) -> String {
+@@ -98,10 +100,12 @@
+     let Some(bus) = name.strip_prefix("/base/soc@0/") else {
+         return format!("libcamera {name}");
+     };
+-    let camera = match bus {
+-        "cci@ac7b000/i2c-bus@1/camera-sensor@36" => tr("Front · SC820ACS"),
+-        "cci@ac7b000/i2c-bus@0/camera-sensor@36" => tr("Main rear · OV13B10"),
+-        "cci@ac7c000/i2c-bus@0/camera-sensor@3c" => tr("Secondary rear · OV02B10"),
++    let camera = match source {
++        SC820ACS => tr("Front · SC820ACS"),
++        "libcamera:/base/soc@0/cci@ac7b000/i2c-bus@0/camera-sensor@36" => tr("Main rear · OV13B10"),
++        "libcamera:/base/soc@0/cci@ac7c000/i2c-bus@0/camera-sensor@3c" => {
++            tr("Secondary rear · OV02B10")
++        }
+         _ => return format!("libcamera {name}"),
+     };
+     format!("{camera} · {bus} (libcamera)")
+--- a/crates/gaze-gui/src/dialog/capture.rs
++++ b/crates/gaze-gui/src/dialog/capture.rs
+@@ -44,12 +44,43 @@
+ pub struct CameraSetup {
+     pub device: CameraSources,
+     pub is_ir: bool,
++    mirror_by_system: Rc<[bool]>,
+ }
+ 
+ impl CameraSetup {
+     pub fn from_config(cameras: &CameraConfig) -> Self {
+         let (device, is_ir) = gaze_vision::camera::preferred_capture_source(cameras);
+-        Self { device, is_ir }
++        // SC820ACS is mirrored by the board ISP and again by Gaze. Correct only
++        // presentation. A mixed source list doesn't identify which camera opened.
++        let mirror_by_system = cameras
++            .systems()
++            .into_iter()
++            .map(|system| {
++                system.ir.trim().is_empty() && system.rgb.iter().eq([crate::daemon_mode::SC820ACS])
++            })
++            .collect();
++        Self {
++            device,
++            is_ir,
++            mirror_by_system,
++        }
++    }
++}
++
++fn orient_preview(picture: &gtk4::Picture, mirror: bool) {
++    if mirror {
++        picture.add_css_class("selfie-preview");
++    } else {
++        picture.remove_css_class("selfie-preview");
++    }
++}
++
++// The daemon measures yaw in recognition-frame coordinates, not GTK coordinates.
++fn display_prompt(prompt: EnrollPrompt, mirror: bool) -> EnrollPrompt {
++    match (prompt, mirror) {
++        (EnrollPrompt::LookLeft, true) => EnrollPrompt::LookRight,
++        (EnrollPrompt::LookRight, true) => EnrollPrompt::LookLeft,
++        _ => prompt,
+     }
+ }
+ 
+@@ -60,6 +91,7 @@
+     } else {
+         CameraFeed::new(&camera.device)?
+     };
++    orient_preview(&feed.picture, camera.mirror_by_system[0]);
+     feed.start();
+     Ok(feed)
+ }
+@@ -160,9 +192,8 @@
+     }
+ 
+     let selected_system = Rc::new(Cell::new(0u32));
+-    let camera_systems = gaze_core::config::Config::load()
+-        .map(|config| config.cameras.systems().len())
+-        .unwrap_or(1);
++    let mirror_by_system = camera.mirror_by_system.clone();
++    let camera_systems = mirror_by_system.len();
+     let mut system_row: Option<libadwaita::ComboRow> = None;
+     if camera_systems > 1 {
+         let labels = (0..camera_systems)
+@@ -421,6 +452,8 @@
+             let preview_live = Rc::new(Cell::new(false));
+             let face_name = resolved_face.borrow().clone();
+             let camera_system = selected_system.get();
++            let mirror = mirror_by_system[camera_system as usize];
++            orient_preview(&feed.picture, mirror);
+             if let Some(row) = system_row.as_ref() {
+                 row.set_sensitive(false);
+             }
+@@ -541,12 +574,13 @@
+                                     let time_remaining = *args.time_remaining();
+                                     let is_done = *args.is_done();
+ 
+-                                    let display_msg = tr(raw_msg.as_ref()).to_string();
++                                    let prompt = display_prompt(raw_msg, mirror);
++                                    let display_msg = tr(prompt.as_ref());
+ 
+                                     if time_remaining > 0.0 {
+                                         prompt_label.set_text(&format!("{} [{:.1}s]", display_msg, time_remaining));
+                                     } else {
+-                                        prompt_label.set_text(&display_msg);
++                                        prompt_label.set_text(display_msg);
+                                     }
+ 
+                                     if max > 0 {
+@@ -678,6 +712,56 @@
+     use gaze_core::config::CameraConfig;
+ 
+     #[test]
++    fn mirror_follows_the_selected_board_camera_not_the_sensor_address() {
++        use crate::daemon_mode::SC820ACS;
++        use gaze_core::config::CameraSystem;
++        let rear = "libcamera:/base/soc@0/cci@ac7b000/i2c-bus@0/camera-sensor@36";
++        let mut cameras = CameraConfig {
++            rgb: SC820ACS.into(),
++            ir: String::new(),
++            fallback: vec![CameraSystem {
++                rgb: rear.into(),
++                ir: String::new(),
++                ir_frame_width: None,
++                ir_frame_height: None,
++                emitter_enabled: false,
++                ir_source_marker: None,
++                ir_source_driver: None,
++            }],
++            ..CameraConfig::default()
++        };
++        let mirrors = |cfg: &CameraConfig| CameraSetup::from_config(cfg).mirror_by_system;
++        assert_eq!(&*mirrors(&cameras), &[true, false]);
++        cameras.rgb = rear.into();
++        cameras.fallback[0].rgb = SC820ACS.into();
++        assert_eq!(&*mirrors(&cameras), &[false, true]);
++        cameras.rgb = CameraSources::Ordered(vec![SC820ACS.into(), rear.into()]);
++        assert!(!mirrors(&cameras)[0]);
++        cameras.rgb = SC820ACS.into();
++        cameras.ir = "/dev/video2".into();
++        assert!(!mirrors(&cameras)[0]);
++    }
++
++    #[test]
++    fn turn_guidance_uses_the_viewers_coordinates_only_for_a_mirrored_preview() {
++        use EnrollPrompt::*;
++        assert_eq!(display_prompt(LookRight, true), LookLeft);
++        assert_eq!(display_prompt(LookLeft, true), LookRight);
++        assert_eq!(display_prompt(LookLeft, false), LookLeft);
++        assert_eq!(display_prompt(LookRight, false), LookRight);
++        for prompt in [
++            LookStraight,
++            LookUp,
++            LookDown,
++            Captured,
++            Completed,
++            CameraFailed,
++        ] {
++            assert_eq!(display_prompt(prompt, true), prompt);
++        }
++    }
++
++    #[test]
+     fn camera_systems_are_labelled_main_then_by_fallback_order() {
+         assert_eq!(camera_system_label(0), "Main cameras");
+         assert_eq!(camera_system_label(2), "Fallback cameras 2");
+--- a/crates/gaze-gui/src/main.rs
++++ b/crates/gaze-gui/src/main.rs
+@@ -62,6 +62,9 @@
+             .camera-frame {
+                 border-radius: 12px;
+             }
++            picture.selfie-preview {
++                transform: scaleX(-1);
++            }
+             .report-text {
+                 padding: 12px;
+                 border-radius: 8px;

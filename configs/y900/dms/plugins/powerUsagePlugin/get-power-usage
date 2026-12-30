@@ -1,37 +1,34 @@
 #!/bin/bash
+# Sum the power draw of all power_supply nodes whose type is Battery.
+# The Y900 exposes qcom-battmgr-bat (not BAT0/BAT1), so enumerate every
+# /sys/class/power_supply entry instead of globbing BAT*.
 
 power_supply_root="/sys/class/power_supply"
 total_microwatts=0
 battery_found=false
 has_reading=false
 
-# Sum power usage across all detected batteries (BAT0, BAT1, ...)
-for bat_path in "${power_supply_root}"/BAT*; do
-	[ -d "${bat_path}" ] || continue
-
-	if [ -f "${bat_path}/type" ]; then
-		bat_type=$(tr -d '[:space:]' <"${bat_path}/type")
-		[ "${bat_type}" = "Battery" ] || continue
-	fi
+for supply in "${power_supply_root}"/*; do
+	[ -d "${supply}" ] || continue
+	[ -f "${supply}/type" ] || continue
+	[ "$(tr -d '[:space:]' <"${supply}/type")" = "Battery" ] || continue
 
 	battery_found=true
 
-	# Use direct power reading if available
-	if [ -f "${bat_path}/power_now" ]; then
-		value=$(tr -d '[:space:]' <"${bat_path}/power_now")
-		if [[ "${value}" =~ ^-?[0-9]+$ ]]; then
+	# Prefer direct power_now; otherwise use voltage_now * current_now.
+	if [ -f "${supply}/power_now" ]; then
+		value=$(tr -d '[:space:]' <"${supply}/power_now")
+		if [[ "${value}" =~ ^-?[0-9]+$ ]] && [ "${value}" -ne 0 ]; then
 			total_microwatts=$((total_microwatts + value))
 			has_reading=true
 			continue
 		fi
 	fi
 
-	# Fallback: calculate power from voltage and current
-	if [ -f "${bat_path}/voltage_now" ] && [ -f "${bat_path}/current_now" ]; then
-		voltage_microvolts=$(tr -d '[:space:]' <"${bat_path}/voltage_now")
-		current_microamps=$(tr -d '[:space:]' <"${bat_path}/current_now")
-
-		if [[ "${voltage_microvolts}" =~ ^-?[0-9]+$ ]] && [[ "${current_microamps}" =~ ^-?[0-9]+$ ]]; then
+	if [ -f "${supply}/voltage_now" ] && [ -f "${supply}/current_now" ]; then
+		voltage_microvolts=$(tr -d '[:space:]' <"${supply}/voltage_now")
+		current_microamps=$(tr -d '[:space:]' <"${supply}/current_now")
+		if [[ "${voltage_microvolts}" =~ ^-?[0-9]+$ ]] && [[ "${current_microamps}" =~ ^-?[0-9]+$ ]] && [ "${current_microamps}" -ne 0 ]; then
 			microwatts=$(((voltage_microvolts * current_microamps) / 1000000))
 			total_microwatts=$((total_microwatts + microwatts))
 			has_reading=true
@@ -44,7 +41,6 @@ if [ "${battery_found}" != true ] || [ "${has_reading}" != true ]; then
 	exit 1
 fi
 
-# Convert microwatts to watts
-power_watts=$(awk -v total="${total_microwatts}" 'BEGIN { printf "%.2f", total/1e6 }')
+power_watts=$(awk -v total="${total_microwatts}" 'BEGIN { if (total < 0) sign="-"; else sign=""; v=total; if (v < 0) v=-v; printf "%s%.2f", sign, v/1e6 }')
 echo "${power_watts}W"
 exit 0

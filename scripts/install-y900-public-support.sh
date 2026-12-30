@@ -109,6 +109,15 @@ if (( enable_services )); then
   done
   run systemctl enable --now y900-bypass-bar.socket || true
   run systemctl try-restart power-profiles-daemon.service || true
+  # Gaze and Dux greeter are shipped in the public release; only enable them
+  # when their binaries/config are present. Greetd stays opt-in until
+  # /etc/greetd/config.toml has been installed (see REPRODUCE 2.8.1).
+  if [[ -x /usr/bin/gazed ]]; then
+    run systemctl enable gazed.service || true
+  fi
+  if [[ -x /usr/bin/dms-greeter && -f /etc/greetd/config.toml ]]; then
+    run systemctl enable greetd.service || true
+  fi
 fi
 
 cat <<'EOF'
@@ -122,5 +131,8 @@ Notes:
     /usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/cdsp* (installed above).
   - Manual charge bypass: sudo y900-charge on connected / off. Auto full-charge
     hold is intentionally removed; firmware PPS root cause remains pending.
-  - Gaze/HWKM is optional third-party; password login works without it.
+  - Gaze/HWKM packages (gaze-y900, gaze-y900-camera-gui, tb522fu-camera-isp)
+    are included in the public release; enable/configure with REPRODUCE 2.9.1.
+  - Dux greeter (dux-greeter) is included; finish greetd setup with
+    REPRODUCE 2.8.1 before enabling greetd.service.
 EOF

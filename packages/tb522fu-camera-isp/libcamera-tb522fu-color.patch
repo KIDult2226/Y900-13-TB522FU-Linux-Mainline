@@ -1,0 +1,200 @@
+--- a/src/ipa/simple/algorithms/awb.h
++++ b/src/ipa/simple/algorithms/awb.h
+@@ -7,6 +7,8 @@
+ 
+ #pragma once
+ 
++#include <vector>
++
+ #include "algorithm.h"
+ 
+ namespace libcamera {
+@@ -19,6 +21,7 @@
+ 	Awb() = default;
+ 	~Awb() = default;
+ 
++	int init(IPAContext &context, const ValueNode &tuningData) override;
+ 	int configure(IPAContext &context, const IPAConfigInfo &configInfo) override;
+ 	void prepare(IPAContext &context,
+ 		     const uint32_t frame,
+@@ -29,6 +32,13 @@
+ 		     IPAFrameContext &frameContext,
+ 		     const SwIspStats *stats,
+ 		     ControlList &metadata) override;
++
++private:
++	struct WhitePoint {
++		float ct, rg, bg;
++	};
++	WhitePoint project(float rg, float bg) const;
++	std::vector<WhitePoint> locus_;
+ };
+ 
+ } /* namespace ipa::soft::algorithms */
+--- a/src/ipa/simple/algorithms/awb.cpp
++++ b/src/ipa/simple/algorithms/awb.cpp
+@@ -7,6 +7,9 @@
+ 
+ #include "awb.h"
+ 
++#include <algorithm>
++#include <cmath>
++#include <limits>
+ #include <numeric>
+ #include <stdint.h>
+ 
+@@ -14,6 +17,7 @@
+ 
+ #include <libcamera/control_ids.h>
+ 
++#include "libcamera/internal/value_node.h"
+ #include "libipa/colours.h"
+ #include "simple/ipa_context.h"
+ 
+@@ -23,11 +27,61 @@
+ 
+ namespace ipa::soft::algorithms {
+ 
++int Awb::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
++{
++	const auto &points = tuningData["locus"];
++	if (points.isEmpty())
++		return 0;
++	if (!points.isList())
++		return -EINVAL;
++	for (const auto &point : points.asList()) {
++		WhitePoint p{ point["ct"].get<float>(0), point["rg"].get<float>(0),
++			      point["bg"].get<float>(0) };
++		if (!(p.ct > 0 && p.rg > 0 && p.bg > 0))
++			return -EINVAL;
++		if (!locus_.empty() && (p.ct <= locus_.back().ct ||
++				       (p.rg == locus_.back().rg && p.bg == locus_.back().bg)))
++			return -EINVAL;
++		locus_.push_back(p);
++	}
++	return locus_.size() >= 2 ? 0 : -EINVAL;
++}
++
++/* Project the measured colour onto the sensor's illuminant locus in raw
++ * space. Use reciprocal kelvin between reference lights, as in Braun.
++ */
++Awb::WhitePoint Awb::project(float rg, float bg) const
++{
++	WhitePoint best = locus_.front();
++	float distance = std::numeric_limits<float>::max();
++	for (size_t i = 1; i < locus_.size(); i++) {
++		const auto &a = locus_[i - 1];
++		const auto &b = locus_[i];
++		float x = b.rg - a.rg, y = b.bg - a.bg;
++		float t = std::clamp(((rg - a.rg) * x + (bg - a.bg) * y) / (x * x + y * y), 0.f, 1.f);
++		float r = a.rg + x * t, blue = a.bg + y * t;
++		float d = (rg - r) * (rg - r) + (bg - blue) * (bg - blue);
++		if (d < distance) {
++			best = { 1.f / ((1 - t) / a.ct + t / b.ct), r, blue };
++			distance = d;
++		}
++	}
++	return best;
++}
++
+ int Awb::configure(IPAContext &context,
+ 		   [[maybe_unused]] const IPAConfigInfo &configInfo)
+ {
+ 	auto &gains = context.activeState.awb.gains;
+ 	gains = { { 1.0, 1.0, 1.0 } };
++	if (!locus_.empty()) {
++		const auto &initial = *std::min_element(locus_.begin(), locus_.end(),
++			[](const WhitePoint &a, const WhitePoint &b) {
++				return std::abs(a.ct - 5000) < std::abs(b.ct - 5000);
++			});
++		gains = { { 1.f / initial.rg, 1.f, 1.f / initial.bg } };
++		context.activeState.awb.temperatureK = initial.ct;
++	}
+ 
+ 	return 0;
+ }
+@@ -73,6 +127,24 @@
+ 	 */
+ 	const RGB<uint64_t> sum = stats->sum_.max(offset + minValid) - offset;
+ 
++	if (!locus_.empty()) {
++		auto &state = context.activeState.awb;
++		/* Keep the last balance in darkness. Statistics use 8-bit samples. */
++		if (sum.g() > nPixels) {
++			float rg = static_cast<float>(sum.r()) / sum.g();
++			float bg = static_cast<float>(sum.b()) / sum.g();
++			auto light = project(rg, bg);
++			/* Allow limited off-locus tint correction for indoor LEDs. */
++			float r = std::clamp(rg, light.rg * 0.90f, light.rg * 1.10f);
++			float b = std::clamp(bg, light.bg * 0.90f, light.bg * 1.10f);
++			state.gains.r() += (1.f / r - state.gains.r()) * 0.25f;
++			state.gains.b() += (1.f / b - state.gains.b()) * 0.25f;
++			state.temperatureK = std::lround(0.75f * state.temperatureK + 0.25f * light.ct);
++		}
++		metadata.set(controls::ColourTemperature, state.temperatureK);
++		return;
++	}
++
+ 	/*
+ 	 * Calculate red and blue gains for AWB.
+ 	 * Clamp max gain at 4.0, this also avoids 0 division.
+--- a/src/libcamera/software_isp/debayer_cpu.cpp
++++ b/src/libcamera/software_isp/debayer_cpu.cpp
+@@ -92,8 +92,8 @@
+  * \param[in] stats Pointer to the stats object to use
+  * \param[in] cm The camera manager
+  */
+-DebayerCpu::DebayerCpu(std::unique_ptr<SwStatsCpu> stats, const CameraManager &cm)
+-	: Debayer(cm), stats_(std::move(stats))
++DebayerCpu::DebayerCpu(std::unique_ptr<SwStatsCpu> stats, const CameraManager &cm, bool mirror)
++	: Debayer(cm), mirror_(mirror), stats_(std::move(stats))
+ {
+ 	/*
+ 	 * Reading from uncached buffers may be very slow.
+@@ -131,7 +131,15 @@
+ #define GAMMA(value) \
+ 	*dst++ = gammaLut_[std::clamp(value, 0, static_cast<int>(gammaLut_.size()) - 1)]
+ 
++/* Mirror output pixels, never the Bayer input or stats. The first store
++ * starts on the right. Each store advances one pixel, so subsequent stores
++ * back up two. x is a packed input offset, not a destination pixel index.
++ */
+ #define STORE_PIXEL(b_, g_, r_)                         \
++	if (mirror_) {                                  \
++		constexpr int bytes = addAlphaByte ? 4 : 3; \
++		dst += x ? -2 * bytes : (static_cast<int>(window_.width) - 1) * bytes; \
++	}                                               \
+ 	if constexpr (ccmEnabled) {                     \
+ 		const CcmColumn &blue = blueCcm_[b_];   \
+ 		const CcmColumn &green = greenCcm_[g_]; \
+--- a/src/libcamera/software_isp/debayer_cpu.h
++++ b/src/libcamera/software_isp/debayer_cpu.h
+@@ -32,7 +32,7 @@
+ class DebayerCpu : public Debayer
+ {
+ public:
+-	DebayerCpu(std::unique_ptr<SwStatsCpu> stats, const CameraManager &cm);
++	DebayerCpu(std::unique_ptr<SwStatsCpu> stats, const CameraManager &cm, bool mirror);
+ 	~DebayerCpu();
+ 
+ 	int configure(const StreamConfiguration &inputCfg,
+@@ -147,6 +147,7 @@
+ 	std::array<double, kGammaLookupSize> gammaTable_;
+ 	LookupTable gammaLut_;
+ 	bool ccmEnabled_;
++	const bool mirror_;
+ 	DebayerParams params_;
+ 
+ 	debayerFn debayer0_;
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -130,7 +130,8 @@
+ 
+ #endif
+ 	if (!debayer_)
+-		debayer_ = std::make_unique<DebayerCpu>(std::move(stats), cm);
++		debayer_ = std::make_unique<DebayerCpu>(std::move(stats), cm,
++						       sensor->model() == "sc820acs");
+ 
+ 	debayer_->inputBufferReady.connect(this, &SoftwareIsp::inputReady);
+ 	debayer_->outputBufferReady.connect(this, &SoftwareIsp::outputReady);

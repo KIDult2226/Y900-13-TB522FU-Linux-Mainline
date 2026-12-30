@@ -169,7 +169,7 @@ sudo reboot
 10. **Y900 专用模块/服务**：首启后执行 `sudo bash flash/arch/board/self-update.sh --companions-only`（或完整自更新）以安装 NPU bundle、IRIS/相机/AON/PM3 helper 与服务；若设备原本已是最新内核也可直接完整自更新。随后按 2.8 安装 `dux-lenovo-extras`、插件与 `configs/y900/` 模板；替换 `/home/USER`、蓝牙 MAC `XX:XX:XX:XX:XX:XX` 等占位符。链接/验证命令见 `configs/y900/README.md` 与 `REPRODUCE.md` 2.8–2.9。
 11. **验收**：按 `REPRODUCE.md` 2.9.5/2.10 执行内核、模块、服务、zram、UPower、手写笔、网络、相机、桌面、`niri validate`、`systemctl --failed` 检查；保存证据和实际版本。
 
-**公开仓库无法保证的边界**：原厂固件（87 文件）、全量包、UBL 镜像、DAX/音频私有 XML、Gaze/PAM 包、SSC `tb522fu-hexagonrpcd` 与传感器配置、部分参考机 helper 二进制不公开分发；需要用户自己的转储/私有输入或另行构建。公开 release 可完成内核/组件/桌面与大部分硬件启用，但 AON 私有注视验收、逐机 ICC/3D LUT 等不能仅靠本仓库完成。
+**公开仓库无法保证的边界**：原厂固件（87 文件）、全量包、UBL 镜像、DAX/音频私有 XML、Gaze 人脸模板/逐机校准、SSC `tb522fu-hexagonrpcd` 与传感器配置、部分参考机 helper 二进制不公开分发；需要用户自己的转储/私有输入或另行构建。Gaze 的 Y900 源码/PAM 配方、`gaze-y900`、`gaze-y900-camera-gui`、`tb522fu-camera-isp` 与 `dux-greeter` 登录页包已公开在 `packages/` 与 `y900-device-support-*` release。公开 release 可完成内核/组件/桌面与大部分硬件启用，但 AON 私有注视验收、逐机 ICC/3D LUT 等不能仅靠本仓库完成。
 
 ## 4. 不可违反的移植约束
 

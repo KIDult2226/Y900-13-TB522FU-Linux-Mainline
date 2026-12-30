@@ -1,0 +1,26 @@
+--- a/src/libcamera/delayed_controls.cpp
++++ b/src/libcamera/delayed_controls.cpp
+@@ -7,6 +7,8 @@
+ 
+ #include "libcamera/internal/delayed_controls.h"
+ 
++#include <algorithm>
++
+ #include <libcamera/base/log.h>
+ 
+ #include <libcamera/controls.h>
+@@ -204,6 +206,14 @@
+ {
+ 	unsigned int index = std::max<int>(0, sequence - maxDelay_);
+ 
++	/*
++	 * Without frame-start events, several stats callbacks may be drained
++	 * before the IPA can queue another update. The sensor holds its last
++	 * settings. A later slot is either uninitialised or from an older lap.
++	 * reset() seeds slot zero and counts it as the first queued value.
++	 */
++	index = std::min(index, queueCount_ - 1);
++
+ 	ControlList out(device_->controls());
+ 	for (const auto &ctrl : values_) {
+ 		const ControlId *id = ctrl.first;

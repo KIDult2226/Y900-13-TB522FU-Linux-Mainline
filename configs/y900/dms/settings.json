@@ -556,7 +556,7 @@
   "dankLauncherV2UnloadOnClose": false,
   "launcherUseOverlayLayer": true,
   "spotlightBarShowModeChips": true,
-  "iconThemeDark": "dux-icons",
+  "iconThemeDark": "Adwaita",
   "cursorSettings": {
     "theme": "Bibata-Modern-Classic",
     "size": 24,
@@ -839,7 +839,7 @@
   "reduceMotion": false,
   "displayFontFamily": "Adwaita Sans",
   "notificationFocusedMonitor": false,
-  "iconThemeLight": "Tela-circle-dark",
+  "iconThemeLight": "Adwaita",
   "motionDuration": 1,
   "iconShape": "circle",
   "iconAppStyle": "color",

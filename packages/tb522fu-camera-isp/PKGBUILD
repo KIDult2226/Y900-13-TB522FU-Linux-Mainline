@@ -1,0 +1,74 @@
+# Maintainer: TB522FU local board build
+# Source: git.libcamera.org/libcamera/libcamera.git v0.7.2 (191e202178f02430b5942397c70d215cdd2056fa).
+# git archive --format=tar v0.7.2 > libcamera-0.7.2.tar; checksum from Arch 0.7.2-4.
+# Sensor and size patches: oxygen-pure/TB522FU-UEFI acc5337e repro/camera.
+# OV13B10 and SC820ACS helpers match the board's V4L2 control units.
+pkgname=tb522fu-camera-isp
+pkgver=0.7.2
+pkgrel=8
+pkgdesc='Private OV13B10, SC820ACS and OV02B10 soft ISP for TB522FU camera clients'
+arch=(aarch64)
+url='https://libcamera.org/'
+license=(LGPL-2.1-or-later Apache-2.0 CC0-1.0 GPL-2.0-or-later)
+depends=(glibc gcc-libs gnutls libyaml libyuv systemd-libs libdrm libcamera)
+makedepends=(meson openssl python-jinja python-ply python-yaml)
+options=(!strip !debug !lto)
+source=("libcamera-$pkgver.tar" libcamera-ov02b10-helper.patch libcamera-software-isp-max-size.patch
+        libcamera-sc820acs-helper.patch libcamera-sc820acs-properties.patch
+        libcamera-ov13b10-helper.patch libcamera-tb522fu-landscape.patch
+        libcamera-front-first.patch libcamera-reacquire-links.patch 81-tb522fu-cameras.conf
+        libcamera-tb522fu-color.patch tb522fu-cc14.tar.gz libcamera-delayed-controls-limit.patch)
+sha256sums=('SKIP'
+            '64f51947baf0e3801461a00e333f6ecf5b10f7de90fde84cf6446ed13e6ae408'
+            'd7ea28d9d74831dcade06d0dccdc1e9b8f28eedc65cbd2122dce320a19cb57a2'
+            '0eabc0b3b95da4ad1efeaf8a97d0f0c1f986abeb9875f8ce5639153d5297de7b'
+            '4ac4e8b662d3d7a90199f4c3506650deccb880cb68cd2659cf9003a6d024ae2a'
+            '70167def70752b0f9b83281713ac6582cef4ecf22799acffa5ab8d92ac623e66'
+            '7284731721e4c62941497aafb175b54ab261cfaae7e274208eaba0446f7e0579'
+            'e43bb6c94ee528e7f42aa364a03e26f325c1e7ddbd1fa110744e2c0fbc9135d4'
+            'e347cb7f41425cd3d49a695cbd2c763b38418151fbdbf3e277b11e1e1001bd3a'
+            '335f84e093d68e195ad9d9da08ec86403d67f29fd9179b6060ffa728108b840d'
+            "d06bfd77bcf4e3d48cfa63c52fc5df9d4451bb2cbd186a0b9f41b63b9e14bbb1" "fe18c85ea0aafde9c2e99936b1c8134fab18be133ca26a68a3d326526fa2e8cb"
+            '09f1f4b18b7cf83696105eaff1ab915f089453d81b1d2497f2e13511b6075bd0')
+sha512sums=('a5656356617a01a7e8feb535380869d38b7c58139c7f99385af355629d3e1927bbd8847f7bec755c753c72f6b065df76de53c15f9af2e5901e83e7a144a2ddcd'
+            'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+noextract=("libcamera-$pkgver.tar")
+
+prepare() {
+    mkdir -p libcamera
+    bsdtar -C libcamera -xf "libcamera-$pkgver.tar"
+    cd libcamera
+    printf '%s\n' "$pkgver" > .tarball-version
+    patch -Np1 --fuzz=0 < ../libcamera-ov02b10-helper.patch
+    patch -Np1 --fuzz=0 < ../libcamera-software-isp-max-size.patch
+    patch -Np1 --fuzz=0 < ../libcamera-sc820acs-helper.patch
+    patch -Np1 --fuzz=0 < ../libcamera-sc820acs-properties.patch
+    patch -Np1 --fuzz=0 < ../libcamera-ov13b10-helper.patch
+    patch -Np1 --fuzz=0 < ../libcamera-tb522fu-landscape.patch
+    patch -Np1 --fuzz=0 < ../libcamera-front-first.patch
+    patch -Np1 --fuzz=0 < ../libcamera-reacquire-links.patch
+    patch -Np1 --fuzz=0 < ../libcamera-tb522fu-color.patch
+    patch -Np1 --fuzz=0 < ../libcamera-delayed-controls-limit.patch
+}
+
+build() {
+    meson setup build libcamera --prefix=/usr/lib/tb522fu-camera --libdir=lib \
+        --buildtype=release --wrap-mode=nodownload -Doptimization=2 -Dwerror=false \
+        -Dpipelines=simple,uvcvideo -Dipas=simple -Dsoftisp-gpu=disabled \
+        -Dcam=disabled -Dqcam=disabled -Dpycamera=disabled -Ddocumentation=disabled \
+        -Dgstreamer=disabled -Dlc-compliance=disabled -Dtest=false -Dv4l2=disabled \
+        -Dlibdw=disabled -Dlibunwind=disabled -Dtracing=disabled
+    ninja -C build -j2
+}
+
+package() {
+    # Meson strips the installed objects and only then re-signs the IPA.
+    DESTDIR="$pkgdir" meson install -C build --strip --no-rebuild
+    local root="$pkgdir/usr/lib/tb522fu-camera"
+    rm -r "$root/include" "$root/lib/pkgconfig"
+    test -s "$root/lib/libcamera/ipa/ipa_soft_simple.so.sign"
+    test -s "$root/share/libcamera/ipa/simple/uncalibrated.yaml"
+    install -m644 {ov13b10,sc820acs,ov02b10}.yaml "$root/share/libcamera/ipa/simple/"
+    install -Dm644 81-tb522fu-cameras.conf \
+        "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/81-tb522fu-cameras.conf"
+}

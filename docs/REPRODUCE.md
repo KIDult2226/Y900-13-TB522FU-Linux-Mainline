@@ -78,7 +78,7 @@
 | 固件（107 文件，vendor 转储 + 公开 CDSP/ACF） | 从**自己的**设备 dump（`y900-fw.tar`，提取到 `~/Y900/private/firmware/extracted/vendor`）或官方全量包提取；目标清单与 SHA-256 见 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)；20 个 CDSP 固件在 `firmware/npu/`、`aw88461_acf.bin` 在 `audio/firmware/`，直接由脚本复制 | `~/Y900/private/firmware/`、`~/Y900/private/build/arch-overlay/` | 其余厂商二进制不随仓库分发，按脚本从自己的转储生成；音频拓扑 `TB522FU-skt-tplg.bin`、`aw88461_acf.bin` 与 UCM 已随公开仓库 (`audio/firmware/` + `flash/arch/overlay`) 提供，并随 release `y900-device-support-20261226` 发布 |
 | Magisk v30.7 APK | [topjohnwu/Magisk](https://github.com/topjohnwu/Magisk/releases/tag/v30.7) | `~/Y900/private/magisk/Magisk-v30.7.apk` | 否（第三方） |
 | `dux-lenovo-extras` | <https://github.com/KIDult2226/dux-lenovo-extras> `main` `4d91541` | git clone | 是 |
-| 其它应用包 | `dux-gallery` / `mark-shot` / `PiliPlus` / `mpv-dux-y900` / `media-kit` release；Y900 硬件/服务包从公开 `y900-device-support-*` release 直装（2.9.0）；SPlayer、WPS 等按各自来源 | 按第 2.9 节 | Y900 硬件/服务（相机、音频、NPU、PPD、充电旁路等）已公开 release；Gaze 为第三方可选件；SPlayer/WPS 等为应用侧来源 |
+| 其它应用包 | `dux-gallery` / `mark-shot` / `PiliPlus` / `mpv-dux-y900` / `media-kit` release；Y900 硬件/服务包从公开 `y900-device-support-*` release 直装（2.9.0）；SPlayer、WPS 等按各自来源 | 按第 2.9 节 | Y900 硬件/服务（相机、音频、NPU、PPD、充电旁路）、Gaze/HWKM 与 Dux greeter 已公开 release；SPlayer/WPS 等为应用侧来源 |
 
 > 刷机脚本以本仓库 `main` 为准；内核/`boot_b`/DTB/modules/userspace 统一从 `KIDult2226/linux` 最新合适 Release（脚本按资产自动发现，或用 `RELEASE_TAG` 固定）下载。旧 `arch-kit-*` release 已清理废弃，不再使用。
 
@@ -258,7 +258,7 @@ resize2fs "/dev/$USERDATA"
 df -hT /                                  # 应显示本机 userdata 大小：512GB 参考机 ~441G；256GB 机型按实际值
 ```
 
-串口在最终系统里仍由 `serial-getty@ttyGS0.service` 提供，tty1 由 `getty@tty1.service` 提供。
+串口在最终系统里仍由 `serial-getty@ttyGS0.service` 提供，tty1 默认由 `getty@tty1.service` 提供；启用 greetd/Dux greeter 后按 2.8.1 停用 `getty@tty1.service`。
 
 ### 2.8 联网、基础系统与桌面栈
 
@@ -277,7 +277,8 @@ nmcli device wifi connect "<SSID>" password "<密码>"
 建日常用户（与 greetd/服务门禁兼容，示例用户名 `y900`，自己换成需要的名字）：
 
 ```bash
-useradd -m -G wheel,video,render,input,audio -s /bin/bash y900
+useradd -m -u 1001 -G wheel,video,render,input,audio -s /bin/bash y900
+# Gaze 密码会话当前按 UID 1001 绑定本地单用户；如 1001 已占用，跳过 Gaze 或改源码重建
 passwd y900
 # 需要 sudo 时编辑 visudo 给 wheel 组；串口仍可用 root 恢复
 ```
@@ -313,8 +314,8 @@ if [ -d /srv/y900-local-repo ] && grep -q '^\[y900-local\]' /etc/pacman.conf; th
     cmb-firmbank denial-wine denial-fex-wine wps-office-cn todesk-bin
 fi
 
-# 中文输入、音频/主题/系统服务等（ALARM 官方仓库预编译 aarch64 包）
-sudo pacman -S --needed fcitx5 fcitx5-chinese-addons fcitx5-gtk fcitx5-qt \
+# 中文输入、音频/主题/系统服务、greetd 等（ALARM 官方仓库预编译 aarch64 包）
+sudo pacman -S --needed greetd fcitx5 fcitx5-chinese-addons fcitx5-rime librime fcitx5-gtk fcitx5-qt \
   easyeffects python3-dbus python3-gobject
 ```
 
@@ -322,6 +323,8 @@ sudo pacman -S --needed fcitx5 fcitx5-chinese-addons fcitx5-gtk fcitx5-qt \
 
 > 从旧手工部署升级若 `pacman` 报 `exists in filesystem`（旧文件原先不归属任何包），不要用 `--overwrite '*'`。从 release 下载 `safe_pacman_install.py` 后执行 `sudo python3 safe_pacman_install.py y900-local/y900-porting-services`（或对应包/本地 `.pkg.tar.zst`）：它先正常调用 pacman，仅对经 `pacman -Qqo` 验证为无归属且非目录的精确冲突路径追加 `--overwrite <path>`；被其他包拥有则中止。一次性迁移后这些路径归属新包，后续 `pacman -S`/GUI 更新不再冲突。
 
+> 首次还原遇到的现场问题（关机、串口、UPower/s2idle、旁路、音频、相机/FD/NPU、fcitx/Rime、图标主题、locale、网络/自更新等）及其仓库覆盖状态见 [RESTORE-PITFALLS.md](RESTORE-PITFALLS.md)；其中新增或修改的模板在 `configs/y900/system/`、`configs/y900/niri/` 与 `configs/y900/dms/`，按对应 README 安装。
+>
 > 桌面栈的 pin 以 `desktop-env-forks/stacks/desktop.json`（pin 源为 `main` 的 `stacks/desktop.json`，具体 commit 随提交更新，不写死分支哈希）为准；`[y900]` 的 `releases/latest/download` 跟随最新桌面栈 release（aarch64 7 个 + x86_64 7 个包，具体 pin 以该 release 的 `stack.json` 为准）。需要改 pin 时用 `desktop-env-forks` 手动 `workflow_dispatch`（`build-all.yml`）或按 `packages/*/PKGBUILD.in` 自行构建对应架构桌面包后发布；AUR 配方在 `desktop-env-forks/aur/`。
 
 **插件**（在 `~/.config/dms/plugins/`）：
@@ -461,19 +464,29 @@ grep -A12 'NVTCapacitivePen' /proc/bus/input/devices 2>/dev/null || true
 # EasyEffects 见 configs/y900/easyeffects/README.md（替换耳机 MAC 后复制）
 ```
 
-如需使用 Dux greeter 登录页：安装 `greetd` 与 Dux greeter（`duxlabs-dev/dux-greeter`，或 `desktop-env-forks/aur/dux-greeter-git` 构建的包），创建 greeter 用户并启用 greetd（模板 `config.toml.example` 引用 `/etc/greetd/niri/config.kdl`，该文件及其 `dms.kdl` 在 `configs/y900/system/etc/greetd/niri/`）：
+#### 2.8.1 Dux greeter 登录页（greetd + dms-greeter）
+
+`greetd` 已在 2.8 的基础命令中安装；`dux-greeter` 包随公开 release `y900-device-support-*` 分发（2.9.0 的 `install-y900-public-support.sh` 会安装它）。下面在 2.9.0 下载 `~/y900-support` 后执行；也可先只下载 `dux-greeter-*.pkg.tar.zst` 完成本节：
 
 ```bash
-sudo pacman -S --needed greetd
-sudo groupadd -f greeter
-sudo useradd --system --gid greeter --home-dir /var/lib/greeter --shell /usr/bin/nologin greeter 2>/dev/null || true
-sudo install -d -m755 -o greeter -g greeter /var/lib/greeter /var/cache/dms-greeter
+# 如尚未执行 2.9.0，先取这个包；完整 2.9.0 会取全部资产
+mkdir -p ~/y900-support && cd ~/y900-support
+gh release download y900-device-support-20261226 -R KIDult2226/y900-porting \
+  -p 'dux-greeter-*.pkg.tar.zst' -p 'SHA256SUMS' -D . --clobber
+sudo pacman -U --noconfirm --needed ./dux-greeter-*.pkg.tar.zst
+sudo systemd-sysusers /usr/lib/sysusers.d/dms-greeter.conf
+sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/dms-greeter.conf
+
 sudo install -Dm644 configs/y900/system/etc/greetd/config.toml.example /etc/greetd/config.toml
 sudo install -Dm644 configs/y900/system/etc/greetd/niri/config.kdl /etc/greetd/niri/config.kdl
 sudo install -Dm644 configs/y900/system/etc/greetd/niri/dms.kdl /etc/greetd/niri/dms.kdl
-sudo install -Dm644 /tmp/dux-lenovo-extras/power/niri_overrides.kdl /etc/greetd/niri_overrides.kdl
-sudo systemctl enable --now greetd.service
+sudo install -Dm644 configs/y900/system/etc/greetd/niri_overrides.kdl /etc/greetd/niri_overrides.kdl
+sudo systemctl daemon-reload
+sudo systemctl disable getty@tty1.service 2>/dev/null || true   # 避免 getty 直接拉 niri 导致关机 session scope 死锁
+sudo systemctl enable greetd.service
 ```
+
+模板 `config.toml.example` 引用 `/usr/bin/dms-greeter` 和 `/etc/greetd/niri/config.kdl`，`greeter` 用户由包内 `sysusers.d` 创建。确认 SSH/串口仍可登录后再重启验证登录页；若 `dms-greeter` 不在 PATH，核对 `pacman -Ql dux-greeter`。不需要 greeter 时可跳过本节，仍可从 tty 运行 `niri-session`。若使用 `tuigreet` 替代 `dms-greeter`，`config.toml.example` 的 command 改成对应的 `tuigreet --cmd niri-session`，并同样 disable `getty@tty1.service`。
 
 没有 greeter 时也可以直接 tty 登录后运行 `niri-session`：
 
@@ -504,7 +517,8 @@ TAG=y900-device-support-20261226   # 实际以 releases/latest 或页面为准
 gh release download "$TAG" -R KIDult2226/y900-porting -D . --clobber
 # 或手动下载：SHA256SUMS、install-y900-public-support.sh、
 #   *.pkg.tar.zst、y900-{audio,cdsp}-firmware.tar.zst、y900-npu-runtime.tar.zst、
-#   tb522fu-camera-loom10.service、safe_pacman_install.py
+#   tb522fu-camera-loom10.service、safe_pacman_install.py；
+#   含 dux-greeter / gaze-y900 / gaze-y900-camera-gui / tb522fu-camera-isp
 
 # 2) 校验并安装（预编译包 + 音频/CDSP 固件 + NPU runtime + 相机 unit）
 sha256sum -c SHA256SUMS
@@ -515,7 +529,8 @@ sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 Release 中包含的 Y900 硬件/服务包（版本随 release 更新，可用 `pacman -Q` 核对）：
 `braun`、`dux-camera`、`y900-fd-3a`、`y900-ipe-3a`、`v4l2loopback-y900`、`y900-porting-services`、
 `power-profiles-daemon`、`y900-dolby-dap`、`y900-audio-firmware`、
-`tb522fu-desktop-policy`、`dux-lenovo-extras`；以及 `y900-cdsp-firmware.tar.zst`、
+`tb522fu-desktop-policy`、`dux-lenovo-extras`、`tb522fu-camera-isp`、`gaze-y900`、`gaze-y900-camera-gui`、
+`dux-greeter`；以及 `y900-cdsp-firmware.tar.zst`、
 `y900-npu-runtime.tar.zst`、`y900-audio-firmware.tar.zst`、`tb522fu-camera-loom10.service`。
 `y900-fd-3a` 提供 FD 默认 modprobe/broker drop-in；`y900-ipe-3a 0.3.7-6` 在静态相机 DT 可用时
 安装/升级自动启用 IPE 预览 Mode1（`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住
@@ -586,12 +601,17 @@ lenovo-extras-ctl attention apply 1 3
 lenovo-extras-ctl attention status
 ```
 
-Gaze 锁屏（可选，第三方）：`gaze-y900`、`gaze-y900-camera-gui` 的上游基础包在
-`gaze.gundulabs.com`，不随本公开 release 分发；本仓库 `packages/gaze-y900/` 公开了
-PAM/HWKM 配方、`pam_gaze_session.c`、`pam_gaze_hwkm.c`、`gaze-hwkm.service`、
-`30-hwkm.conf`，内核 `tb522fu_gaze.ko` 已在 `linux` release artifact 中。Dux 锁屏
-PAM 配置 `gaze-dux-face` 随 Dux Shell 提供；未安装 Gaze 或 HWKM 基础件时使用密码
-登录即可，不影响相机/音频/NPU/充电等硬件功能。
+Gaze 锁屏/人脸（公开分发）：公开 release 提供 `gaze-y900`、`gaze-y900-camera-gui` 和其直接依赖 `tb522fu-camera-isp`（2.9.0 的安装脚本会安装全部包）；源码在 `packages/gaze-y900/`、`packages/gaze-y900-camera-gui/`、`packages/tb522fu-camera-isp/`。内核 `tb522fu_gaze.ko` 随 `linux` release companion 提供。启用与配置：
+
+```bash
+sudo systemctl enable --now gazed.service
+# 可选：首次密码登录时把 HWKM 会话密钥交给 gazed；先备份 /etc/pam.d/greetd
+sudo cp /etc/pam.d/greetd /etc/pam.d/greetd.bak
+sudo install -Dm644 packages/gaze-y900/greetd.pam.example /etc/pam.d/greetd
+# 如果已有自定义 greetd PAM，改为仅手动加入两行 optional pam_gaze_session.so
+```
+
+`gaze-y900` 的 PAM 模块从公开 `packages/gaze-y900/pam_gaze_hwkm.c` 编译；`gaze-y900-camera-gui` 使用 Y900 前摄像素修正。`gaze` 需要按 2.8 创建 UID 1001 的日常用户；参考机已完成真人锁屏验收，其它机器仍需自行录入并验证密码回退。未安装 Gaze 时使用密码登录，不影响相机/音频/NPU/充电。
 
 #### 2.9.2 音频
 
@@ -684,7 +704,7 @@ y900-npu run --json 2>/dev/null | head     # 若已装 NPU helper
 | companion 资产：`activate`、`activate.template`、`install-npu-bundle.sh`、`cdsp-session.sh`、`fw.sha256`、`tb522fu-cdsp-enable.ko/.note`、`activate-iris.sh`、`tb522fu-{iris,camera}-loom10.service`、`tb522fu-aon-cam.service`、`70-tb522fu-aon-cam.rules`、`tb522fu-gaze-awake`、`y900-pm3-{read-pon,pon.service}` | NPU bundle、IRIS 激活、相机/AON 服务与 udev、PM3 诊断 helper；`--plan` 会列出全部实际文件名 |
 | `SHA256SUMS` | 所有资产校验 |
 
-> 不能直接用 `releases/latest`：最新的 release 可能只带内核、没有 `boot_b`/userspace/companion 资产（例如修复版 kernel-only release）；脚本会按上述完整资产条件筛选。可用 `RELEASE_TAG=<tag>` 固定历史/指定版本，`REPO=<owner/repo>` 覆盖仓库。
+> 不能直接用 `releases/latest`：最新的 release 可能只带内核、没有 `boot_b`/userspace/companion 资产（例如修复版 kernel-only release）；脚本会按上述完整资产条件筛选。可用 `RELEASE_TAG=<tag>` 固定历史/指定版本，`REPO=<owner/repo>` 覆盖仓库。网络受限时可用 `Y900_UPDATE_API=<url>` 与 `Y900_UPDATE_BASE=<url>` 指向本地/代理镜像（JSON 结构同 GitHub Releases API），无需改脚本；`self-update.sh` 只写 `boot_b`，不写 `boot_a`（见 `docs/RESTORE-PITFALLS.md` 的 A 槽说明）。
 
 **一键脚本（板端，root，需要联网、curl、python3）：**
 
@@ -851,7 +871,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 12. **DroidLoom 渲染后端**。不要设置 `debug.renderengine.backend=skiavkthreaded`；在 Turnip 上会导致 `GaneshVkRenderEngine` 析构崩溃、framework 反复重启。保持默认 SkiaGL。
 13. **DroidLoom 内存/进程策略（8+128/12+256 等注意）**。`droidloomd.service` 不设 `MemoryMax/MemoryHigh`；宿主压力用 `droidloom-memory-pressure.service` 调 `am kill-all`；脚本阈值按 `MemTotal` 自动缩放（16GB 参考值约 1536/1024/512MB，12GB 相应降低），也可用 `DROIDLOOM_MP_*` 覆盖；THP 由 `tb522fu-thp-madvise.service` 持久设为 `madvise`。ZRAM 与 `vm.min_free_kbytes` 由 `y900-zram-setup` 按内存计算（ZRAM 50%，上限 8GiB，下限 1GiB；不再固定 4G/64MB）。
 14. **音频边界**。日用六路硬件上限 1023，monitor 超时/异常回 767 并 ramp；不要裸写 1023 或提高增益绕过 Awinic 监测。DAP（`y900-dolby.service`）与 StockDAX/Studio2 只保留一个音频路由；当前参考机 DAP 启用、StockDAX 保留回退，切换前停流并备份 `~/.local/state/y900-stockdax/`，DAP 回退见 `audio/dolby-dap/README.md`。
-15. **配置模板占位符**。`configs/y900/` 中 `/home/USER`、蓝牙 MAC（`XX_XX_XX_XX_XX_XX`）必须替换；`dms/plugin_settings.json` 不含个人设备 ID/局域网主机；逐机 ICC/3D LUT/Gaze 包/原厂固件不公开分发。
+15. **配置模板占位符**。`configs/y900/` 中 `/home/USER`、蓝牙 MAC（`XX_XX_XX_XX_XX_XX`）必须替换；`dms/plugin_settings.json` 不含个人设备 ID/局域网主机；逐机 ICC/3D LUT/原厂固件不公开分发；Gaze/HWKM 与 dux-greeter 已公开在 packages/ 与 y900-device-support-* release。
 16. **AON 注视不息屏**。模块按需上电，daemon 仅在解锁+亮屏时打开 `/dev/tb522fu-aon-cam`；停止/锁屏/关屏会下电。`lenovo-extras-ctl attention status` 可查状态；后台模块常驻约 20 KB 但不持电。
 17. **SPlayer/WPS 等应用已知坑**。WPS 崩溃与 `lastSkin=2018white_dark`/`kconfigcenter` 缓存有关，清理 `~/.config/Kingsoft/Office.conf` 里的皮肤键及配置中心缓存（参考机备份 `~/.local/state/wps-fix-20261220/`）；SPlayer-Next 是 ARM64 包，首次启动依赖 Dux 重启后可见。
 18. **128G f2fs 方案不要用**。那是 f2fs-tools 的 WIP partial-shrink；本路径直接把整个 userdata 给 ext4。

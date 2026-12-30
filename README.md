@@ -27,6 +27,7 @@
 - **[docs/Y900.md](docs/Y900.md)** — Y900 线总览：硬件模块与 Y900 专用软件合并说明（内核/镜像、键盘/灯环/手电筒、音频、相机、Gaze/AON、DroidLoom Y900 运行时、系统单元）。
 - **[docs/HARDWARE-MATRIX.md](docs/HARDWARE-MATRIX.md)** — 45 项硬件 + 跨组件逐项实测状态、边界与未通过项。
 - **[docs/REPRODUCE.md](docs/REPRODUCE.md)** — 最短路径复现教程：从原厂 Android 2.5.10.076 刷入、建 rootfs/boot 镜像、更新内核到可日用系统。
+- **[docs/RESTORE-PITFALLS.md](docs/RESTORE-PITFALLS.md)** — 其它用户还原时踩过的坑与仓库覆盖情况：关机卡死、串口、UPower/s2idle/电源键、旁路、音频 DAP 音量、相机/FD/NPU、fcitx/Rime、图标主题、locale、网络/自更新与 faillock。
 - **[configs/y900/](configs/y900/)** — 实机脱敏配置模板：niri、Dux/DMS、EasyEffects、自动亮度 daemon、systemd/udev/modprobe。
 - **[audio/firmware/](audio/firmware/README.md)** · **[firmware/npu/](firmware/npu/README.md)** · **[npu/](./npu/README.md)** · **[docs/DEVICE-SPECIFIC-ASSETS.md](docs/DEVICE-SPECIFIC-ASSETS.md)** — Y900/TB522FU 专用音频/ NPU 固件与运行时（已公开，不再只靠私有包）；设备系列标注见该文档。
 - **[docs/DUX-LENOVO-EXTRAS.md](docs/DUX-LENOVO-EXTRAS.md)** · **[docs/DROIDLOOM-Y900.md](docs/DROIDLOOM-Y900.md)** · **[docs/ANDROID-HARDWARE-EVIDENCE.md](docs/ANDROID-HARDWARE-EVIDENCE.md)** · **[docs/REPRODUCE.md 2.10](docs/REPRODUCE.md#210-板端自更新release-直装与回退)** · **[docs/BUILD.md](docs/BUILD.md)** · **[docs/PACMAN-REPO-Y900.md](docs/PACMAN-REPO-Y900.md)** · **[docs/PACKAGING-STANDARD.md](docs/PACKAGING-STANDARD.md)** · **[docs/PACKAGING-MATRIX.md](docs/PACKAGING-MATRIX.md)** · **[docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)** · **[docs/RELEASES.md](docs/RELEASES.md)**
@@ -53,6 +54,7 @@
 - **已有 Arch 系统只想更新**：直接看 [docs/REPRODUCE.md 2.10](docs/REPRODUCE.md#210-板端自更新release-直装与回退) 与 [BOARD-SELF-UPDATE-REQUEST.md](docs/BOARD-SELF-UPDATE-REQUEST.md)，不需要看编译步骤。
 - **在 Y900 上从原厂开始**：先读 [docs/REPRODUCE.md](docs/REPRODUCE.md)（Release 优先的刷入/桌面实际命令），再读 [docs/Y900.md](docs/Y900.md)（硬件与专用软件）和 [configs/y900/README.md](configs/y900/README.md)（配置模板）；查边界用 [docs/HARDWARE-MATRIX.md](docs/HARDWARE-MATRIX.md)；从零/更新两路总入口见 [`.agents/skills/y900-porting/SKILL.md`](.agents/skills/y900-porting/SKILL.md)。
 - **只想在别的机器上装通用桌面包**：直接看 [`.agents/skills/universal-touch-desktop/SKILL.md`](.agents/skills/universal-touch-desktop/SKILL.md) 与 [docs/UNIVERSAL.md](docs/UNIVERSAL.md)；不要套用 Y900 的输出、键盘和电源配置，也不要安装 Y900 内核/固件/本地包。
+- **恢复遇到问题**：先看 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) 与 [docs/RESTORE-PITFALLS.md](docs/RESTORE-PITFALLS.md)，再查对应章节和配置模板。
 - **找可下载产物**：看 [docs/RELEASES.md](docs/RELEASES.md)。
 
 实机：Lenovo Y900 13"（TB522FU / SM8750）· Arch Linux ARM64 · niri 26.04 + Dux Shell 2.2 · 3840×2560 @120Hz 3× HiDPI · `7.4.0-rc7-tb522fu-loom10` · Mesa 27.0.0 · Quickshell 0.3.2。
@@ -72,7 +74,7 @@
 | 音频 | 六路 AW88461 上限 1023 + Awinic 监测回退；内核 `y900/audio`；公开音频固件/驱动输入在 `audio/firmware/` 与公开 release `y900-device-support-20261226`，`linux` 已直接纳入 `sp-bank.bin`/`sp-re.bin`；用户态原厂 Dolby DAP3 精确复刻 `y900-dolby-dap 1.0.0-6` 已落板（11 个 profile/热切/pregain 同步；`y900-dolby.service` enabled，保留 `y900.internal.stockdax` 节点，源码 `audio/dolby-dap/`），StockDAX 源码在 `audio/loom10-stock/` 且 `y900-stockdax`/`y900-studio2` 保留回退；最终桌面登录听感待验收；EasyEffects STAX AutoEq 预设模板 |
 | Android 应用 | [DroidLoom](https://github.com/KIDult2226/droidloom) `main` `c7e183f`（上游 release 67 基线）：平板身份、Activity Embedding、微信分栏、Monet、App Freezer、自适应内存压力策略（8+128/12+256/16+512）；UnifiedPush 由 phonewave-pushd 提供 |
 | 锁屏 | Gaze 前摄刷脸（仅 Dux 锁屏，HWKM 封存），首次登录仍用密码；AON 眼动注视不息屏按需供电 |
-| 待办 / 边界 | TPM、USB Host/DP、触觉等仍阻塞或待验；手写笔/CPS8601/ath12k 修复与 8+128/12+256/16+512 自适应配置待板端实机复核；音频/NPU 固件与 NPU helper/runtime 已公开（`audio/firmware/`、`firmware/npu/`、`npu/`、release `y900-device-support-20261226`）；其余（Dolby runtime、Gaze 包、逐机 3D LUT 等）仍按原厂/私有分发 |
+| 待办 / 边界 | TPM、USB Host/DP、触觉等仍阻塞或待验；手写笔/CPS8601/ath12k 修复与 8+128/12+256/16+512 自适应配置待板端实机复核；音频/NPU 固件与 NPU helper/runtime 已公开（`audio/firmware/`、`firmware/npu/`、`npu/`、release `y900-device-support-20261226`）；Gaze/HWKM、`tb522fu-camera-isp` 与 Dux greeter 的源码/配方在 `packages/`，预编译 aarch64 包随公开 release 分发；其余（Dolby runtime、逐机 3D LUT 等）仍按原厂/私有分发 |
 
 ## 仓库结构
 
