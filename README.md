@@ -13,7 +13,7 @@
 - **先读入口 skill**：[`.agents/skills/y900-porting/SKILL.md`](.agents/skills/y900-porting/SKILL.md)（主机/板端边界、路线 A/B、校验、SKU 约束、验收与回退）。
 - **已有 Arch 平板升级内核**：看 [REPRODUCE.md 2.10](docs/REPRODUCE.md#210-板端自更新release-直装与回退)。联网后跑 `flash/arch/board/self-update.sh --plan`，脚本会从 `KIDult2226/linux` 自动挑选最新完整 release（含 portable `boot_b`、userspace、companion 与 `SHA256SUMS`），支持 `RELEASE_TAG=<tag>` 固定。也可复制 [BOARD-SELF-UPDATE-REQUEST.md](docs/BOARD-SELF-UPDATE-REQUEST.md) 给板端会话。
 - **安装或更新 Y900 硬件与服务包**：下载 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)，校验 `SHA256SUMS` 后跑 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services`（见 [REPRODUCE.md 2.9.0](docs/REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）。**不需要私有 `[y900-local]` 源，Y900 平板绝不编译。**
-- **全新安装**：按 [REPRODUCE.md](docs/REPRODUCE.md) 2.1–2.9。内核、`boot_b`、桌面栈与硬件包全走预编译 release；只需从自己的原厂转储生成固件 overlay 并拼装 rootfs。
+- **全新安装**：按 [REPRODUCE.md](docs/REPRODUCE.md) 2.1–2.9。内核、`boot_b`、桌面栈与硬件包全走预编译 release；首启无 `usb0` 网卡（仅 ACM 串口 `1d6b:0104`），可用 [`.github/workflows/rootfs-base.yml`](.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包构建预装 `NetworkManager` / `wpa_supplicant` / `iwd` / `wireless-regdb` 的 Arch 底包，再从自己的原厂转储生成固件 overlay 并拼装 rootfs。若拉取其它发行版 rootfs，需自用本仓库源码编译打包，详见 [docs/OTHER-DISTROS.md](docs/OTHER-DISTROS.md)。
 - **8+128 / 12+256 / 16+512 通用**：`y900/check-root` 动态发现 `PARTNAME=userdata`，不写死 `sda16`/起始扇区/PARTUUID；ZRAM、`vm.min_free_kbytes` 与 DroidLoom memory-pressure 阈值按 `MemTotal` 缩放。不同容量 SKU 必须用 `flash/arch/gpt-part-info.py` 解析自己的 GPT。
 
 ## 两条线
@@ -80,6 +80,7 @@
 │   ├── REPOS.md              子仓库默认分支、提交与例外分支
 │   ├── RELEASES.md           当前发布与分发清单
 │   ├── BUILD.md              维护者内核/桌面构建契约
+│   ├── OTHER-DISTROS.md      更换其它发行版 / 自选 rootfs 指南（需源码自编译）
 │   ├── BOARD-SELF-UPDATE.md  板端自更新入口
 │   ├── BOARD-SELF-UPDATE-REQUEST.md  给板端会话的自更新请求模板
 │   ├── CAMERA-IFE980-FD.md   IFE980 FD、IPE 680 与三摄 3A

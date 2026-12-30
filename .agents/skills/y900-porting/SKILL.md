@@ -157,15 +157,17 @@ sudo reboot
    ```bash
    cd "$Y900_PORTING"
    ./flash/arch/make-firmware-overlay.sh <vendor-dir> /tmp/y900-fw-overlay
+   # 推荐用 .github/workflows/rootfs-base.yml 产出的 y900-arch-base-*.tar.gz（已预装并启用 NetworkManager/wpa_supplicant/iwd/wireless-regdb）；
+   # 离线也可传入官方 ArchLinuxARM-aarch64-latest.tar.gz。换用其它发行版 rootfs 须按 docs/OTHER-DISTROS.md 自行从源码编译打包。
    ./flash/arch/make-rootfs.sh \
-     <ArchLinuxARM-aarch64-latest.tar.gz> ./flash/arch/overlay \
+     <y900-arch-base.tar.gz|ArchLinuxARM-aarch64-latest.tar.gz> ./flash/arch/overlay \
      /tmp/y900-fw-overlay /tmp/arch.img 32G
    ```
    预期：`firmware manifest verified: 107 files`；rootfs `LABEL=arch`、`/etc/y900-arch-root` 含 board/root 标记。rootfs 初始 32 GiB，首启后 `resize2fs` 扩满 userdata；root 初始口令 `arch`，首次登录立即改。
 6. **解析本机 GPT 并写入**：用 `flash/arch/gpt-part-info.py` 从**本机** LUN0 GPT 取 `userdata` 的 4K 起始扇区/大小，从 LUN4 取 `boot_b`；严禁照抄 16+512 的 LBA/448GiB。写 `boot_b` 与 `userdata` 前后都做回读 SHA-256；只操作 B 槽与 userdata，不动 `boot_a`/其它分区。
 7. **取 release `boot_b`（优先）**：在板端或主机用 `self-update.sh --plan` 找到最新合适 release 的 `boot_b-*.img` 与 `SHA256SUMS`；严格校验 SHA-256。需要自行拼装时才用 `flash/arch/make-bootimg.sh`（从原厂 `boot_b` 备份保留 AVB 元数据与空 ramdisk）。
 8. **首启**：串口 `115200 8N1`（参考机 `/dev/ttyACM0` / `1d6b:0104`），登录 `root`，确认 `uname -r` 为目标内核、`PARTNAME=userdata` 动态发现、`resize2fs` 扩满；不要把串口未出现当成可跳过校验的理由。
-9. **联网与桌面栈**：按 `docs/REPRODUCE.md` 2.8 配置 `[y900]`（公共 `desktop-env-forks` Release 源）并安装 7 个桌面栈包；`[y900-local]` 只有本机已有 `/srv/y900-local-repo` 时才配置，**全新公共安装不要伪造或强制加入本地源**。网络/账号/代理信息必须由用户填写，不写进仓库。
+9. **联网与桌面栈**：首启 USB gadget 仅提供 ACM 串口（无 `usb0` 网卡）。若用预置联网底包 `y900-arch-base-*.tar.gz`，首启先 `pacman-key --init && pacman-key --populate archlinuxarm` 再 `nmcli device wifi connect`。随后按 `docs/REPRODUCE.md` 2.8 配置 `[y900]`（公共 `desktop-env-forks` Release 源）并安装 7 个桌面栈包；`[y900-local]` 只有本机已有 `/srv/y900-local-repo` 时才配置，**全新公共安装不要伪造或强制加入本地源**。网络/账号/代理信息必须由用户填写，不写进仓库。
 10. **Y900 专用模块/服务**：首启后执行 `sudo bash flash/arch/board/self-update.sh --companions-only`（或完整自更新）以安装 NPU bundle、IRIS/相机/AON/PM3 helper 与服务；若设备原本已是最新内核也可直接完整自更新。随后按 2.8 安装 `dux-lenovo-extras`、插件与 `configs/y900/` 模板；替换 `/home/USER`、蓝牙 MAC `XX:XX:XX:XX:XX:XX` 等占位符。链接/验证命令见 `configs/y900/README.md` 与 `REPRODUCE.md` 2.8–2.9。
 11. **验收**：按 `REPRODUCE.md` 2.9.5/2.10 执行内核、模块、服务、zram、UPower、手写笔、网络、相机、桌面、`niri validate`、`systemctl --failed` 检查；保存证据和实际版本。
 

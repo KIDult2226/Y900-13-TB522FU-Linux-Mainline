@@ -52,6 +52,8 @@ sudo pacman -U niri-dux-touch-*.pkg.tar.zst dux-shell-touch-*.pkg.tar.zst \
 
 ### 2. 其它发行版 / 从源码
 
+若要在 Y900（TB522FU）上拉取并更换其它发行版 rootfs，本项目不提供非 Arch 二进制包，需用本仓库及子仓库源码自行编译打包；底层接口与对齐要求见 [OTHER-DISTROS.md](OTHER-DISTROS.md)。
+
 依赖：Rust + Cargo、Qt 6.7+（Arch 实测 6.12）、Go、Wayland 协议开发包、`libdisplay-info`、CMake/Ninja、Fcitx5。按以下顺序构建 `stacks/desktop.json` 对应 commit：
 
 1. [smithay](https://github.com/KIDult2226/smithay) `54dd5a29` → [niri](https://github.com/KIDult2226/niri) `72c39ac9`；

@@ -1,0 +1,227 @@
+name: rootfs-base
+
+# Builds ONLY on GitHub-hosted native arm64 runners (ubuntu-24.04-arm, no QEMU).
+# NEVER use self-hosted runners on Y900. Y900 only consumes release images/packages.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to publish (e.g. rootfs-base-20261230). Empty = build artifact only, no release."
+        required: false
+        default: ""
+        type: string
+      prerelease:
+        description: "Publish as prerelease"
+        required: false
+        default: false
+        type: boolean
+      extra_packages:
+        description: "Optional extra Arch Linux ARM repo packages (space-separated)"
+        required: false
+        default: ""
+        type: string
+      changelog:
+        description: "Optional notes to include in the release body"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: y900-rootfs-base-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Guard against self-hosted execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ runner.environment }}" != "github-hosted" ]; then
+            echo "refusing to run on non-GitHub-hosted runner" >&2
+            exit 1
+          fi
+
+      - name: Import verified Arch Linux ARM aarch64 rootfs
+        id: alarm
+        uses: ./.github/actions/archlinuxarm
+
+      - name: Build preconfigured Arch Linux ARM base tarball
+        shell: bash
+        env:
+          ALARM_ARCHIVE: ${{ steps.alarm.outputs.archive }}
+          EXTRA_PACKAGES: ${{ inputs.extra_packages || '' }}
+          RELEASE_TAG: ${{ inputs.release_tag || '' }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$RELEASE_TAG" && ! "$RELEASE_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "invalid release_tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          stamp="${RELEASE_TAG:-y900-arch-base-$(date -u +%Y%m%d)}"
+          stamp="${stamp#rootfs-base-}"
+          case "$stamp" in
+            y900-arch-base-*) base_name="$stamp" ;;
+            *) base_name="y900-arch-base-$stamp" ;;
+          esac
+          out_name="${base_name}.tar.gz"
+          manifest_name="${base_name}.packages.txt"
+
+          out_dir="$RUNNER_TEMP/rootfs-base-out"
+          rm -rf "$out_dir"
+          mkdir -p "$out_dir"
+
+          # GH_TOKEN is intentionally NOT passed into the build container.
+          docker run --rm --privileged \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            -e OUT_NAME="$out_name" \
+            -e MANIFEST_NAME="$manifest_name" \
+            -e EXTRA_PACKAGES="$EXTRA_PACKAGES" \
+            -v "$ALARM_ARCHIVE:/input/ArchLinuxARM-aarch64-latest.tar.gz:ro" \
+            -v "$out_dir:/out" \
+            -v "$GITHUB_WORKSPACE/scripts/build-rootfs-base.sh:/build-rootfs-base.sh:ro" \
+            archlinuxarm:latest \
+            bash /build-rootfs-base.sh
+
+          echo "out_dir=$out_dir" >> "$GITHUB_ENV"
+          echo "out_name=$out_name" >> "$GITHUB_ENV"
+          echo "manifest_name=$manifest_name" >> "$GITHUB_ENV"
+
+      - name: Smoke-test base tarball with flash/arch/make-rootfs.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fakeroot e2fsprogs openssl util-linux
+          smoke_img="$RUNNER_TEMP/smoke-arch.img"
+          rm -f "$smoke_img"
+          ./flash/arch/make-rootfs.sh \
+            "$out_dir/$out_name" \
+            ./flash/arch/overlay \
+            - \
+            "$smoke_img" \
+            4G
+          rm -f "$smoke_img"
+
+      - name: Generate SHA256SUMS and bilingual notes
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || '' }}
+          EXTRA_PACKAGES: ${{ inputs.extra_packages || '' }}
+          CHANGELOG: ${{ inputs.changelog || '' }}
+        run: |
+          set -euo pipefail
+          cd "$out_dir"
+          sha256sum "$out_name" "$manifest_name" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          out_name = os.environ["out_name"]
+          manifest_name = os.environ["manifest_name"]
+          tag = os.environ.get("RELEASE_TAG") or "(artifact-only)"
+          extra = os.environ.get("EXTRA_PACKAGES", "").strip()
+          cl = os.environ.get("CHANGELOG", "").strip().replace("\\r\\n", "\n").replace("\\n", "\n")
+
+          lines = [
+              f"# Arch Linux ARM Base Rootfs ({tag})",
+              "",
+              "基于官方 GPG 验签的 `ArchLinuxARM-aarch64-latest.tar.gz` 在 GitHub-hosted `ubuntu-24.04-arm` 原生容器内重建（未在 Y900 编译，也未打入任何厂商固件或共享私钥）。",
+              "",
+              "Prebuilt on GitHub-hosted `ubuntu-24.04-arm` from the GPG-verified official `ArchLinuxARM-aarch64-latest.tar.gz`. Contains NO proprietary vendor firmware and NO shared `pacman-key` master key.",
+              "",
+          ]
+          if cl:
+              lines += ["## Changelog", "", cl, ""]
+          pkgs_line = "`networkmanager`, `wpa_supplicant`, `iwd`, `wireless-regdb`"
+          if extra:
+              pkgs_line += f" + `{extra}`"
+          lines += [
+              "## Assets / 资产",
+              "",
+              f"- `{out_name}` — Arch Linux ARM64 基础 rootfs 底包（已预装 {pkgs_line} 并启用 `NetworkManager.service`）",
+              f"- `{manifest_name}` — 构建完成后 `pacman -Q` 包清单",
+              "- `SHA256SUMS` — 校验文件",
+              "",
+              "## First-boot note / 首启说明",
+              "",
+              "- 首启 USB gadget 仅提供 ACM 串口（`1d6b:0104`），不提供 `usb0` 网卡；使用本底包配合 `flash/arch/make-rootfs.sh` 与本机 `make-firmware-overlay.sh` 即可在首启后直接使用 `nmcli device wifi connect` 联网。",
+              "- 底包不含共享 `pacman-key` 私钥；首启后安装其他包前，请先执行：",
+              "",
+              "```bash",
+              "pacman-key --init",
+              "pacman-key --populate archlinuxarm",
+              "```",
+              "",
+              "- 若换用 Debian/Ubuntu/Fedora 等其他发行版 rootfs，本项目不提供对应二进制包，需自行使用本仓库及子仓库源码编译打包，详见 `docs/OTHER-DISTROS.md`。",
+              "",
+              "- This archive omits vendor firmware; merge your own stock dump via `flash/arch/make-firmware-overlay.sh` before flashing. For non-Arch rootfs/distros, build userspace packages from source per `docs/OTHER-DISTROS.md`.",
+              "",
+          ]
+          Path("notes.md").write_text("\n".join(lines), encoding="utf-8")
+          PY
+          ls -lh "$out_dir"
+
+      - name: Upload build artifact (always)
+        uses: actions/upload-artifact@v4
+        with:
+          name: y900-arch-base
+          path: |
+            ${{ env.out_dir }}/${{ env.out_name }}
+            ${{ env.out_dir }}/${{ env.manifest_name }}
+            ${{ env.out_dir }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub release
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          IS_PRE: ${{ inputs.prerelease || 'false' }}
+        run: |
+          set -euo pipefail
+          cd "$out_dir"
+          ok=0
+          for attempt in 1 2 3 4; do
+            if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              extra=()
+              if [ "$IS_PRE" = "true" ]; then extra+=(--prerelease); fi
+              if gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+                --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md "${extra[@]}"; then
+                ok=1; break
+              fi
+            else
+              if gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md; then
+                ok=1; break
+              fi
+            fi
+            echo "release metadata retry $attempt for $TAG" >&2
+            sleep 5
+          done
+          [ "$ok" -eq 1 ] || { echo "failed to create/edit release $TAG" >&2; exit 1; }
+          for f in "$out_name" "$manifest_name" SHA256SUMS; do
+            uploaded=0
+            for attempt in 1 2 3 4; do
+              if gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber; then
+                uploaded=1
+                break
+              fi
+              echo "upload retry $attempt for $f" >&2
+              sleep 5
+            done
+            [ "$uploaded" -eq 1 ] || { echo "failed to upload $f" >&2; exit 1; }
+          done
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets \
+            --jq '{tag:.tagName,assets:[.assets[].name]}'
