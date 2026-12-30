@@ -45,7 +45,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/merged"
 
-export base overlay fw work marker
+rm -f "$out"
+truncate -s "$size" "$out"
+
+export base overlay fw work marker out
 fakeroot bash -c '
 set -euo pipefail
 tar -xzf "$base" -C "$work/merged" --numeric-owner --same-owner
@@ -59,12 +62,10 @@ awk -F: -v h="$hash" "BEGIN{OFS=\":\"} \$1==\"root\"{\$2=h} {print}" \
 chmod 600 "$work/shadow.new"
 mv "$work/shadow.new" "$work/merged/etc/shadow"
 printf "%s\n" "$marker" > "$work/merged/etc/y900-arch-root"
-tar --numeric-owner -czf "$work/rootfs.tar.gz" -C "$work/merged" .
+# Pass the directory directly inside fakeroot so older e2fsprogs (e.g. 1.47.0
+# on Ubuntu 24.04) works without needing mke2fs -d tarball support (1.47.1+).
+mke2fs -q -t ext4 -L arch -d "$work/merged" "$out"
 '
-
-rm -f "$out"
-truncate -s "$size" "$out"
-mke2fs -q -t ext4 -L arch -d "$work/rootfs.tar.gz" "$out"
 
 [[ $(blkid -p -o value -s LABEL "$out") == arch ]] || { echo "ext4 label is not arch" >&2; exit 1; }
 [[ $(debugfs -R 'cat /etc/y900-arch-root' "$out" 2>/dev/null) == "$marker" ]] \
