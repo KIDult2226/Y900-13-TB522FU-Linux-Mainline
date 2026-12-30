@@ -49,8 +49,8 @@ export base overlay fw work marker
 fakeroot bash -c '
 set -euo pipefail
 tar -xzf "$base" -C "$work/merged" --numeric-owner --same-owner
-cp -a "$overlay"/. "$work/merged"/
-if [[ $fw != - ]]; then cp -a "$fw"/. "$work/merged"/; fi
+cp -a --remove-destination "$overlay"/. "$work/merged"/
+if [[ $fw != - ]]; then cp -a --remove-destination "$fw"/. "$work/merged"/; fi
 mkdir -p "$work/merged/usr/lib/modules" "$work/merged/etc"
 # First-boot root password is "arch"; change it right after login.
 hash=$(openssl passwd -6 -salt y900 arch)
