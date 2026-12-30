@@ -1,0 +1,73 @@
+# Maintainer: KIDult2226
+# Builds latest upstream master of duxlabs-dev/dux-greeter with QTRUNTIME=0
+# (dlopens the system libdux-qt-runtime.so.0 provided by dux-qt-runtime-git).
+pkgname=dux-greeter-git
+pkgver=2.2.0.r19.gba31180c
+pkgrel=1
+pkgdesc='Greetd login screen with the Dux Shell aesthetic (git, system dux-qt-runtime)'
+arch=('aarch64' 'x86_64')
+url='https://github.com/duxlabs-dev/dux-greeter'
+license=('MIT')
+depends=('greetd' 'libdux-qt-runtime.so' 'qt6-declarative')
+makedepends=('git' 'go')
+provides=('greetd-dms-greeter' 'dms-greeter' 'dux-greeter')
+conflicts=('greetd-dms-greeter' 'greetd-dms-greeter-bin' 'greetd-dms-greeter-git'
+           'dux-greeter-bin' 'dms-greeter' 'dux-greeter')
+replaces=('greetd-dms-greeter-git')
+options=('!strip' '!debug' '!lto')
+source=("dux-greeter::git+https://github.com/duxlabs-dev/dux-greeter.git#branch=master")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$srcdir/dux-greeter"
+  local v
+  v="$(git describe --long --tags --abbrev=8 --match='v*' 2>/dev/null | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g')" || true
+  if [[ -n "$v" ]]; then
+    printf '%s' "$v"
+  else
+    printf '0.0.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=8 HEAD)"
+  fi
+}
+
+prepare() {
+  cd "$srcdir/dux-greeter"
+  git submodule update --init dux-qml-common
+}
+
+build() {
+  cd "$srcdir/dux-greeter"
+  export GOTOOLCHAIN=auto
+  export CGO_ENABLED=0
+  export GOPROXY=https://proxy.golang.org,direct
+  local base count hash ver btime
+  base="$(git describe --tags --abbrev=0 --match='v*' | sed 's/^v//')"
+  count="$(git rev-list --count HEAD)"
+  hash="$(git rev-parse --short=8 HEAD)"
+  ver="${base}+git${count}.${hash}"
+  btime="$(date -u '+%Y-%m-%d_%H:%M:%S')"
+
+  make -C core sync-shell
+  cd core
+  go build -tags 'withshell' \
+    -ldflags "-s -w -X main.Version=${ver} -X main.BuildTime=${btime} -X main.Commit=${hash}" \
+    -o bin/dms-greeter ./cmd/dms-greeter
+  ./bin/dms-greeter completion bash > bin/dms-greeter.bash
+  ./bin/dms-greeter completion zsh > bin/_dms-greeter
+  ./bin/dms-greeter completion fish > bin/dms-greeter.fish
+}
+
+package() {
+  cd "$srcdir/dux-greeter"
+  install -Dm755 core/bin/dms-greeter "$pkgdir/usr/bin/dms-greeter"
+  install -Dm644 core/bin/dms-greeter.bash "$pkgdir/usr/share/bash-completion/completions/dms-greeter"
+  install -Dm644 core/bin/_dms-greeter "$pkgdir/usr/share/zsh/site-functions/_dms-greeter"
+  install -Dm644 core/bin/dms-greeter.fish "$pkgdir/usr/share/fish/vendor_completions.d/dms-greeter.fish"
+  if [[ -f assets/systemd/sysusers-dms-greeter.conf ]]; then
+    install -Dm644 assets/systemd/sysusers-dms-greeter.conf "$pkgdir/usr/lib/sysusers.d/dms-greeter.conf"
+  fi
+  if [[ -f assets/systemd/tmpfiles-dms-greeter.conf ]]; then
+    install -Dm644 assets/systemd/tmpfiles-dms-greeter.conf "$pkgdir/usr/lib/tmpfiles.d/dms-greeter.conf"
+  fi
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,12 +1,12 @@
 # 公开硬件与服务包源码（Y900 / TB522FU）
 
-本目录收齐了 Y900 硬件、系统服务、桌面适配和 DroidLoom 扩展的 Arch 配方、补丁与源码（共 23 个包目录；`dux-lenovo-extras` 源码在独立公开仓库 [`KIDult2226/dux-lenovo-extras`](https://github.com/KIDult2226/dux-lenovo-extras)，`wowtype-npu` 在 [`npu/wowtype/`](../npu/wowtype/README.md)）。对应的预编译 `aarch64` / `any` pacman 包发布在公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230)。
+本目录收齐了 Y900 硬件、系统服务、桌面适配和 DroidLoom 扩展的 Arch 配方、补丁与源码（共 24 个包目录；`dux-lenovo-extras` 源码在独立公开仓库 [`KIDult2226/dux-lenovo-extras`](https://github.com/KIDult2226/dux-lenovo-extras)，`wowtype-npu` 在 [`npu/wowtype/`](../npu/wowtype/README.md)）。对应的 23 个预编译 `aarch64` / `any` pacman 包发布在公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230)（独立 `dux-imefocus` 已移出默认 bundle）。
 
 仅适用于 **Lenovo Y900 13（TB522FU，SM8750）**，不含逐机序列号、校准、人脸模板或用户数据。原厂固件、库和算法归原权利人所有，按原厂许可使用，不提供担保。
 
 | 包 / 目录 | 内容 | 公开 release 资产 |
 |---|---|---|
-| `y900-porting-services/` | 手写笔 UPower/udev 通知、`pen-charge-status`、自适应 ZRAM、协议感知手动 `y900-charge`/`y900-bypass-bar` 旁路、键盘灯/侧键/SD 挂载等 unit（源码含 `usb_input_limit()`，现打包产物 `1.0.0-24` 尚未重打） | `y900-porting-services-1.0.0-24-aarch64.pkg.tar.zst` |
+| `y900-porting-services/` | 手写笔 UPower/udev 通知、`pen-charge-status`、自适应 ZRAM、协议感知手动 `y900-charge`/`y900-bypass-bar` 旁路（含 `usb_input_limit()`）、键盘灯/侧键/SD 挂载等 unit | `y900-porting-services-1.0.0-25-aarch64.pkg.tar.zst` |
 | `y900-fd-3a/` | IFE980 FD 3A/标定 helper、`ife980-fd-hw` 相机 provider（`0.1.11` 改为按 `/sys/class/video4linux` 名称查 `qcom-jpeg-enc`）、FD 默认 modprobe/broker drop-in、三摄 smoke 脚本 | `y900-fd-3a-0.1.11-1-aarch64.pkg.tar.zst` |
 | `y900-ipe-3a/` | Qualcomm IPE 常驻预览与全分辨率 still（`0.3.7-6`：`DYN_IQ=1`、`LINEAR_GAMMA152=0`、`BAYER_WB=1`、TF241 默认关闭、`ov13b10` 宽 1400 防 Meishe 斜切）；安装后启用 Mode1，`disable-preview` 回退 FD 并记住 opt-out | `y900-ipe-3a-0.3.7-6-aarch64.pkg.tar.zst` |
 | `dux-camera/` | Dux 原生相机、异步 broker、Iris 录像、qcom-jenc 拍照；源码已公开于 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e`）；r47 增加 Meishe NV21 4 字节对齐防御（参考机已装并实拍验证） | `dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst` |
@@ -21,9 +21,10 @@
 | `gaze-y900/` | Gaze 0.6.2 Y900：完整源码快照、从源码编译的 `pam_gaze_hwkm.c` 及服务 drop-in | `gaze-y900-0.6.2-6-aarch64.pkg.tar.zst` |
 | `gaze-y900-camera-gui/` | Y900 相机选择器与前摄镜像修正（`gui.patch` + 完整源码） | `gaze-y900-camera-gui-0.6.2-6-aarch64.pkg.tar.zst` |
 | `tb522fu-camera-isp/` | libcamera 0.7.2 软 ISP（OV13B10/SC820ACS/OV02B10 helper，全部补丁公开） | `tb522fu-camera-isp-0.7.2-8-aarch64.pkg.tar.zst` |
-| `dux-greeter/` | Dux Shell 风格 greetd 登录页（上游 `v2.2.1` aarch64 二进制与 sysusers/tmpfiles） | `dux-greeter-2.2.1-1-aarch64.pkg.tar.zst` |
+| `dux-greeter-git/` | Dux Shell 风格 greetd 登录页（上游 `master` `ba31180c`，`QTRUNTIME=0`，dlopen 系统 `libdux-qt-runtime.so.0`） | `dux-greeter-git-2.2.0.r19.gba31180c-1-aarch64.pkg.tar.zst` |
+| `dux-greeter/` | 上游 `v2.2.1` release 二进制参考配方（仅保留对照，公开 release 改发 `dux-greeter-git`） | （未纳入默认 release） |
 | `dux-handwriting/` | Zinnia + Tegaki 简体中文手写识别 D-Bus 服务（`PKGBUILD` 已改用 `bsdtar` 解压） | `dux-handwriting-0.1.1-1-aarch64.pkg.tar.zst` |
-| `dux-imefocus/` | 供 Dux 虚拟键盘使用的 Fcitx5 焦点与候选桥接插件（独立包；`dux-plugin-virtualkeyboard` 已内置更新版 `libduximefocus.so` 跳过 `wayland_v2`，勿混装） | `dux-imefocus-1.0.1-1-aarch64.pkg.tar.zst` |
+| `dux-imefocus/` | 供 Dux 虚拟键盘使用的 Fcitx5 焦点与候选桥接插件（独立配方 `1.0.2-1`，已同步 `wayland_v2` 跳过补丁并声明 `conflicts=('dux-plugin-virtualkeyboard')`，标 `manual`） | （已移出默认 release；由 `dux-plugin-virtualkeyboard` 内置） |
 | `droidloom-gui/` | 重打包上游 DroidLoom 管理窗口（启停、渲染器与游戏驱动设置） | `droidloom-gui-0.1.0-71-aarch64.pkg.tar.zst` |
 | `droidloom-superdrag/` | DroidLoom 长按拖拽与剪贴板 UTF-8/NeatTextView exact 捕获覆盖包（`1.0.0-20`） | `droidloom-superdrag-1.0.0-20-any.pkg.tar.zst` |
 | `droidloom-y900-icon-overlay/` | 圆形 `config_icon_mask` 静态 RRO 覆盖包 | `droidloom-y900-icon-overlay-1.0.0-1-aarch64.pkg.tar.zst` |

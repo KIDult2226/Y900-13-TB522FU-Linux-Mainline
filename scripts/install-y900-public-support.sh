@@ -80,7 +80,17 @@ if [[ -f $assets_dir/tb522fu-camera-loom10.service ]]; then
 fi
 
 shopt -s nullglob
-pkgs=("$assets_dir"/*.pkg.tar.zst)
+pkgs=()
+for p in "$assets_dir"/*.pkg.tar.zst; do
+  base=$(basename "$p")
+  # dux-plugin-virtualkeyboard ships the newer libduximefocus.so (skips wayland_v2);
+  # avoid installing standalone dux-imefocus automatically when both exist.
+  if [[ $base == dux-imefocus-*.pkg.tar.zst ]]; then
+    echo "skip standalone (bundled in dux-plugin-virtualkeyboard): $base"
+    continue
+  fi
+  pkgs+=("$p")
+done
 if ((${#pkgs[@]})); then
   echo "== install ${#pkgs[@]} prebuilt pacman package(s) =="
   if (( dry_run )); then
@@ -129,7 +139,9 @@ Notes:
   - Packages covered by y900-device-support-20261230 include hardware/camera/audio/power
     services, scx-scheds-y900, y900-plymouth-theme, droidloom-gui, droidloom-superdrag,
     droidloom-y900-{icon-overlay,inputflinger,notification-sound}, dux-handwriting,
-    dux-imefocus, gaze-y900, gaze-y900-camera-gui, tb522fu-camera-isp, and dux-greeter.
+    gaze-y900, gaze-y900-camera-gui, tb522fu-camera-isp, and dux-greeter-git.
+  - Standalone dux-imefocus is excluded from default install because dux-plugin-virtualkeyboard
+    already bundles the newer libduximefocus.so (skips wayland_v2).
   - wowtype-npu is shipped as wowtype-0.7.18-npu-source.tar.zst and wowtype-npu-runtime.tar.zst
     (build: manual; see npu/wowtype/BUILD.md — never compile on the Y900 tablet).
   - Reboot is needed for new kernel modules/DTB after a kernel release update.
@@ -139,7 +151,7 @@ Notes:
     hold is intentionally removed; firmware PPS root cause remains pending.
   - Gaze/HWKM packages (gaze-y900, gaze-y900-camera-gui, tb522fu-camera-isp)
     are included in the public release; enable/configure with REPRODUCE 2.9.1.
-  - Dux greeter (dux-greeter) is included; finish greetd setup with
+  - Dux greeter (dux-greeter-git) is included; finish greetd setup with
     REPRODUCE 2.8.1 before enabling greetd.service.
   - Note on droidloom-*: restart DroidLoom (droidloomctl restart) or reboot after
     installing/upgrading DroidLoom override packages.

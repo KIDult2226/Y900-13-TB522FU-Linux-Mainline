@@ -1,13 +1,14 @@
 pkgname=dux-imefocus
-pkgver=1.0.1
+pkgver=1.0.2
 pkgrel=1
-pkgdesc='Fcitx5 focus/retap bridge for Dux virtual keyboard XWayland support'
+pkgdesc='Fcitx5 focus/retap bridge for Dux virtual keyboard XWayland support (standalone; skip if dux-plugin-virtualkeyboard is installed)'
 arch=('aarch64')
 license=('MIT')
 depends=('fcitx5')
+conflicts=('dux-plugin-virtualkeyboard')
 makedepends=('gcc' 'pkgconf' 'fcitx5')
 source=('duximefocus.tar.gz')
-sha256sums=('c9b32b0bdcd26c66903945df723e819dff71ce065449e23329aa2184defcd264')
+sha256sums=('1b98378bb8fb865c9fdc39431876525f49e77bd8d77d09a0eb8e2c5ac5d9ad8c')
 build() {
   cd "$srcdir"
   g++ -O2 -fPIC -shared -std=c++20 $(pkg-config --cflags Fcitx5Core Fcitx5Module Fcitx5Utils) duximefocus.cpp $(pkg-config --libs Fcitx5Core Fcitx5Module Fcitx5Utils) -o libduximefocus.so

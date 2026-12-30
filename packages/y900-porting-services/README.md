@@ -1,7 +1,6 @@
 # Y900 porting helper services package
 
-> **Never build on the Y900 tablet.** Prebuilt `y900-porting-services-1.0.0-24-aarch64.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230).
-> Note: this source tree includes `usb_input_limit()` in `common.sh` (using `max(input_current_limit, current_max)` for PD_PPS); the frozen `1.0.0-24` board/release archive predates that helper, so bump `pkgrel` when next rebuilding.
+> **Never build on the Y900 tablet.** Prebuilt `y900-porting-services-1.0.0-25-aarch64.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) and includes `usb_input_limit()` in `common.sh` and `y900-bypass` (`max(input_current_limit, current_max)` for `PD_PPS`).
 
 Unifies the Y900 porting Python service scripts and their systemd units into
 one aarch64 package (`y900-porting-services`).

@@ -6,14 +6,14 @@
 
 ## 资产清单
 
-### 预编译 pacman 包（共 24 个）
+### 预编译 pacman 包（共 23 个）
 
 - **音频与电源**：
   - `y900-audio-firmware-1.0.0-10-aarch64.pkg.tar.zst` — SKTune bc25 全 companion 拓扑（28,280 B，SHA-256 `8efa4d5add7b8e9f616320d116f0c7ffa68f3ed1ec786946736674d449541e08`）+ `aw88461_acf.bin`
   - `y900-dolby-dap-1.0.0-7-aarch64.pkg.tar.zst` — Dolby DAP3 用户态桥接（10 个动态 profile/方向文件 + 3 个 legacy alias 共 13 份、`loud` 后处理链、空闲 SIGHUP 热切、PipeWire `pregain` 同步）
   - `power-profiles-daemon-0.30-15-aarch64.pkg.tar.zst` — SCMI cpufreq、Adreno/thermal 与 IPA 三档调校（balanced 250 mW，16 个单核热区走 `power_allocator` 80/85°C、`CoreCapSustainablePowerUw=300000`）
   - `scx-scheds-y900-1.1.5-2-aarch64.pkg.tar.zst` — 重打包 `scx_lavd` 与 `y900-scx-lavd-manager`（可选启用，默认 EEVDF）
-  - `y900-porting-services-1.0.0-24-aarch64.pkg.tar.zst` — 手写笔 UPower/udev、`pen-charge-status`、自适应 ZRAM、协议感知手动旁路、键盘灯/侧键/SD 挂载与调度 drop-in
+  - `y900-porting-services-1.0.0-25-aarch64.pkg.tar.zst` — 手写笔 UPower/udev、`pen-charge-status`、自适应 ZRAM、协议感知手动旁路（含 `usb_input_limit()`）、键盘灯/侧键/SD 挂载与调度 drop-in
 - **相机与视频**：
   - `dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst` — Dux 原生相机（已开源至 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)；r47 增加 Meishe NV21 4 字节对齐防御）
   - `braun-2026.12.25.r26-1-aarch64.pkg.tar.zst` — TB522FU 相机管线服务
@@ -23,12 +23,11 @@
   - `tb522fu-camera-isp-0.7.2-8-aarch64.pkg.tar.zst` — libcamera 0.7.2 软 ISP
 - **桌面、登录、输入与策略**：
   - `dux-lenovo-extras-0.2.2-1-any.pkg.tar.zst` — 键盘 RGB、灯环、手电筒、AON 注视不息屏、电源策略
-  - `dux-greeter-2.2.1-1-aarch64.pkg.tar.zst` — Dux Shell 风格 greetd 登录页
+  - `dux-greeter-git-2.2.0.r19.gba31180c-1-aarch64.pkg.tar.zst` — Dux Shell 风格 greetd 登录页（上游 `master` `ba31180c`，`QTRUNTIME=0`，dlopen 系统 `libdux-qt-runtime.so.0`）
   - `y900-plymouth-theme-1.0.0-1-aarch64.pkg.tar.zst` — Connect-Arch Plymouth 开机主题（3840×2560 `DeviceScale=2`）
   - `tb522fu-desktop-policy-20261225-1-aarch64.pkg.tar.zst` — 升级/ABI 策略与 `/etc/pacman.d/tb522fu.conf`
   - `gaze-y900-0.6.2-6-aarch64.pkg.tar.zst`、`gaze-y900-camera-gui-0.6.2-6-aarch64.pkg.tar.zst` — Gaze 0.6.2 Y900（源码编译 `pam_gaze_session.so`）与相机选择器
   - `dux-handwriting-0.1.1-1-aarch64.pkg.tar.zst` — Zinnia + Tegaki 简体中文手写识别 D-Bus 服务（`PKGBUILD` 已改用 `bsdtar` 解压并在 GitHub-hosted `ubuntu-24.04-arm` 原生构建）
-  - `dux-imefocus-1.0.1-1-aarch64.pkg.tar.zst` — Dux 虚拟键盘 Fcitx5 焦点与候选桥接插件（独立包；若已装 `dux-plugin-virtualkeyboard`，后者已内置更新版 `libduximefocus.so` 并跳过 `wayland_v2`，勿重复安装）
 - **DroidLoom 扩展包**：
   - `droidloom-gui-0.1.0-71-aarch64.pkg.tar.zst` — DroidLoom 管理窗口
   - `droidloom-superdrag-1.0.0-20-any.pkg.tar.zst` — 长按拖拽、剪贴板 UTF-8 与 `NeatTextView` exact 文本捕获
@@ -62,7 +61,7 @@ sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 
 ## 已知边界与板端差异（如实记录）
 
-- **板端验证与剩余差异（2026-12-30）**：参考机已通过 `pacman -U` 安装并验证 `dux-camera r47`（`ov13b10` 4204×3120 实拍通过）与 `gaze-y900 0.6.2-6`（`Qkk` 45/0，`gazed` 正常运行，重启后按 `--password-session` 设计等待下次密码登录解锁模板）；`dux-imefocus 1.0.1-1` 与 `dux-plugin-virtualkeyboard y900.20261218.r22.gb4a8e78b-1` 文件冲突且后者源码更新（跳过 `wayland_v2`），因此板端保留后者；`dux-greeter-git 2.2.0.r3.gafa12bf2-1` 受 `IgnorePkg` 保护未替换；`y900-porting-services 1.0.0-24` 打包产物早于仓库 `common.sh` 新增的 `usb_input_limit()`。
+- **板端验证与收口（2026-12-30）**：参考机已通过 `pacman -U` 安装并验证 `dux-camera r47`（`ov13b10` 4204×3120 实拍通过）、`gaze-y900 0.6.2-6`（`Qkk` 45/0，`gazed` 正常运行，重启后等待下次密码登录解锁模板）、`y900-porting-services 1.0.0-25`（`Qkk` 113/0，`usb_input_limit()` 已实载，`y900-charge doctor` OK）、`dux-greeter-git 2.2.0.r19.gba31180c-1`（`Qkk` 24/0，`95-y900-handoff.hook` / `guard verify` 全过，未注销重启重测交互登录页）；独立 `dux-imefocus` 已同步 `wayland_v2` 跳过补丁（`1.0.2-1`）并标 `manual` + `conflicts=('dux-plugin-virtualkeyboard')`，已移出默认公开 release（`desktop-env-forks` `9f47a6c` 已补齐反向 `provides`/`conflicts`，待下次 `build-all.yml` 入二进制）。
 - **充电策略**：手动旁路可用，实验性满电自动旁路已移除，ADSP 固件满电 PPS 重协商根因（S7）仍待修。
 - **Gaze**：密码会话当前按本地用户 UID 1001 绑定；未安装不影响密码登录。
 - **WowType NPU**：因依赖原厂模型与 QNN 运行时树，按源码 + runtime tar 提供，不在平板编译。
@@ -71,7 +70,7 @@ sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 
 # English release notes (Y900 / TB522FU only)
 
-This release aligns the public device-support bundle with the frozen 2026-12-30 Y900 board state and ships all 24 prebuilt pacman packages, updated bc25 audio firmware (`y900-audio-firmware 1.0.0-10`, SHA-256 `8efa4d5add7b8e9f616320d116f0c7ffa68f3ed1ec786946736674d449541e08`), Dolby DAP3 1.0.0-7 (13 profiles + optional `loud` post chain + idle SIGHUP reload), PPD `0.30-15`, `v4l2loopback-y900 0.15.4-4` (`this_module=0x500` for kernel `7.4.0-rc7-tb522fu-loom10` #190), `y900-plymouth-theme`, `scx-scheds-y900`, the 5 `droidloom-*` extension packages, `dux-handwriting 0.1.1-1` and `dux-imefocus 1.0.1-1` (built on GitHub-hosted `ubuntu-24.04-arm` after fixing `unzip` → `bsdtar`), `gaze-y900*`, `tb522fu-camera-isp`, `dux-greeter`, `dux-camera r47` (now public at `KIDult2226/dux-camera`), `dux-lenovo-extras`, firmware/NPU/WowType runtime tarballs (`wowtype-npu` is `build: manual`, no `.pkg.tar.zst`), `tb522fu-camera-loom10.service`, `install-y900-public-support.sh`, `safe_pacman_install.py`, and `SHA256SUMS`.
+This release aligns the public device-support bundle with the updated 2026-12-30 Y900 board state and ships 23 prebuilt pacman packages, updated bc25 audio firmware (`y900-audio-firmware 1.0.0-10`, SHA-256 `8efa4d5add7b8e9f616320d116f0c7ffa68f3ed1ec786946736674d449541e08`), Dolby DAP3 1.0.0-7 (13 profiles + optional `loud` post chain + idle SIGHUP reload), PPD `0.30-15`, `v4l2loopback-y900 0.15.4-4` (`this_module=0x500` for kernel `7.4.0-rc7-tb522fu-loom10` #190), `y900-plymouth-theme`, `scx-scheds-y900`, `y900-porting-services 1.0.0-25` (includes `usb_input_limit()` for `PD_PPS`), the 5 `droidloom-*` extension packages, `dux-handwriting 0.1.1-1`, `gaze-y900*`, `tb522fu-camera-isp`, `dux-greeter-git 2.2.0.r19.gba31180c-1` (upstream `master` `ba31180c`, `QTRUNTIME=0`, system `libdux-qt-runtime.so.0`), `dux-camera r47` (now public at `KIDult2226/dux-camera`), `dux-lenovo-extras`, firmware/NPU/WowType runtime tarballs (`wowtype-npu` is `build: manual`, no `.pkg.tar.zst`), `tb522fu-camera-loom10.service`, `install-y900-public-support.sh`, `safe_pacman_install.py`, and `SHA256SUMS`. Standalone `dux-imefocus` (`1.0.2-1`, synced `wayland_v2` skip, `conflicts=('dux-plugin-virtualkeyboard')`) is removed from the default bundle because `dux-plugin-virtualkeyboard` already ships the newer `libduximefocus.so`.
 
 Install:
 ```bash
@@ -82,4 +81,4 @@ chmod +x install-y900-public-support.sh
 sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 ```
 
-2026-12-30 board follow-up: `dux-camera r47` and `gaze-y900 0.6.2-6` were installed via `pacman -U` and verified (`ov13b10` 4204x3120 capture passed; `gaze-y900` 45/0 `Qkk`, `gazed` active in `password-session-locked` until next password login). Do NOT install standalone `dux-imefocus 1.0.1-1` alongside `dux-plugin-virtualkeyboard`, which already ships a newer `libduximefocus.so` skipping `wayland_v2`. `dux-greeter-git 2.2.0.r3.gafa12bf2-1` remains under `IgnorePkg`. The packaged `y900-porting-services 1.0.0-24` still predates the `usb_input_limit()` helper in `packages/y900-porting-services/`. Never compile on the Y900 tablet. Device-series scope only; no per-unit serials, calibration, face templates, credentials or personal data. Vendor binaries remain under their original licenses without warranty. Full-charge PPS renegotiation root cause (S7) remains pending. Rollback via `pacman -U` from `y900-device-support-20261226`, or `sudo y900-ipe disable-preview` for IPE→FD.
+2026-12-30 board follow-up: `dux-camera r47`, `gaze-y900 0.6.2-6`, `y900-porting-services 1.0.0-25` (`Qkk` 113/0, `usb_input_limit()` live, `y900-charge doctor` OK), and `dux-greeter-git 2.2.0.r19.gba31180c-1` (`Qkk` 24/0, `y900-handoff/guard verify` passed; interactive logout/login screen not yet re-tested) were installed via `pacman -U` and verified. Standalone `dux-imefocus` (`1.0.2-1`, `manual`, `conflicts=('dux-plugin-virtualkeyboard')`) was removed from the default release bundle; `desktop-env-forks` `9f47a6c` adds reverse `provides`/`conflicts` for the next `build-all.yml` build. Never compile on the Y900 tablet. Device-series scope only; no per-unit serials, calibration, face templates, credentials or personal data. Vendor binaries remain under their original licenses without warranty. Full-charge PPS renegotiation root cause (S7) remains pending. Rollback via `pacman -U` from `y900-device-support-20261226`, or `sudo y900-ipe disable-preview` for IPE→FD.

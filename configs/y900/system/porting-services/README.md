@@ -1,6 +1,6 @@
 # `y900-porting-services` 历史参考模板
 
-> 正式配方与源码已迁至公开目录 [`packages/y900-porting-services/`](../../../../packages/y900-porting-services/README.md)（当前 `1.0.0-24`），预编译 aarch64 包随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 分发。充电属性面与协议感知旁路路线见 [`docs/CHARGING.md`](../../../../docs/CHARGING.md)。
+> 正式配方与源码已迁至公开目录 [`packages/y900-porting-services/`](../../../../packages/y900-porting-services/README.md)（当前 `1.0.0-25`），预编译 aarch64 包随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 分发。充电属性面与协议感知旁路路线见 [`docs/CHARGING.md`](../../../../docs/CHARGING.md)。
 >
 > **禁止在 Y900 平板上运行 `makepkg`**。本目录仅保留历史模板对照，新改动请直接改 `packages/y900-porting-services/`。
 

@@ -560,8 +560,8 @@ gh release download "$TAG" -R KIDult2226/y900-porting -D . --clobber
 # 或手动下载：SHA256SUMS、install-y900-public-support.sh、
 #   *.pkg.tar.zst、y900-{audio,cdsp}-firmware.tar.zst、y900-npu-runtime.tar.zst、
 #   tb522fu-camera-loom10.service、safe_pacman_install.py；
-#   含 y900-plymouth-theme / scx-scheds-y900 / droidloom-* / dux-handwriting / dux-imefocus /
-#   dux-greeter / gaze-y900 / gaze-y900-camera-gui / tb522fu-camera-isp
+#   含 y900-plymouth-theme / scx-scheds-y900 / droidloom-* / dux-handwriting /
+#   dux-greeter-git / gaze-y900 / gaze-y900-camera-gui / tb522fu-camera-isp
 
 # 2) 校验并安装（预编译包 + 音频/CDSP 固件 + NPU runtime + 相机 unit）
 sha256sum -c SHA256SUMS
@@ -569,11 +569,11 @@ chmod +x install-y900-public-support.sh
 sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 ```
 
-Release 中包含的 Y900 硬件/服务包（共 24 个预编译包，清单见 [`packages/README.md`](../packages/README.md)）：
+Release 中包含的 Y900 硬件/服务包（共 23 个预编译包，清单见 [`packages/README.md`](../packages/README.md)）：
 `braun`、`dux-camera`、`y900-fd-3a`、`y900-ipe-3a`、`v4l2loopback-y900`、`y900-porting-services`、
 `power-profiles-daemon`、`y900-dolby-dap`、`y900-audio-firmware`、`tb522fu-desktop-policy`、
 `dux-lenovo-extras`、`scx-scheds-y900`、`y900-plymouth-theme`、`tb522fu-camera-isp`、`gaze-y900`、
-`gaze-y900-camera-gui`、`dux-greeter`、`dux-handwriting`、`dux-imefocus`、`droidloom-gui`、
+`gaze-y900-camera-gui`、`dux-greeter-git`、`dux-handwriting`、`droidloom-gui`、
 `droidloom-superdrag`、`droidloom-y900-icon-overlay`、`droidloom-y900-inputflinger`、
 `droidloom-y900-notification-sound`；以及 `y900-cdsp-firmware.tar.zst`、
 `y900-npu-runtime.tar.zst`、`y900-audio-firmware.tar.zst`、`wowtype-0.7.18-npu-source.tar.zst`、
@@ -582,7 +582,7 @@ Release 中包含的 Y900 硬件/服务包（共 24 个预编译包，清单见 
 安装/升级自动启用 IPE 预览 Mode1（`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住
 opt-out）；`v4l2loopback-y900 0.15.4-4`（`this_module=0x500`）已与 `7.4.0-rc7-tb522fu-loom10` #190
 （`y900-loom10-20261230-ipa4`）匹配，后续换内核时仍需同树重建。
-不需要私有 `y900-local-pkgs`、`[y900-local]` 源或 `build-inputs`。若已安装 `dux-plugin-virtualkeyboard`（`desktop-env-forks`），其已内置更新版 `libduximefocus.so`（跳过 `wayland_v2`），**请勿再单独安装 `dux-imefocus-1.0.1-1-aarch64.pkg.tar.zst`**，否则 `pacman -U` 会因文件归属冲突失败；安装前先移走该包或只显式安装需要的包。若已有旧手工文件
+不需要私有 `y900-local-pkgs`、`[y900-local]` 源或 `build-inputs`。独立 `dux-imefocus` 已移出默认公开 release（由 `dux-plugin-virtualkeyboard` 内置更新版 `libduximefocus.so` 跳过 `wayland_v2`），配方保留在 `packages/dux-imefocus/`（`1.0.2-1`，声明 `conflicts=('dux-plugin-virtualkeyboard')`），仅在未装 `dux-plugin-virtualkeyboard` 时按需构建。若已有旧手工文件
 导致 `pacman -U` 报 `exists in filesystem`，用 release 内 `safe_pacman_install.py`：
 
 ```bash
