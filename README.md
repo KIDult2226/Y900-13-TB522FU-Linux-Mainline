@@ -76,7 +76,7 @@
 │   ├── Y900.md               线 A：Y900 硬件与专用软件
 │   ├── UNIVERSAL.md          线 B：通用软件线
 │   ├── REPRODUCE.md          最短路径复现教程（2.1–2.11）
-│   ├── HARDWARE-MATRIX.md    45 项硬件与跨组件能力矩阵
+│   ├── HARDWARE-MATRIX.md    129 项硬件与跨组件能力矩阵
 │   ├── REPOS.md              子仓库默认分支、提交与例外分支
 │   ├── RELEASES.md           当前发布与分发清单
 │   ├── BUILD.md              维护者内核/桌面构建契约
