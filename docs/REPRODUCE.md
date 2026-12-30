@@ -68,7 +68,7 @@
 
 | 文件 | 来源 | 参考机路径（换成自己的目录即可） | 是否已推到 repo |
 |---|---|---|---|
-| `ArchLinuxARM-aarch64-latest.tar.gz` + `.sig` | [Arch Linux ARM 官方](https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz)，用 `archlinuxarm.gpg` 验签 | `~/Y900/private/build/ArchLinuxARM-aarch64-latest.tar.gz` | 否（官方源，829 MB） |
+| `y900-arch-base-*.tar.gz`（推荐）或 `ArchLinuxARM-aarch64-latest.tar.gz` + `.sig` | 推荐用 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包生成的预置联网底包（预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`，不含厂商固件与共享 `pacman-key`）；离线场景仍可用 [Arch Linux ARM 官方](https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz) + `archlinuxarm.gpg` 验签 | `~/Y900/private/build/y900-arch-base.tar.gz`（或 `ArchLinuxARM-aarch64-latest.tar.gz`） | workflow 已入库（`workflow_dispatch` 手动触发，未随仓库存大文件）；若换用其它发行版 rootfs，需自用本仓库源码编译用户态包，见 [OTHER-DISTROS.md](OTHER-DISTROS.md) |
 | UBL 解锁包（`TB522_xbl_s_devprg_ns.melf`、`B_GPT_main4.bin`、`Unlock_8E_UEFI.img` 等） | 酷安 [74842401](https://www.coolapk.com/feed/74842401)（作者 `@啊对对对6`）；哈希见 `~/Y900/private/ubl-restore/README.md` | `~/Y900/TB522_UBL_酷安@啊对对对6/` | 否（第三方文件，按哈希核对） |
 | 原厂固件包 | ZUI 全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（仅作恢复/参考，别拿它的 GPT 当 2.5.10.076）；设备实际运行 2.5.10.076 | `~/Y900/TB522_ZUXOS_2.0.15.026_Tool.7z` | 否（13 GB，超过 GitHub 限制） |
 | 内核 Image / 模块 / 脚本 / boot_b | [linux](https://github.com/KIDult2226/linux) 默认分支 `y900/loom10`（head 随提交更新）；最新合适 release 从 [Releases](https://github.com/KIDult2226/linux/releases) 按资产自动选择（选最新含 `Image`、`modules.tar.gz`、`sm8750-lenovo-y900-acm.dtb`、`boot_b-*.img`、`y900-*userspace-*.tar.gz` 与 `SHA256SUMS` 的非草稿 release；具体 tag/资产名会变） | 板端联网用 `flash/arch/board/self-update.sh` 直接拉取并选择（见 2.10），或维护者本机 `y900/build-kernel.sh` 编译后用 `flash/arch/board/publish-host-kernel-release.sh` 发布 | 板端安装/更新不需要编译；发版优先 GitHub-hosted `loom10-build.yml`，GitHub 无法编译时主机编译通过后直接发布完整 release |
@@ -166,10 +166,14 @@ cd ~/Y900/repos/y900-porting
   ~/Y900/private/firmware/extracted/vendor /tmp/y900-fw-overlay
 
 # 2) Arch rootfs 镜像（默认 32GiB 便于先写入，首启后 resize2fs 扩满 userdata）
+# 推荐传入 .github/workflows/rootfs-base.yml 产出的 y900-arch-base-*.tar.gz（已预装并启用 NetworkManager/wpa_supplicant/iwd/wireless-regdb）；
+# 离线场景也可继续传入官方 ArchLinuxARM-aarch64-latest.tar.gz（首启需自备离线包才能联网）。
 ./flash/arch/make-rootfs.sh \
-  ~/Y900/private/build/ArchLinuxARM-aarch64-latest.tar.gz \
+  ~/Y900/private/build/y900-arch-base.tar.gz \
   ./flash/arch/overlay /tmp/y900-fw-overlay /tmp/arch.img 32G
 ```
+
+> **想换用 Debian / Ubuntu / Fedora 等其它发行版 rootfs？** 本项目预编译包仅提供 Arch Linux 格式（`.pkg.tar.zst`）；拉取其它 rootfs 需要自己用本仓库及子仓库源码解决依赖与编译打包，详见 [OTHER-DISTROS.md](OTHER-DISTROS.md)（只提供更换发行版所需的底层对齐指南）。
 
 `make-rootfs.sh` 在 fakeroot 内完成解压、叠加与 `mke2fs -L arch`，校验 `LABEL=arch`、`/etc/y900-arch-root`；root 临时口令 `arch`。写入标记为：
 
@@ -264,9 +268,23 @@ df -hT /                                  # 应显示本机 userdata 大小：51
 
 **目的**：让平板连上网，建普通用户，装桌面栈（线 B 的包）+ 插件 + 配置模板，能进入 niri + Dux 桌面。
 
-首启 USB gadget 只提供 ACM 串口（`1d6b:0104`，`/dev/ttyACM0`），不提供 `usb0` 网卡；Wi-Fi 固件已装但用户态 supplicant 需要自己装。参考机用 NetworkManager：
+首启 USB gadget 只提供 ACM 串口（`1d6b:0104`，`/dev/ttyACM0`），**不提供 `usb0` 网卡**。
+
+- **如果使用了 `.github/workflows/rootfs-base.yml` 产出的 `y900-arch-base-*.tar.gz`**：`NetworkManager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 已预装且 `NetworkManager.service` 已启用；因底包刻意剔除了共享 `pacman-key` 私钥，首启后先初始化本机 keyring，再直接连 Wi-Fi：
 
 ```bash
+pacman-key --init
+pacman-key --populate archlinuxarm
+nmcli device wifi list
+nmcli device wifi connect "<SSID>" password "<密码>"
+pacman -Syu
+```
+
+- **如果使用原始 `ArchLinuxARM-aarch64-latest.tar.gz`**：Wi-Fi 固件已装，但用户态 supplicant 需要自行离线放进 rootfs 或装包后才能连网：
+
+```bash
+pacman-key --init
+pacman-key --populate archlinuxarm
 pacman -Syu
 pacman -S --needed networkmanager wpa_supplicant iwd wireless-regdb
 systemctl enable --now NetworkManager
@@ -579,7 +597,7 @@ Release 中包含的 Y900 硬件/服务包（共 23 个预编译包，清单见 
 `droidloom-y900-notification-sound`；以及 `y900-cdsp-firmware.tar.zst`、
 `y900-npu-runtime.tar.zst`、`y900-audio-firmware.tar.zst`、`wowtype-0.7.18-npu-source.tar.zst`、
 `wowtype-npu-runtime.tar.zst`、`tb522fu-camera-loom10.service`。
-`y900-fd-3a` 提供 FD 默认 modprobe/broker drop-in；`y900-ipe-3a`（源码已至 `0.3.8-1`，当前 release 资产仍为 `0.3.7-6`）在静态相机 DT 可用时
+`y900-fd-3a` 提供 FD 默认 modprobe/broker drop-in；`y900-ipe-3a 0.3.8-1` 在静态相机 DT 可用时
 安装/升级自动启用 IPE 预览 Mode1（`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住
 opt-out）；`v4l2loopback-y900 0.15.4-4`（`this_module=0x500`）已与 `7.4.0-rc7-tb522fu-loom10` #190
 （`y900-loom10-20261230-ipa4`）匹配，后续换内核时仍需同树重建。

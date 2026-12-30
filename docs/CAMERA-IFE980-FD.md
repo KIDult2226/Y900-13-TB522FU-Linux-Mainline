@@ -2,7 +2,7 @@
 
 [返回 Y900 线](Y900.md) · [硬件能力矩阵](HARDWARE-MATRIX.md)
 
-SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已合入 `KIDult2226/linux` 分支 `y900/loom10`，配套用户态 3A/标定工具与三摄切换 smoke 位于公开仓库 [`packages/y900-fd-3a/`](../packages/y900-fd-3a/README.md)（`0.1.11-1`，与公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 一致）。Qualcomm IPE 常驻预览与全分辨率 still 前端源码位于 [`packages/y900-ipe-3a/`](../packages/y900-ipe-3a/README.md)（源码已同步至 `0.3.8-1`，安装后默认启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD；公开 release `y900-device-support-20261230` 当前仍附带 `0.3.7-6`，待下次 release 刷新）。
+SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已合入 `KIDult2226/linux` 分支 `y900/loom10`，配套用户态 3A/标定工具与三摄切换 smoke 位于公开仓库 [`packages/y900-fd-3a/`](../packages/y900-fd-3a/README.md)（`0.1.11-1`，与公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 一致）。Qualcomm IPE 常驻预览与全分辨率 still 前端位于 [`packages/y900-ipe-3a/`](../packages/y900-ipe-3a/README.md)（`0.3.8-1`，安装后默认启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD；预编译包同样随该 release 分发）。
 
 ## 内核侧（`y900/loom10`）
 
@@ -79,7 +79,7 @@ sudo /usr/lib/y900-fd-3a/run_fd_calib.sh ov02b10
 
 ## Qualcomm IPE 预览与 still（公开 `packages/y900-ipe-3a/`，默认启用）
 
-`y900-ipe-3a 0.3.8-1` 将 IFE980 FD 前端升级到 Qualcomm IPE 680 常驻 provider（`ife980-ipe-hw`）与全分辨率 still（累计 0.3.5 P0-A、0.3.6-2 默认参数、0.3.7 opt-in Stock 3A/P2/EEPROM/CAF_SEQ、0.3.7-5 冷启动预热、0.3.7-6 `ov13b10` 1400 宽/route 顺序修复，以及 0.3.8-1 动态预览 `VBLANK`、拍照等效长曝光降增益、高 ISO IQ、`P2_TUNING=1`/`EEPROM=1` 默认开启与 opt-in `DYN_ANR142=0`；当前公开 release `y900-device-support-20261230` 预编译包仍为 `0.3.7-6`，待下次 release 刷新）：
+`y900-ipe-3a 0.3.8-1` 将 IFE980 FD 前端升级到 Qualcomm IPE 680 常驻 provider（`ife980-ipe-hw`）与全分辨率 still（累计 0.3.5 P0-A、0.3.6-2 默认参数、0.3.7 opt-in Stock 3A/P2/EEPROM/CAF_SEQ、0.3.7-5 冷启动预热、0.3.7-6 `ov13b10` 1400 宽/route 顺序修复，以及 0.3.8-1 动态预览 `VBLANK`、拍照等效长曝光降增益、高 ISO IQ、`P2_TUNING=1`/`EEPROM=1` 默认开启与 opt-in `DYN_ANR142=0`）：
 
 - **内核前置**：静态相机 DT 内核 `y900-loom10-20261226-ipe-phase1f`+（`qcom,camera` 静态节点、`camera_qcs9100` 自动加载、无需 `cam_ovl`）；`y900-loom10-20261227-ipe-phase4` 额外提供 `71-y900-cam-icp-no-uaccess.rules`（subdev `0600 root:root` 无 ACL）、`cam-icp1`/`cam-ofe` 绑定与 CPAS NRT 修复（`CPAS_START qstat 0x0=0`）。旧内核仍可用包内动态 overlay 路径，但需手动 `y900-ipe load`，安装钩子不会自动切 IPE。
 - **默认启用与回退**：`.INSTALL` 在安装/升级时先检查静态相机 DT 且 `y900-ipe load` 成功，才写入 `/etc/systemd/system/y900-camera-broker.service.d/20-ipe.conf`（默认 Mode1：`Y900_IPE_DYN_IQ=1`、`Y900_IPE_TF241=0`）并重启 broker；`enable-preview` 失败会自动删除 drop-in 并重启回 FD。`sudo y900-ipe disable-preview` 一键回退 FD 并写 `/var/lib/y900-ipe/preview-disabled`，后续升级尊重该 opt-out 不再重新启用。`sudo y900-ipe status` 显示当前后端。
