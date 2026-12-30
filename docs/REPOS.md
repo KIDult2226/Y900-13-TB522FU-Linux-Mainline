@@ -3,18 +3,18 @@
 账号：[`KIDult2226`](https://github.com/KIDult2226)  
 规则：每个子仓库 README 顶部列出 **通用（Universal）** 与 **Y900 / 8E（SM8750）专用** 修改；
 所有集成分支统一为 **`main`**（linux 例外：`y900/loom10`）；临时/备份/旧实验分支已清理，仅保留活跃发布分支。
-当前基线：桌面栈以 `desktop-env-forks/stacks/desktop.json`（`main` `2f0a0e3`，唯一活跃发布分支；具体 pin 以文件和最新 release `stack.json` 为准）为准；各仓库本地 head 与打包映射见 [PACKAGING-MATRIX.md](PACKAGING-MATRIX.md)。相机内核分支已合并到公开 `linux/y900/loom10` 并推送；`dux-camera`/`braun` 应用侧继续按 `[y900-local]` 分发。
+当前基线：桌面栈以 `desktop-env-forks/stacks/desktop.json`（`main` `db6116a`，唯一活跃发布分支；具体 pin 以文件和最新 release `stack.json` 为准）为准；各仓库本地 head 与打包映射见 [PACKAGING-MATRIX.md](PACKAGING-MATRIX.md)。相机内核分支已合并到公开 `linux/y900/loom10` 并推送；`dux-camera`/`braun` 应用侧继续按 `[y900-local]` 分发。
 
 ## 线 A · Y900 专用仓库
 
 | 仓库 | 上游 / 类型 | 分支 / 提交 | 作用 |
 |---|---|---|---|
-| [linux](https://github.com/KIDult2226/linux) | fork `torvalds/linux` | `y900/loom10` (`909331649`) | Linux 7.4 + TB522FU DT/overlay、MSM Adreno A8xx、NT36536 面板/触控（双击唤醒）、qcom_battmgr、音频 1023/aw88461-group、相机 OV13B10/GT9772B/SC820ACS（已合并）、ath12k WoWLAN/s2idle 修复、原生手写笔分辨率/CPS8601 充电/UPower（已合并）、IRIS/Gaze/AON/SD/QUP、GPUCC/SMMU、NPU CDSP、键盘 RGB/灯环/闪光灯；构建脚本 `y900/build-kernel.sh`、initramfs 打包与 `y900/aon-cam/` |
+| [linux](https://github.com/KIDult2226/linux) | fork `torvalds/linux` | `y900/loom10` (`b37a52b8`) | Linux 7.4 + TB522FU DT/overlay、MSM Adreno A8xx、NT36536 面板/触控（双击唤醒）、qcom_battmgr、音频 1023/aw88461-group、相机 OV13B10/GT9772B/SC820ACS（已合并）、ath12k WoWLAN/s2idle 修复、原生手写笔分辨率/CPS8601 充电/UPower（已合并）、IRIS/Gaze/AON/SD/QUP、GPUCC/SMMU、NPU CDSP、键盘 RGB/灯环/闪光灯；构建脚本 `y900/build-kernel.sh`、initramfs 打包与 `y900/aon-cam/` |
 | [dux-lenovo-extras](https://github.com/KIDult2226/dux-lenovo-extras) | 自建 Dux 插件 | `main` (`4d91541`) | 键盘 RGB/灯效/速度、AW22127 灯环（颜色/亮度/充电与通知自动化）、PM8550 5 档手电筒、原厂 AON 注视不息屏（开关/释放延迟/实时状态）、Dux 核心补丁（toggle-on-tap、tap-to-sleep、portrait-clock、pinyin-sort）、`power/` 电源策略 |
-| [droidloom](https://github.com/KIDult2226/droidloom) | fork `denialwm/droidloom` | `main` (`c7e183f`) | 通用：hwrng、返回键/标题栏 hit-box、触摸路由、10-bit 格式；Y900 专用：tablet 身份/400 dpi/Activity Embedding、平行视界（Settings/微信）、QQ/微信平板登录、Monet bridge/timer 15s、idle-stop、route/tun、PSI memory-pressure、THP madvise、wrapper 校验；运行时配套在 `contrib/y900/` |
+| [droidloom](https://github.com/KIDult2226/droidloom) | fork `denialwm/droidloom` | `main` (`8eb992e`) | 通用：hwrng、返回键/标题栏 hit-box、触摸路由、10-bit 格式；Y900 专用：tablet 身份/400 dpi/Activity Embedding、平行视界（Settings/微信）、QQ/微信平板登录、Monet bridge/timer 15s、idle-stop、route/tun、PSI memory-pressure、THP madvise、wrapper 校验；运行时配套在 `contrib/y900/` |
 | [y900-porting](https://github.com/KIDult2226/y900-porting) | 自建 hub | `main` (本仓库) | 文档、硬件矩阵、配置模板 `configs/y900/`、`flash/arch/` 刷机套件、`audio/dolby-dap/` 原厂 DAP2 精确复刻源码、`audio/loom10-stock/` StockDAX 用户态源码（回退）、[新落地打包标准](PACKAGING-STANDARD.md) |
 | `y900-local-pkgs`（私有） | 自建本地打包/更新仓库 | `main` | `inventory.json`、本地 PKGBUILD/补丁、GitHub-hosted `build-local.yml` 构建预编译 release、`[y900-local]` 预编译包同步（Y900 绝不编译）；所有 Y900 新应用落地的唯一来源 |
-| [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | 自建文档/构建仓库 | `main` (`2f0a0e3`) | 桌面栈 manifest、PKGBUILD、双架构构建 workflow、AUR 配方、`[y900]` pacman 源；`stacks/desktop.json` 为唯一 pin 源；`build-all.yml` 手动发布 release |
+| [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | 自建文档/构建仓库 | `main` (`db6116ab`) | 桌面栈 manifest、PKGBUILD、双架构构建 workflow、AUR 配方、`[y900]` pacman 源；`stacks/desktop.json` 为唯一 pin 源；`build-all.yml` 手动发布 release |
 
 ## 线 B · Universal 通用仓库
 

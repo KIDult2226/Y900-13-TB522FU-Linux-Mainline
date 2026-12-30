@@ -435,7 +435,7 @@ sudo systemctl enable --now y900-bypass-bar.socket 2>/dev/null || true
 sudo install -Dm755 configs/y900/system/usr/local/libexec/y900-zram-setup /usr/local/libexec/y900-zram-setup
 sudo install -Dm644 configs/y900/system/etc/systemd/system/zram-swap.service /etc/systemd/system/zram-swap.service
 sudo install -Dm644 configs/y900/system/etc/sysctl.d/90-y900-zram.conf /etc/sysctl.d/90-y900-zram.conf
-# Y900 PPD 0.30-10 配置（公开 release 已带预编译 power-profiles-daemon；2.9.0 安装后改配置）
+# Y900 PPD 0.30-15 配置（候选 PPD 0.30-15 见 y900-local-pkgs release ppd-030-15-rc1；公开 release 仍带 0.30-10；2.9.0 安装后改配置）
 if pacman -Q power-profiles-daemon >/dev/null 2>&1; then
   sudo install -Dm644 configs/y900/system/etc/power-profiles-daemon.conf.d/90-y900-power.conf.example /etc/power-profiles-daemon.conf.d/90-y900-power.conf
   sudo systemctl restart power-profiles-daemon
@@ -576,7 +576,7 @@ Release 中包含的 Y900 硬件/服务包（版本随 release 更新，可用 `
 `y900-npu-runtime.tar.zst`、`y900-audio-firmware.tar.zst`、`tb522fu-camera-loom10.service`。
 `y900-fd-3a` 提供 FD 默认 modprobe/broker drop-in；`y900-ipe-3a 0.3.7-6` 在静态相机 DT 可用时
 安装/升级自动启用 IPE 预览 Mode1（`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住
-opt-out）；`v4l2loopback-y900 0.15.4-3` 模块绑定 `7.4.0-rc7-tb522fu-loom10` ABI。
+opt-out）；`v4l2loopback-y900 0.15.4-3` 模块绑定 `7.4.0-rc7-tb522fu-loom10` ABI。**内核更新到 2026-12-30 候选 `y900-loom10-20261230-ipa4` / #190 后请使用 `v4l2loopback-y900 0.15.4-4`（`y900-local-pkgs` prerelease `v4l2loopback-0.15.4-4-rc1`，`this_module=0x500`）**，旧 0.15.4-3 会因 ABI 不匹配加载失败。
 不需要私有 `y900-local-pkgs`、`[y900-local]` 源或 `build-inputs`。若已有旧手工文件
 导致 `pacman -U` 报 `exists in filesystem`，用 release 内 `safe_pacman_install.py`：
 
@@ -699,7 +699,7 @@ sudo install -Dm644 packages/gaze-y900/greetd.pam.example /etc/pam.d/greetd
    sh install.sh --gapps
    ```
 
-2. Y900 fork 源码（`KIDult2226/droidloom` `main` `c7e183f`）提供平板身份（`/etc/machine-info` 的 `HARDWARE_MODEL`）、
+2. Y900 fork 源码：`KIDult2226/droidloom` `main` `8eb992e`（release `v0.1.0-69`）提供平板身份（`/etc/machine-info` 的 `HARDWARE_MODEL`）、
    Activity Embedding、presenter 返回键/10-bit、hwrng 修复和 `contrib/y900/` 运行时配套。
    用 fork 的 `docs/BUILDING.md` 在 aarch64 构建 supervisor/presenter 后，按 `contrib/y900/README.md`
    安装到 `/usr/local/libexec/` 并部署 wrapper、systemd drop-in、Monet overlay、memory-pressure、
@@ -935,7 +935,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 - `audio/loom10-stock/`：StockDAX 用户态源码、profile 打包/部署/回滚脚本（私有输入经 `Y900_AUDIO_PRIVATE` 传入；当前保留为 DAP 回退）。
 - 文档：`README.md`、`docs/Y900.md`、`docs/UNIVERSAL.md`、`docs/REPRODUCE.md`、`docs/REPOS.md`、`docs/BUILD.md`、`docs/RELEASES.md` 等。
 
-最新合适内核 release 由 [Releases](https://github.com/KIDult2226/linux/releases) 按资产发现（见 2.10；portable `boot_b`、Image/modules/DTB、userspace tar（含自适应 zram/memory-pressure 与手写笔/ath12k 模板）和 `SHA256SUMS`）；板端自更新见 2.10。旧 `arch-kit-*` 非通用 root-id `boot_b` release 已清理废弃，不再使用。
+最新合适内核 release 由 [Releases](https://github.com/KIDult2226/linux/releases) 按资产发现（见 2.10；portable `boot_b`、Image/modules/DTB、userspace tar（含自适应 zram/memory-pressure 与手写笔/ath12k 模板）和 `SHA256SUMS`）；板端自更新见 2.10。旧 `arch-kit-*` 非通用 root-id `boot_b` release 已清理废弃，不再使用。 2026-12-30 候选：内核 `y900-loom10-20261230-ipa4`（branch `y900/loom10-7.5-ipa`）、PPD `ppd-030-15-rc1`、v4l2loopback `v4l2loopback-0.15.4-4-rc1` 均为 prerelease，见 [RELEASES.md](RELEASES.md)。
 
 留在本机、未上传的文件：原厂全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（13 GB）、UBL 包（第三方）、`y900-fw.tar` 与其余 vendor 固件（公开仓库已直接提供音频固件/驱动输入与 CDSP 20 文件）、`arch.img`/`arch-rootfs.tar.gz`（含固件）、SPlayer/WPS 等本地包、逐机 calibration、原厂 DAX/IR/3D LUT、私有 SSC `tb522fu-hexagonrpcd` 二进制/sns_reg.conf 与人脸模板。Gaze/dux-greeter 等已公开的包不再属于未上传项；复现时按脚本从自己的设备或官方包生成。
 
@@ -955,7 +955,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 
 - 本 hub：<https://github.com/KIDult2226/y900-porting>
 - Y900 线：[docs/Y900.md](Y900.md) · Universal 线：[docs/UNIVERSAL.md](UNIVERSAL.md) · 配置模板：[configs/y900/README.md](../configs/y900/README.md)
-- 内核：<https://github.com/KIDult2226/linux>（`y900/loom10`，当前 `e2539e91c`）· 最新合适发布（portable，含 `boot_b`/userspace）：<https://github.com/KIDult2226/linux/releases> · 刷机套件发布：<https://github.com/KIDult2226/y900-porting/releases>
+- 内核：<https://github.com/KIDult2226/linux>（`y900/loom10`，当前 `b37a52b8`；2026-12-30 候选 `y900/loom10-7.5-ipa` @ `917c0a450`）· 最新合适发布（portable，含 `boot_b`/userspace）：<https://github.com/KIDult2226/linux/releases> · 刷机套件发布：<https://github.com/KIDult2226/y900-porting/releases>
 - 桌面构建/仓库：<https://github.com/KIDult2226/desktop-env-forks> · 最新发布（pacman 源）：<https://github.com/KIDult2226/desktop-env-forks/releases/latest>
 - 桌面组件：<https://github.com/KIDult2226/niri>、<https://github.com/KIDult2226/DankMaterialShell>、<https://github.com/KIDult2226/dux-files>、<https://github.com/KIDult2226/dux-qml-common>、<https://github.com/KIDult2226/dux-qt-runtime>、<https://github.com/KIDult2226/dux-zones>、<https://github.com/KIDult2226/dux-virtualkeyboard>、<https://github.com/KIDult2226/dux-transfer-shelf>、<https://github.com/KIDult2226/dms-wifi-qr-scanner>、<https://github.com/KIDult2226/dux-lenovo-extras>、<https://github.com/KIDult2226/Network-Indicator>、<https://github.com/KIDult2226/quickshell>、<https://github.com/KIDult2226/smithay>
 - 应用：<https://github.com/KIDult2226/droidloom>、<https://github.com/KIDult2226/mark-shot>、<https://github.com/KIDult2226/PiliPlus>、<https://github.com/KIDult2226/media-kit>、<https://github.com/KIDult2226/mpv-dux-y900>

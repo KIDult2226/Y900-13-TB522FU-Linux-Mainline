@@ -94,7 +94,7 @@ systemctl --user restart tb522fu-ambient.service
 | `etc/udev/rules.d/81-mojito-ssc-accel.rules` | `/etc/udev/rules.d/` | 标记 fastrpc SSC 加速度/接近传感器及 IMU 安装矩阵（配合 iio-sensor-proxy） |
 | `etc/pacman.d/tb522fu.conf` | `/etc/pacman.d/tb522fu.conf`（`tb522fu-desktop-policy` 包拥有） | ABI/升级 IgnorePkg 策略；PPD 不再忽略，`[y900-local]` 直接更新 |
 | `etc/udev/rules.d/90-y900-charge.rules` | `/etc/udev/rules.d/` | Type-C partner 与 `qcom-battmgr-usb` 的 systemd alias/online 生命周期；控制器/旁路后端由 `y900-porting-services` 提供 |
-| `etc/power-profiles-daemon.conf.d/90-y900-power.conf.example` | `/etc/power-profiles-daemon.conf.d/90-y900-power.conf` | Y900 PPD 0.30-10 示例：power-saver 40% 上限与两档 schedutil rate limit（需 `power-profiles-daemon` 本地包） |
+| `etc/power-profiles-daemon.conf.d/90-y900-power.conf.example` | `/etc/power-profiles-daemon.conf.d/90-y900-power.conf` | Y900 PPD 0.30-15 示例：power-saver 40% 上限与两档 schedutil rate limit（需 `power-profiles-daemon` 本地包） |
 | `etc/systemd/user/tb522fu-gaze-awake.service` | `~/.config/systemd/user/`（或插件 `install.sh` 装到系统 user 目录） | 原厂 AON 注视不息屏 daemon；由 `dux-lenovo-extras` 提供 |
 | `etc/systemd/user/dms.service.d/90-y900-bluetooth-wait.conf` | `~/.config/systemd/user/dms.service.d/` | DMS 启动前等待 `org.bluez`（最多 30 s，超时仍继续） |
 | `usr/local/libexec/y900-wait-bluez` | `~/.local/libexec/`（chmod 755；unit 的 `ExecStartPre=%h/.local/libexec/y900-wait-bluez`） | 上一项调用的等待脚本 |

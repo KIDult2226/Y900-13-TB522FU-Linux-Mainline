@@ -4,14 +4,21 @@
 [Y900.md](Y900.md) / [UNIVERSAL.md](UNIVERSAL.md)，打包与更新路径见
 [PACKAGING-MATRIX.md](PACKAGING-MATRIX.md)。废弃、草稿、缺 `boot_b`/userspace 的不完整 release、带危险属主目录 userspace 的旧 `stylus` release 以及被取代的旧 release 已清理；当前只保留每线的规范当前 release。
 
+## 2026-12-30 最新候选/验证（已推送云端）
+
+- 内核：`KIDult2226/linux` 分支 `y900/loom10-7.5-ipa` @ `917c0a450`；prerelease `y900-loom10-20261230-ipa4`（#190）。含 DSI AHB suspend 修复、GPU `opp-microwatt`/devfreq cooling EM、16 个单核 80°C switch_on trip；板端 s2idle/RTC 120s 唤醒（CP655）通过；稳定 latest 仍为 `y900-loom10-20261229-i2c5-fix`。
+- PPD / v4l2loopback：`y900-local-pkgs` `cand/ppd-030-15` @ `7757429` → prerelease `ppd-030-15-rc1`（PPD 0.30-15）；`cand/v4l2loopback-0.15.4-4` @ `5a6e84b` → prerelease `v4l2loopback-0.15.4-4-rc1`（`this_module=0x500`）；`y900-porting` `cand/ppd-030-15` @ `f6fd42a` 的示例配置已同步到 `main`。公开 `y900-device-support-20261226` 仍带 PPD 0.30-10 / v4l2loopback 0.15.4-3（旧 ABI）。
+- 桌面栈：B2 候选 prerelease `desktop-2026.12.30-b2`（`desktop-env-forks` `candidate/phase2-4` @ `d8afa9b`，stack `b2`）；正式 latest 仍为 `desktop-2026.12.28.1`。Dux Shell main `e9b2a079a`（v2.3-beta），runtime `2075c2b1`、qml-common `9526abe9`。
+- DroidLoom：`v0.1.0-69` 已发布到 `KIDult2226/droidloom`（Mesa 26.3.3 IR3 A8XX FP32 MAD→ALU delay +1；issue #220 / Mesa MR !47871）；main `8eb992e`。
+
 ## 当前分发源（2026-12-26；版本号以 Releases/latest 与 `stacks/desktop.json` 为准）
 
 | 源 | 仓库 / 分支 | 内容 | 更新路径 |
 |---|---|---|---|
 | `[y900-local]` | 私有 [`y900-local-pkgs`](https://github.com/KIDult2226/y900-local-pkgs) `main`（仅开发/参考机 staging；公开设备安装使用 `y900-porting` 公开 `y900-device-support-*` release 的预编译包，源码在公开 `packages/`，见 [PUBLIC-RELEASE-POLICY.md](PUBLIC-RELEASE-POLICY.md)） | `packages/` + `inventory.json` + GitHub release 预编译包;**Y900 绝不编译**，由 `sync_release_repo.py` 下载 release 预编译包到 `/srv/y900-local-repo`（保留 manual 包）并 `repo-add` 建索引;源码/模型输入在私有 prerelease `build-inputs`；硬件/服务包同步公开 `y900-porting/packages/` 与公开 release | `build-local.yml`(**仅 GitHub-hosted `ubuntu-24.04-arm` 原生 ALARM aarch64 容器**，无 cron，手动 dispatch 带 `release_tag`/`changelog`；正式 release 累积继承上一稳定 release 的未重建包，latest 以 Releases 为准);`update_upstream=true` 可选刷新元数据;板端 `y900-local-sync.path` 事件刷新;GUI Update all |
-| `[y900]` | [`desktop-env-forks`](https://github.com/KIDult2226/desktop-env-forks) `main`（唯一发布分支，以 `stacks/desktop.json` 为 pin 源，不写死 commit）；latest 以 Releases 为准 | 双架构桌面栈；`Dux Shell` 含控制中心触摸选块/调尺寸、锁屏空白门控、双击熄屏与竖屏时钟、`dms.service` 忽略旧 `DMS_SHELL_DIR`、epoch=1 升级修复；release 含 aarch64 7 个 + x86_64 7 个包、`y900.db`、`stack.json`、`SHA256SUMS`（具体 commit pin 以 `stacks/desktop.json`/release `stack.json` 为准） | `build-all.yml` 手动 dispatch 后发布 GitHub Release；板端 `[y900]` 指向 `releases/latest/download`；`publish-pacman-repo.yml` 重建 `y900.db` |
+| `[y900]` | [`desktop-env-forks`](https://github.com/KIDult2226/desktop-env-forks) `main`（唯一发布分支，以 `stacks/desktop.json` 为 pin 源，不写死 commit）；latest 以 Releases 为准 | 双架构桌面栈；`Dux Shell` 含控制中心触摸选块/调尺寸、锁屏空白门控、双击熄屏与竖屏时钟、`dms.service` 忽略旧 `DMS_SHELL_DIR`、epoch=1 升级修复；release 含 aarch64 7 个 + x86_64 7 个包、`y900.db`、`stack.json`、`SHA256SUMS`（具体 commit pin 以 `stacks/desktop.json`/release `stack.json` 为准） | `build-all.yml` 手动 dispatch 后发布 GitHub Release；板端 `[y900]` 指向 `releases/latest/download`；`publish-pacman-repo.yml` 重建 `y900.db`；2026-12-30 新增 B2 候选 prerelease `desktop-2026.12.30-b2`（`candidate/phase2-4` @ `d8afa9b`，stack `b2`，仅 aarch64，见下方），正式 latest 仍为 `desktop-2026.12.28.1` |
 | `y900-porting` | `main`（本仓库） | `flash/arch` 脚本/overlay/manifest、`gpt-part-info.py`、`board/self-update.sh`、配置模板；内核/boot_b/userspace 由 `board/self-update.sh` 从 `KIDult2226/linux` 最新合适 release 自动选择（不写死 tag） | 新安装按 [REPRODUCE.md](REPRODUCE.md) 2.1–2.9；板端自更新见 2.10（`--plan` 预览、`RELEASE_TAG` 可固定）；旧 `arch-kit-*` 已清理废弃 |
-| [`linux`](https://github.com/KIDult2226/linux) | `y900/loom10`（默认分支，具体 head 随提交更新，不写死 commit；含相机、WoWLAN、手写笔/充电等主线修复） | 从 [Releases](https://github.com/KIDult2226/linux/releases) 选择最新且资产齐备的 portable release（`Image`/`modules.tar.gz`/DTB/`boot_b-*.img`/`y900-*userspace-*.tar.gz`/`SHA256SUMS`；具体 tag 与 userspace 文件名随发布变化，脚本自动选择）；SKU 通用（8+128/12+256/16+512）；详见 [REPRODUCE.md 2.10](REPRODUCE.md#210-板端自更新release-直装与回退)；板端待复验 | 发 release 用 GitHub-hosted `loom10-build.yml`（默认分支 `y900/loom10`，手动 `workflow_dispatch` 传 `release_tag` + `changelog`，自动产出完整资产与 changelog）；GitHub 无法编译时在工作站交叉编译，校验通过后直接用 `flash/arch/board/publish-host-kernel-release.sh` 发布完整 release；小步测试可本机交叉编译推板测试；板端用 portable `boot_b`，按 [REPRODUCE.md](REPRODUCE.md) 2.5–2.10 安装/更新；旧 release 仅历史 |
+| [`linux`](https://github.com/KIDult2226/linux) | `y900/loom10`（默认分支，具体 head 随提交更新，不写死 commit；含相机、WoWLAN、手写笔/充电等主线修复） | 从 [Releases](https://github.com/KIDult2226/linux/releases) 选择最新且资产齐备的 portable release（`Image`/`modules.tar.gz`/DTB/`boot_b-*.img`/`y900-*userspace-*.tar.gz`/`SHA256SUMS`；具体 tag 与 userspace 文件名随发布变化，脚本自动选择）；SKU 通用（8+128/12+256/16+512）；详见 [REPRODUCE.md 2.10](REPRODUCE.md#210-板端自更新release-直装与回退)；板端待复验 | 2026-12-30 候选：`y900/loom10-7.5-ipa` @ `917c0a450`，prerelease `y900-loom10-20261230-ipa4`（#190）；含 DSI s2idle 修复、GPU EM 与单核 IPA hard-cap；稳定 latest 仍以 Releases 自动筛选为准；发 release 用 GitHub-hosted `loom10-build.yml`（默认分支 `y900/loom10`，手动 `workflow_dispatch` 传 `release_tag` + `changelog`，自动产出完整资产与 changelog）；GitHub 无法编译时在工作站交叉编译，校验通过后直接用 `flash/arch/board/publish-host-kernel-release.sh` 发布完整 release；小步测试可本机交叉编译推板测试；板端用 portable `boot_b`，按 [REPRODUCE.md](REPRODUCE.md) 2.5–2.10 安装/更新；旧 release 仅历史 |
 
 ### 公开 release 二进制资产（其它 Y900 设备的主安装路径）
 
@@ -43,12 +50,12 @@
 | `dux-plugin-transfer-shelf` | `1.0.0.r19.gdc5c344e-1` | GitHub `main` git source，手动 dispatch `build-local.yml` 构建 |
 | `cmb-firmbank` / `denial-wine` / `denial-fex-wine` | `12.0.0.7-1` / `12.0.rc1-1` / `2612-1` | 本地缓存 repack；`cmb-firmbank` 需内核 `CONFIG_HIDRAW=y` |
 | `wps-office-cn` / `todesk-bin` | `12.1.2.30327-2` / `5.2.5.0-3` | AUR/CDN 自动刷新（`update_wps`/`update_todesk`）；板端当前待更新:`wps 12.1.2.30327-1 -> 2`、`todesk 5.2.4.0-3 -> 5.2.5.0-3` |
-| `power-profiles-daemon` | `0.30-10` | Y900/SCMI 补丁版本；已不再在 `tb522fu-desktop-policy` 的 `IgnorePkg` 中，后续可直接由 `[y900-local]` 更新 |
+| `power-profiles-daemon` | `0.30-10`（公开 release）/ 候选 `0.30-15` | Y900/SCMI 补丁版本；已不再在 `tb522fu-desktop-policy` 的 `IgnorePkg` 中。2026-12-30 候选 `cand/ppd-030-15` @ `7757429` / prerelease `ppd-030-15-rc1`（balanced 250mW、power-saver/perf 1.0W、CoreCapSustainablePowerUw=300000，已板端验证）；公开 `y900-device-support-20261226` 仍带 `0.30-10`。 |
 | `tb522fu-desktop-policy` | `20261225-1` | 提供 ABI/升级策略与 `/etc/pacman.d/tb522fu.conf`；移除 PPD 忽略规则；由 GitHub-hosted 构建 |
 | `y900-porting-services` | `1.0.0-24` | 本地 helper 包；1.0.0-4 新增手写笔 UPower/udev 通知、`pen-charge-status` 与旧 NVT hwdb 清理，1.0.0-5 增加自适应 `y900-zram-setup`，1.0.0-6 增加按需 `y900-charge`/`y900-bypass-bar` 旁路后端、动态 active UID/socket 与 polkit/socket 安装，1.0.0-7 将自适应 ZRAM 调到 `MemTotal` 50%（上限 8GiB、下限 1GiB）；1.0.0-8 把 `zram-swap.service` 与 `90-y900-zram.conf` 纳入包并去掉 `Before=swap.target` 修复 systemd ordering cycle；1.0.0-10 移除非原厂阈值 helper/unit，保留手动协议感知旁路（PD/PD_DRP/PD_PPS 高压边界，DCP/CDP/BrickID，HVDCP/QC2/QC3/QC3.5，未知/Type-C 2A/12W，SDP/ACA 拒绝；无 identity 时 PD-only 回退）并只走原厂 `charging_enable` property 9 hold；具体版本以 `[y900-local]` 构建结果为准 |
 | `y900-audio-firmware` | `1.0.0-8` | 公开仓库 `audio/firmware/TB522FU-skt-tplg.bin`（完整 companion 拓扑，deep-buffer SKT `642c01f2…` + SAL `0x4012` + SP_RX + SPLITTER `0x418e`，SHA `18a77d58…`）；配方固定 pinned raw commit 取件；板端 A/B 与声测已通过。
 | `y900-dolby-dap` | `1.0.0-6` | 8 份显式 `dynamic/movie/music/game × landscape/portrait` 参数 + 3 份 legacy（共 11 个文件）、SIGHUP 实时热切 + 原子持久 symlink、PipeWire 扬声器 sink `channelVolumes` → Q4 dB `preg` 同步（filter 节点保持 unity）；源码在 `audio/dolby-dap/`，输入归档在私有 `build-inputs`。|
-| `v4l2loopback-y900` | `0.15.4-3` | Y900 sysfs/wemeet 修补预编译内核模块（`manual`，需 `allow_manual=true`）；公开配方/源码与包已同步到 `y900-device-support-20261226`，绑定 `7.4.0-rc7-tb522fu-loom10` ABI，内核更新后按同内核树重建 |
+| `v4l2loopback-y900` | `0.15.4-3`（公开 release）/ 候选 `0.15.4-4` | Y900 sysfs/wemeet 修补预编译内核模块（`manual`，需 `allow_manual=true`）；公开配方/源码与包已同步到 `y900-device-support-20261226`，绑定旧 ABI。2026-12-30 候选 `cand/v4l2loopback-0.15.4-4` @ `5a6e84b` / prerelease `v4l2loopback-0.15.4-4-rc1`（`this_module=0x500`，匹配 `y900-loom10-20261230-ipa4` #190，已板端验证）；内核更新后须使用匹配模块。 |
 | `niri-screenshare` / `dux-handwriting` / `dux-imefocus` | 已发布 | 本地/上游源码配方 |
 
 完整包列表、类别与手工/自动边界见私有仓库 `inventory.json` 和 [PACKAGING-MATRIX.md](PACKAGING-MATRIX.md)。
@@ -68,7 +75,7 @@
 | [dux-lenovo-extras](https://github.com/KIDult2226/dux-lenovo-extras) | 源码 `main` `4d91541` | 插件目录 + `install.sh --system` | 键盘 RGB、AW22127 灯环、PM8550 手电筒、原厂 AON 注视不息屏、电源策略补丁 |
 | [dux-transfer-shelf](https://github.com/KIDult2226/dux-transfer-shelf) | 源码 `main` `dc5c344` | 插件目录（或 `[y900-local]` 包） | DMS 剪贴板浮动侧栏/中转站 |
 | [dms-wifi-qr-scanner](https://github.com/KIDult2226/dms-wifi-qr-scanner) | 源码 `main` `ef8c4b4` | 插件目录 | DMS 网络面板 Wi-Fi 二维码扫描 |
-| [droidloom](https://github.com/KIDult2226/droidloom) | release `y900-inputflinger-20261224`、`y900-icon-mask-20261224`（PKGBUILD 直接 pin）；源码 `main` | `libinputflinger.so`/脚本与图标遮罩 APK；`contrib/y900/` | 这两组 release 被 `y900-local-pkgs` PKGBUILD 固定引用，保留；上游运行时按 install.sh 安装（不在 Y900 编译） |
+| [droidloom](https://github.com/KIDult2226/droidloom) | fork release `v0.1.0-69`（Y900 fork，Mesa 26.3.3 + IR3 FP32 MAD delay 修复）；`y900-inputflinger-20261224`、`y900-icon-mask-20261224`（PKGBUILD 固定引用）；源码 `main` `8eb992e` | `v0.1.0-69`：`base.json`、`droidloom-image-0.1.0-69-aarch64.pkg.tar.zst`、`droidloom-runtime-0.1.0-69-aarch64.pkg.tar.zst`、`SHA256SUMS`；两组兼容 release 保留 | Y900 安装 `pacman -U`；DroidLoom issue #220 与 Mesa MR !47871 |
 
 ## 安装与校验
 

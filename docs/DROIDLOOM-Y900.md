@@ -1,8 +1,7 @@
 # DroidLoom Y900 / TB522FU 修改汇总
 
 Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork 自 `denialwm/droidloom`，
-当前 `main` `d09b0c2`（含 superdrag 至 clipboard UTF-8 修复），基于上游 release 67 `7fc42b5`；上游已有更新的 0.1.0-68/69 预览包，Y900 的
-`contrib/y900` 运行时配套按 67 基线验证）。
+当前 `main` `8eb992e`（Package release 69，Y900 fork，Mesa 26.3.3 + IR3 A8XX FP32 MAD 延迟修复；含 superdrag 至 clipboard UTF-8 修复）。Y900 fork 的正式包 `v0.1.0-69` 已发布（`base` 保持 `0.1.0-49`），对应上游 issue #220 与 Mesa MR !47871（`KIDult2226/mesa` 分支 `ir3-a8xx-mad-f32-delay`）。
 
 ## 源码修改（已提交到 fork）
 
@@ -21,6 +20,7 @@ Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork �
 | `1dc817c` | `contrib/y900/memory-pressure/` | 内存压力阈值按 `MemTotal` 自动缩放（8+128/12+256 不再套 16GB 固定阈值）；`DROIDLOOM_MP_*` 可覆盖。 |
 | `8eb6e0e03b` | `core/java/android/view/View.java`、`DroidloomSuperDrag.java`、SystemUI `drag/SuperDragService`/`SuperDragCallbackProvider`、clipboard `DragBridge`、presenter clipboard | framework View 触摸钩子与 SystemUI 回调：exact `TextView`/`ImageView` 内容捕获、截图兜底、v18 候选 View 选择与 presenter exact payload；SystemUI.apk 需 `resources.arsc` STORED+4 字节对齐。 |
 | `d09b0c21be` | `ClipboardBridge.java`、`DragBridge.java`、`ClipboardProvider.java` | 剪贴板/拖拽文件路径 UTF-8：严格解码 `file://` URI、绝对路径与纯文件名；content URI path segment 保留非 ASCII 文件名原字符、仅转义不安全 ASCII，修复中文文件名粘贴乱码。 |
+| `8eb992e`（fork 分支 `y900/ir3-a8xx-mad-f32` `db0d7c6`） | `android/aosp-patches/0056-mesa-ir3-a8xx-mad-f32-delay.patch`（Mesa 26.3.3 `ir3_delay.c`、`ir3_legalize.c`） | A8XX fragment shader `MAD_F32`/`MAD_F32_MUL2`/`MAD_F32_DIV2` 到普通 ALU 消费者的 delay +1，修复 DL8 方块；release `v0.1.0-69`（base `0.1.0-49`），Mesa MR !47871 / 上游 issue #220。 |
 
 主目录文档见 fork 的 `contrib/y900/README.md`；平行视界/分栏触摸补丁细节见 `contrib/y900/wechat-split/README.md`。
 
@@ -40,7 +40,7 @@ Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork �
 ## 长按拖拽与剪贴板（`droidloom-superdrag`，`[y900-local]`）
 
 DroidLoom 的 Android 应用长按拖拽与剪贴板桥接以本地覆盖包分发，不修改上游基础镜像：源码见
-`KIDult2226/droidloom` `main`（当前 pin `d09b0c21be6586da1b2ed487625e281c0d3728b7`），配方见私有
+`KIDult2226/droidloom` `main` `8eb992e`（release `v0.1.0-69`），配方见私有
 `KIDult2226/y900-local-pkgs` `packages/droidloom-superdrag/`，安装包名 `droidloom-superdrag`
 （当前 `1.0.0-19`，正式累积 release `y900-local-2026-12-25.20`）。
 
