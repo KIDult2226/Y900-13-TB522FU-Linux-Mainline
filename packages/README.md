@@ -1,6 +1,6 @@
 # 公开硬件与服务包源码（Y900 / TB522FU）
 
-本目录收齐了 Y900 硬件、系统服务、桌面适配和 DroidLoom 扩展的 Arch 配方、补丁与源码（共 24 个包目录；`dux-lenovo-extras` 源码在独立公开仓库 [`KIDult2226/dux-lenovo-extras`](https://github.com/KIDult2226/dux-lenovo-extras)，`wowtype-npu` 在 [`npu/wowtype/`](../npu/wowtype/README.md)）。对应的 23 个预编译 `aarch64` / `any` pacman 包发布在公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230)（独立 `dux-imefocus` 已移出默认 bundle）。
+本目录收齐了 Y900 硬件、系统服务、桌面适配和 DroidLoom 扩展的 Arch 配方、补丁与源码（共 24 个包目录；`dux-lenovo-extras` 源码在独立公开仓库 [`KIDult2226/dux-lenovo-extras`](https://github.com/KIDult2226/dux-lenovo-extras)，`wowtype-npu` 在 [`npu/wowtype/`](../npu/wowtype/README.md)）。对应的 23 个预编译 `aarch64` / `any` pacman 包发布在公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)（独立 `dux-imefocus` 已移出默认 bundle）。
 
 仅适用于 **Lenovo Y900 13（TB522FU，SM8750）**，不含逐机序列号、校准、人脸模板或用户数据。原厂固件、库和算法归原权利人所有，按原厂许可使用，不提供担保。
 
@@ -15,7 +15,7 @@
 | `y900-dolby-dap/` | 原厂 Dolby DAP3 用户态桥接（`1.0.0-7`：10 个动态 profile/方向文件 + 3 个 legacy alias 共 13 份、`loud` 后处理链、空闲 SIGHUP 热切、PipeWire `pregain` 同步；源码在 [`audio/dolby-dap/`](../audio/dolby-dap/README.md)） | `y900-dolby-dap-1.0.0-7-aarch64.pkg.tar.zst` |
 | `y900-audio-firmware/` | SKTune bc25 全 companion 音频拓扑（28,280 B，`8efa4d5a…`）与 `aw88461_acf.bin`；源文件在 [`audio/firmware/`](../audio/firmware/README.md) | `y900-audio-firmware-1.0.0-10-aarch64.pkg.tar.zst` |
 | `v4l2loopback-y900/` | Y900 sysfs/WeMeet 修补 `v4l2loopback 0.15.4`（`manual`，`this_module=0x500`，绑定 `7.4.0-rc7-tb522fu-loom10` #190 ABI；换内核须同树重建） | `v4l2loopback-y900-0.15.4-4-aarch64.pkg.tar.zst` |
-| `tb522fu-desktop-policy/` | 升级/ABI 策略与 `/etc/pacman.d/tb522fu.conf` | `tb522fu-desktop-policy-20261225-1-aarch64.pkg.tar.zst` |
+| `tb522fu-desktop-policy/` | 升级/ABI 策略与 `/etc/pacman.d/tb522fu.conf`（`20261230-1` 已解除 Mesa 三包 `IgnorePkg`） | `tb522fu-desktop-policy-20261230-1-aarch64.pkg.tar.zst` |
 | `scx-scheds-y900/` | 重打包 ALARM `scx-scheds` 的 `scx_lavd` + `y900-scx-lavd-manager`（可选启用，默认回退 EEVDF） | `scx-scheds-y900-1.1.5-2-aarch64.pkg.tar.zst` |
 | `y900-plymouth-theme/` | Connect-Arch Plymouth 开机主题（3840×2560 `DeviceScale=2`，240 帧 + 原厂联想底标） | `y900-plymouth-theme-1.0.0-1-aarch64.pkg.tar.zst` |
 | `gaze-y900/` | Gaze 0.6.2 Y900：完整源码快照、从源码编译的 `pam_gaze_hwkm.c` 及服务 drop-in | `gaze-y900-0.6.2-6-aarch64.pkg.tar.zst` |
@@ -34,7 +34,7 @@
 
 ## 安装与构建
 
-- **直接安装（推荐）**：下载 [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 全部资产并校验 `SHA256SUMS`，运行：
+- **直接安装（推荐）**：下载 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 全部资产并校验 `SHA256SUMS`，运行：
   ```bash
   sudo ./install-y900-public-support.sh --assets-dir . --enable-services
   ```

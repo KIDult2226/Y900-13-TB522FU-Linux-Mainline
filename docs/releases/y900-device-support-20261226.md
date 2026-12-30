@@ -3,7 +3,7 @@
 适用设备：**Lenovo Y900 13（TB522FU / SM8750）**。本 release 把此前只放在私有
 `y900-local-pkgs` 的 Y900 硬件/服务预编译包、固件、NPU runtime、相机/音频/电源/
 充电旁路组件公开；**其它 Y900 按公开教程安装时不再需要私有 `[y900-local]` 源，也不需要在平板上编译。**
-源码/配方同步公开在 `KIDult2226/y900-porting` 的 `packages/`、`audio/`、`firmware/`、`npu/`。
+源码/配方同步公开在 `KIDult2226/Y900-13-TB522FU-Linux-Mainline` 的 `packages/`、`audio/`、`firmware/`、`npu/`。
 不含逐机序列号、校准、人脸模板或用户数据；原厂固件/库/算法版权归原权利人，按原厂许可使用，不提供担保。
 
 ## 资产清单
@@ -47,7 +47,7 @@ Dux Gallery 的 TinyCLIP 模型归档（`dux-gallery-models.tar.zst`）属于 `K
 ```bash
 # 1) 下载本 release 全部资产到同一目录（或按需下载上面列出的包/固件/脚本）
 mkdir -p ~/y900-support && cd ~/y900-support
-gh release download y900-device-support-20261226 -R KIDult2226/y900-porting -D .
+gh release download y900-device-support-20261226 -R KIDult2226/Y900-13-TB522FU-Linux-Mainline -D .
 # 或从浏览器下载同名资产
 
 # 2) 校验
@@ -125,7 +125,7 @@ for the Y900/TB522FU hardware stack that were previously only available from the
 `y900-local-pkgs` source: camera (`braun`, `dux-camera`, `y900-fd-3a`, `y900-ipe-3a`),
 `v4l2loopback-y900`, power profiles (`power-profiles-daemon`), porting/charge services
 (`y900-porting-services`), Dolby DAP, audio/CDSP firmware, NPU runtime, and the fixed
-camera service unit. Source recipes and tarballs are in `KIDult2226/y900-porting` under
+camera service unit. Source recipes and tarballs are in `KIDult2226/Y900-13-TB522FU-Linux-Mainline` under
 `packages/`, `audio/`, `firmware/`, and `npu/`. Verify `SHA256SUMS`; run
 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services` (or manual
 `pacman -U` + `tar` commands above). Do not compile on the Y900 tablet. Device-series

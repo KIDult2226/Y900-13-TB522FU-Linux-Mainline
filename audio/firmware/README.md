@@ -2,7 +2,7 @@
 
 > 仅适用于 **Lenovo Y900 13（TB522FU，SM8750）**。这些文件来自该机型的原厂音频链，不是通用 Linux 固件，不含单机序列号、校准或用户数据。版权归 Lenovo / Qualcomm / Awinic 等原权利人所有，按原厂许可使用，不提供担保。
 
-当前 `main` 与板端实装均为 **SKTune bc25 全 companion 拓扑**（`y900-audio-firmware 1.0.0-10`，`TB522FU-skt-tplg.bin` SHA-256 `8efa4d5a…`）。公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 已同步该拓扑（包与 `y900-audio-firmware.tar.zst` 一致）。
+当前 `main` 与板端实装均为 **SKTune bc25 全 companion 拓扑**（`y900-audio-firmware 1.0.0-10`，`TB522FU-skt-tplg.bin` SHA-256 `8efa4d5a…`）。公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 已同步该拓扑（包与 `y900-audio-firmware.tar.zst` 一致）。
 
 ## 文件清单
 

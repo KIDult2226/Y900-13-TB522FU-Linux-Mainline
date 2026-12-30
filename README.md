@@ -12,7 +12,7 @@
 
 - **先读入口 skill**：[`.agents/skills/y900-porting/SKILL.md`](.agents/skills/y900-porting/SKILL.md)（主机/板端边界、路线 A/B、校验、SKU 约束、验收与回退）。
 - **已有 Arch 平板升级内核**：看 [REPRODUCE.md 2.10](docs/REPRODUCE.md#210-板端自更新release-直装与回退)。联网后跑 `flash/arch/board/self-update.sh --plan`，脚本会从 `KIDult2226/linux` 自动挑选最新完整 release（含 portable `boot_b`、userspace、companion 与 `SHA256SUMS`），支持 `RELEASE_TAG=<tag>` 固定。也可复制 [BOARD-SELF-UPDATE-REQUEST.md](docs/BOARD-SELF-UPDATE-REQUEST.md) 给板端会话。
-- **安装或更新 Y900 硬件与服务包**：下载 [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230)，校验 `SHA256SUMS` 后跑 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services`（见 [REPRODUCE.md 2.9.0](docs/REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）。**不需要私有 `[y900-local]` 源，Y900 平板绝不编译。**
+- **安装或更新 Y900 硬件与服务包**：下载 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)，校验 `SHA256SUMS` 后跑 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services`（见 [REPRODUCE.md 2.9.0](docs/REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）。**不需要私有 `[y900-local]` 源，Y900 平板绝不编译。**
 - **全新安装**：按 [REPRODUCE.md](docs/REPRODUCE.md) 2.1–2.9。内核、`boot_b`、桌面栈与硬件包全走预编译 release；只需从自己的原厂转储生成固件 overlay 并拼装 rootfs。
 - **8+128 / 12+256 / 16+512 通用**：`y900/check-root` 动态发现 `PARTNAME=userdata`，不写死 `sda16`/起始扇区/PARTUUID；ZRAM、`vm.min_free_kbytes` 与 DroidLoom memory-pressure 阈值按 `MemTotal` 缩放。不同容量 SKU 必须用 `flash/arch/gpt-part-info.py` 解析自己的 GPT。
 
@@ -59,7 +59,7 @@
 | 内核 | `7.4.0-rc7-tb522fu-loom10 #190`（`y900/loom10` `917c0a45`，release `y900-loom10-20261230-ipa4`）：含 DSI AHB suspend 修复、GPU EM/cooling、16 个单核 80/85°C `power_allocator` trip、相机、ath12k WoWLAN/s2idle 修复、原生手写笔/CPS8601 充电 |
 | NPU / 视频 | CDSP HTP 按需启停；IRIS H.264/HEVC/VP9/AV1 硬解；20 个 CDSP 固件在 `firmware/npu/`，运行时在 `npu/` 与 `y900-device-support-20261230` |
 | 桌面栈（线 B） | [`desktop-2026.12.30.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.30.1)（`desktop-env-forks` `main` `fbbc79b9`）；双架构包与 `y900.db`、`stack.json` |
-| 硬件与服务包 | 23 个预编译包已收齐到 [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230)（含 `y900-porting-services 1.0.0-25`、PPD `0.30-15`、`v4l2loopback-y900 0.15.4-4`、`dux-camera r47`、`y900-plymouth-theme`、`scx-scheds-y900`、5 个 `droidloom-*`、`dux-handwriting`、`gaze-*`、`dux-greeter-git 2.2.0.r19.gba31180c-1`；独立 `dux-imefocus` 已由 `dux-plugin-virtualkeyboard` 内置新版取代） |
+| 硬件与服务包 | 23 个预编译包已收齐到 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)（含 `y900-porting-services 1.0.0-25`、PPD `0.30-15`、`v4l2loopback-y900 0.15.4-4`、`dux-camera r47`、`y900-plymouth-theme`、`scx-scheds-y900`、5 个 `droidloom-*`、`dux-handwriting`、`gaze-*`、`dux-greeter-git 2.2.0.r19.gba31180c-1`；独立 `dux-imefocus` 已由 `dux-plugin-virtualkeyboard` 内置新版取代） |
 | 音频 | 六路 AW88461 + SKTune bc25 拓扑（`y900-audio-firmware 1.0.0-10`，`8efa4d5a…`）；`y900-dolby-dap 1.0.0-7`（13 份 profile、`loud` 后处理链、空闲 SIGHUP 热切，板端默认 `loud-landscape` + `post=loud`）；StockDAX 保留回退 |
 | Android 应用 | [DroidLoom](https://github.com/KIDult2226/droidloom) `main` `5e7ffa9`（Monet `.path`/`.service` 防限频修复；`v0.1.0-69` 构建提交 `8eb992e3`，Mesa 26.3.3 IR3 FP32 MAD 延迟修复）；5 个扩展包已公开并实装 |
 | 锁屏与 AON | Gaze 前摄刷脸（仅 Dux 锁屏，UID 1001，HWKM 封存）；AON 注视不息屏依赖私有 SSC `hexagonrpcd` |

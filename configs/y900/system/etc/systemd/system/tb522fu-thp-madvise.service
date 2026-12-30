@@ -1,6 +1,6 @@
 [Unit]
 Description=Set Y900 Transparent Hugepage policy to madvise
-Documentation=https://github.com/KIDult2226/y900-porting
+Documentation=https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline
 After=sysinit.target local-fs.target
 Before=multi-user.target
 

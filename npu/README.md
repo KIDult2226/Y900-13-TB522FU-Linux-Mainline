@@ -5,7 +5,7 @@
 本目录与公开 release 一起交付 NPU 用户态链：
 
 - 脚本与 unit（本仓库 `npu/`）：`y900-npu`、`y900-npu-app`、`npu-run`、`npu-status`、`activate`、`activate.template`、`install-npu-bundle.sh`、`systemd/y900-npu-{activate,revoke}@.service`。
-- 二进制 artifacts（公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 的 `y900-npu-runtime.tar.zst`）：`htp-check`、`libcdsprpc.so(.1)`、`libggml-htp-v79.so`、`fastrpc_shell_unsigned_3`，解压到 `/usr/local/lib/y900-npu/artifacts`。
+- 二进制 artifacts（公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 的 `y900-npu-runtime.tar.zst`）：`htp-check`、`libcdsprpc.so(.1)`、`libggml-htp-v79.so`、`fastrpc_shell_unsigned_3`，解压到 `/usr/local/lib/y900-npu/artifacts`。
 - CDSP 固件：20 个 `cdsp*` 文件，在 [`firmware/npu/`](../firmware/npu/README.md) 及同 release 的 `y900-cdsp-firmware.tar.zst`。
 - WowType NPU 源码与运行时：见 [`npu/wowtype/`](wowtype/README.md) 和同 release 里的 `wowtype-0.7.18-npu-source.tar.zst`、`wowtype-npu-runtime.tar.zst`。
 - Dux Gallery 模型归档：归 `KIDult2226/dux-gallery` 的 `dux-gallery-models-v1`，不在此重复分发。
@@ -17,7 +17,7 @@
 sudo cp -a firmware/npu/cdsp* /usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/
 
 # 2) NPU 用户态运行时
-curl -fLO https://github.com/KIDult2226/y900-porting/releases/download/y900-device-support-20261230/y900-npu-runtime.tar.zst
+curl -fLO https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/download/y900-device-support-20261230/y900-npu-runtime.tar.zst
 sudo tar --no-same-owner --no-overwrite-dir --zstd -xf y900-npu-runtime.tar.zst -C /
 
 # 3) 按 docs/REPRODUCE.md 2.9.1 安装与当前内核匹配的 NPU bundle（self-update.sh 会自动做这一步）

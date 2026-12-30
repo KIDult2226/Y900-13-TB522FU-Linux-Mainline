@@ -10,10 +10,10 @@ pkgver=1.0.0
 pkgrel=10
 pkgdesc='Y900 TB522FU ACDB SKTune bc25 LL speaker topology firmware (candidate)'
 arch=('aarch64')
-url='https://github.com/KIDult2226/y900-porting'
+url='https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline'
 license=('custom')
 options=(!strip)
-source=("TB522FU-skt-tplg.bin::https://raw.githubusercontent.com/KIDult2226/y900-porting/912e3318e0462e2535c35f5d27df9aaadbe6f316/audio/firmware/TB522FU-skt-tplg.bin")
+source=("TB522FU-skt-tplg.bin::https://raw.githubusercontent.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/912e3318e0462e2535c35f5d27df9aaadbe6f316/audio/firmware/TB522FU-skt-tplg.bin")
 sha256sums=('8efa4d5add7b8e9f616320d116f0c7ffa68f3ed1ec786946736674d449541e08')
 
 package() {

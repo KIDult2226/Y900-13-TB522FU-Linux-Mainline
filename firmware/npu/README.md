@@ -8,7 +8,7 @@
 /usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/
 ```
 
-同内容打包在公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 的 `y900-cdsp-firmware.tar.zst`。
+同内容打包在公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 的 `y900-cdsp-firmware.tar.zst`。
 
 ## 校验
 

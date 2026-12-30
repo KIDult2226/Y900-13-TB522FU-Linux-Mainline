@@ -1,6 +1,6 @@
 # braun Y900 local release (current: 2026.12.25.r26; historical notes below: r20)
 
-Current `PKGBUILD` and public release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) ship `braun-2026.12.25.r26-1-aarch64.pkg.tar.zst` (matching the live Y900 board). The r20/r18 notes below are kept as historical provenance.
+Current `PKGBUILD` and public release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) ship `braun-2026.12.25.r26-1-aarch64.pkg.tar.zst` (matching the live Y900 board). The r20/r18 notes below are kept as historical provenance.
 
 Built on the host from `tmp/rear-work/braun-integrated` at commit
 `92107c1` (branch `y900/camera-perf-20261223`), derived from r19

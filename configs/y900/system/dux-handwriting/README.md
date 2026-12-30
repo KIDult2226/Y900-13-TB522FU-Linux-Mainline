@@ -1,6 +1,6 @@
 # `dux-handwriting` 参考模板
 
-> 正式源码与配方已迁至 [`packages/dux-handwriting/`](../../../../packages/dux-handwriting/README.md)，预编译 aarch64 包随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 分发。**禁止在 Y900 平板上运行 `makepkg`**；本目录仅作历史参考。
+> 正式源码与配方已迁至 [`packages/dux-handwriting/`](../../../../packages/dux-handwriting/README.md)，预编译 aarch64 包随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 分发。**禁止在 Y900 平板上运行 `makepkg`**；本目录仅作历史参考。
 
 基于 Zinnia 与 Tegaki 简体中文模型的本地手写识别 D-Bus 服务，供 Dux 虚拟键盘调用（`org.fcitx.Fcitx5.Handwriting1.Recognize`）。
 

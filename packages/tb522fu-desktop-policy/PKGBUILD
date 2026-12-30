@@ -1,6 +1,6 @@
 # Maintainer: KIDult2226
 pkgname=tb522fu-desktop-policy
-pkgver=20261225
+pkgver=20261230
 pkgrel=1
 pkgdesc='ABI requirements and coordinated upgrade groups for the Y900 desktop'
 arch=(aarch64)
@@ -21,7 +21,7 @@ depends=(
 )
 options=(!strip)
 source=('tb522fu.conf')
-sha256sums=('8849bbb2e2fe550ce4a7e23df4f33552f61cd2b566360b35a206e2e4cd3c372d')
+sha256sums=('1f834ed313f1720ae9b9c2a1b2acad472658260ed3b14cdc026df739ae6e3caf')
 
 package() {
   install -Dm644 "$srcdir/tb522fu.conf" "$pkgdir/etc/pacman.d/tb522fu.conf"

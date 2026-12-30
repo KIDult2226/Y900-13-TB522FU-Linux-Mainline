@@ -3,7 +3,7 @@ name: y900-porting
 description: Start or resume a Lenovo Y900 (TB522FU / SM8750) Linux port from the current host, either upgrading an existing Arch installation from releases or porting from stock Android. Covers board preflight, release/asset verification, rootfs/boot_b safety, SKU portability, desktop/config deployment, verification, rollback and evidence handoff.
 compatibility: Designed for Claude Code, omp, Codex and similar coding harnesses
 metadata:
-  author: KIDult2226/y900-porting
+  author: KIDult2226/Y900-13-TB522FU-Linux-Mainline
   version: "1.0"
   domain: y900-linux-porting
   hardware: Lenovo Y900 13 (TB522FU, SM8750)
@@ -11,7 +11,7 @@ metadata:
 
 # Y900 / TB522FU 移植交接技能
 
-这是 `KIDult2226/y900-porting` 的 harness 入口。目标：**从当前主机开始，以可验证的方式让一台 Y900 进入或更新到 Arch Linux ARM64 + Y900 定制栈**；不要求编译内核或桌面应用。先读本页，再按需打开 `docs/REPRODUCE.md`、`docs/BUILD.md`、`docs/Y900.md`、`docs/HARDWARE-MATRIX.md`。
+这是 `KIDult2226/Y900-13-TB522FU-Linux-Mainline` 的 harness 入口。目标：**从当前主机开始，以可验证的方式让一台 Y900 进入或更新到 Arch Linux ARM64 + Y900 定制栈**；不要求编译内核或桌面应用。先读本页，再按需打开 `docs/REPRODUCE.md`、`docs/BUILD.md`、`docs/Y900.md`、`docs/HARDWARE-MATRIX.md`。
 
 ## 0. 先分清主机与目标板
 
@@ -50,7 +50,7 @@ systemctl is-active NetworkManager sshd 2>/dev/null || true
 ```bash
 Y900_PORTING=/tmp/y900-porting
 rm -rf "$Y900_PORTING"
-git clone https://github.com/KIDult2226/y900-porting.git "$Y900_PORTING"
+git clone https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline.git "$Y900_PORTING"
 cd "$Y900_PORTING"
 ```
 
@@ -184,7 +184,7 @@ sudo reboot
 
 ## 5. 仓库边界与维护
 
-- `KIDult2226/y900-porting`（本仓库）：教程、模板、`flash/arch/` rootfs/固件/boot_b/自更新脚本、硬件矩阵、发布索引。
+- `KIDult2226/Y900-13-TB522FU-Linux-Mainline`（本仓库）：教程、模板、`flash/arch/` rootfs/固件/boot_b/自更新脚本、硬件矩阵、发布索引。
 - `KIDult2226/linux`：内核/DTB/模块与 release companion；`y900/loom10` 分支（默认分支）；正式 release 用 GitHub-hosted `loom10-build.yml`（`workflow_dispatch` 传 `release_tag` 和 `changelog`）编译发布；小步测试可在本机交叉编译 `y900/build-kernel.sh` 后推板验证。
 - `KIDult2226/y900-local-pkgs`（私有）：本地应用/服务 Arch 包、`inventory.json`、`packages/`；新落地包按 `docs/PACKAGING-STANDARD.md` 和 `y900-local-pkgs/STANDARD.md` 走 **GitHub-hosted** `build-local.yml`（`runs-on: ubuntu-24.04-arm` 原生 ALARM 容器（无 QEMU），绝不在 Y900 编译），不在临时目录造包；板端升级若遇旧手工文件 `exists in filesystem`，用 release 里的 `safe_pacman_install.py` 只对 `pacman -Qqo` 验证无归属的精确路径追加 `--overwrite`，禁止 `--overwrite '*'`。
 - `KIDult2226/desktop-env-forks`：公共 `[y900]` 桌面栈 Release 包；通用软件修改放各自 fork/上游仓库，不混入 Y900 固件/板端服务。

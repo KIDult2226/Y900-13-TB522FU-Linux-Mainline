@@ -1,6 +1,6 @@
 # 公开发布策略 / Public release policy
 
-适用于 `KIDult2226/y900-porting` 及配套的 Y900/TB522FU 公开 release。
+适用于 `KIDult2226/Y900-13-TB522FU-Linux-Mainline` 及配套的 Y900/TB522FU 公开 release。
 
 1. **必须带可直接安装的二进制资产**，不能只发源码。至少包含预编译 `.pkg.tar.zst`、固件或 runtime tar、安装或自更新脚本，以及 `SHA256SUMS`。源码同步留在公开仓库（`packages/`、`flash/arch/`、`audio/`、`npu/` 等）或公开源码包里。
 2. **release notes 必须中英双语**：写明版本、资产清单、安装与回退命令、适用设备范围、许可与不担保声明、已知限制。

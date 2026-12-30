@@ -3,7 +3,7 @@ name: universal-touch-desktop
 description: Reproduce KIDult2226's universal touch-first Wayland desktop stack (niri + Dux Shell + Dux Files + plugins + virtual keyboard) on a non-Y900 Linux tablet or touchscreen device, arm64 or x86_64. Use this for any Wayland machine with a touchscreen; do not apply Y900 kernel, firmware, DTB or Y900-specific configs.
 compatibility: Designed for Claude Code, omp, Codex and similar coding harnesses
 metadata:
-  author: KIDult2226/y900-porting
+  author: KIDult2226/Y900-13-TB522FU-Linux-Mainline
   version: "1.0"
   domain: universal-touch-desktop
   hardware: any Linux touchscreen / 2-in-1 / tablet (aarch64 or x86_64)
@@ -11,7 +11,7 @@ metadata:
 
 # Universal 触摸屏 Linux 桌面栈（非 Y900）
 
-这是 `KIDult2226/y900-porting` **通用线（line B）** 的 harness 入口。目标：在一台**不是 Y900/TB522FU** 的 Linux 平板或触摸屏电脑上复现 Dux 桌面交互（niri 触控合成器、Dux Shell/Files、Dock/托盘、虚拟键盘与 Fcitx5、触摸文件选择、窗口分区等）。适用于 `aarch64` 和 `x86_64`；**不要**把 Y900 的内核、DTB、固件、`[y900-local]` 包、`DSI-1` 输出或 `tb522fu-*` 配置带过来。
+这是 `KIDult2226/Y900-13-TB522FU-Linux-Mainline` **通用线（line B）** 的 harness 入口。目标：在一台**不是 Y900/TB522FU** 的 Linux 平板或触摸屏电脑上复现 Dux 桌面交互（niri 触控合成器、Dux Shell/Files、Dock/托盘、虚拟键盘与 Fcitx5、触摸文件选择、窗口分区等）。适用于 `aarch64` 和 `x86_64`；**不要**把 Y900 的内核、DTB、固件、`[y900-local]` 包、`DSI-1` 输出或 `tb522fu-*` 配置带过来。
 
 ## 0. 先确认范围
 

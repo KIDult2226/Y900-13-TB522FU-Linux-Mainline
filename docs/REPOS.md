@@ -18,7 +18,7 @@
 | [dux-lenovo-extras](https://github.com/KIDult2226/dux-lenovo-extras) | 自建 Dux 插件 | `main`（`7a976af9`） | 键盘 RGB/灯效/速度、AW22127 灯环、PM8550 五档手电筒、原厂 AON 注视不息屏、`power/` 电源策略 |
 | [droidloom](https://github.com/KIDult2226/droidloom) | fork `denialwm/droidloom` | `main`（`8eb992e3`） | 通用：hwrng、返回键/标题栏 hit-box、触摸路由、10-bit 格式；Y900：tablet 身份/400 dpi/Activity Embedding、微信分栏、Monet、superdrag/UTF-8 剪贴板、自适应 PSI memory-pressure、Mesa 26.3.3 IR3 A8XX FP32 MAD 延迟修复（`v0.1.0-69`） |
 | [dux-camera](https://github.com/KIDult2226/dux-camera) | 自建（已公开） | `main`（`8cf420e4`） | Dux 原生 Y900 相机：异步 broker、Iris 硬件录像、qcom-jenc、FD/IPE/Braun hook、Meishe NV21 4 字节宽度补齐防御（r47）；预编译包随 `y900-device-support-20261230` 发布 |
-| [y900-porting](https://github.com/KIDult2226/y900-porting) | 自建 hub（本仓库） | `main` | 文档、硬件矩阵、`configs/y900/` 模板、`flash/arch/` 刷机与自更新套件、23 个公开硬件/服务包配方（`packages/`）、`audio/dolby-dap/`、`audio/firmware/`、`firmware/npu/`、`npu/` |
+| [y900-porting](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline) | 自建 hub（本仓库） | `main` | 文档、硬件矩阵、`configs/y900/` 模板、`flash/arch/` 刷机与自更新套件、23 个公开硬件/服务包配方（`packages/`）、`audio/dolby-dap/`、`audio/firmware/`、`firmware/npu/`、`npu/` |
 | `y900-local-pkgs`（私有） | 自建 staging | `main`（`05cdc021`） | `inventory.json`、闭源第三方 repack（WPS/ToDesk 等）、`build-local.yml`；公开安装不再依赖它 |
 | [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | 自建构建/源仓库 | `main`（`fbbc79b9`） | 桌面栈 `stacks/desktop.json`、双架构 PKGBUILD、`build-all.yml`、`[y900]` `y900.db`、AUR 配方 |
 

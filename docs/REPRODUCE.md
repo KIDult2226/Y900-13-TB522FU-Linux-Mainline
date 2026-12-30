@@ -471,7 +471,7 @@ grep -A12 'NVTCapacitivePen' /proc/bus/input/devices 2>/dev/null || true
 ```bash
 # 如尚未执行 2.9.0，先取这个包；完整 2.9.0 会取全部资产
 mkdir -p ~/y900-support && cd ~/y900-support
-gh release download y900-device-support-20261230 -R KIDult2226/y900-porting \
+gh release download y900-device-support-20261230 -R KIDult2226/Y900-13-TB522FU-Linux-Mainline \
   -p 'dux-greeter-*.pkg.tar.zst' -p 'SHA256SUMS' -D . --clobber
 sudo pacman -U --noconfirm --needed ./dux-greeter-*.pkg.tar.zst
 sudo systemd-sysusers /usr/lib/sysusers.d/dms-greeter.conf
@@ -495,9 +495,10 @@ systemctl --user enable dms.service
 niri-session        # 从 tty1 普通用户会话启动 niri + DMS（或 greetd 登录）
 ```
 
-**蓝牙地址（可选但推荐）**：把原厂地址写入 `/etc/modprobe.d/90-tb522fu-bluetooth.conf`（`root:root 0600`），
-内容照 `configs/y900/system/etc/modprobe.d/90-tb522fu-bluetooth.conf.example` 填。没有原厂地址也可以跳过，
-新内核仍能初始化蓝牙，只是可能多一次固件 setup。
+**蓝牙地址（必配）**：把本机原厂地址写入 `/etc/modprobe.d/90-tb522fu-bluetooth.conf`（`root:root 0600`，**不要复制别人设备的 MAC**），
+内容照 `configs/y900/system/etc/modprobe.d/90-tb522fu-bluetooth.conf.example` 填（`options hci_uart qca_bdaddr=XX:XX:XX:XX:XX:XX`）。
+公共 DTS 不硬编码 `local-bd-address`（避免多台设备撞地址）；若跳过配置，`hci0` 的 `public_addr` 会保持全 0 并被内核关闭，导致 `btmgmt info` 为空、`bluetoothctl show` 报 `No default controller available`（见 issue [#5](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/issues/5)）。
+也可改用 `configs/y900/system/etc/systemd/system/tb522fu-bluetooth-address@.service` + `/etc/tb522fu/bluetooth-address`（`root:root 0600`）经 MGMT `0x0039` 注入。
 
 #### 2.8.2 本机日常配置模板（参考机同步，按需安装）
 
@@ -548,7 +549,7 @@ sudo systemctl daemon-reload
 #### 2.9.0 公开 release 硬件/服务包直装（推荐；无需私有 `[y900-local]`）
 
 **其它 Y900 设备按公开教程安装时，从这里直接拿预编译资产，不在平板上编译。**
-每个 `KIDult2226/y900-porting` 的 `y900-device-support-*` release 同时提供中英文
+每个 `KIDult2226/Y900-13-TB522FU-Linux-Mainline` 的 `y900-device-support-*` release 同时提供中英文
 notes、`SHA256SUMS`、预编译 aarch64 pacman 包、固件/NPU runtime tar、修复后的相机
 unit 和安装脚本；源码/配方在公开仓库 `packages/`。
 
@@ -556,7 +557,7 @@ unit 和安装脚本；源码/配方在公开仓库 `packages/`。
 # 1) 下载最新 y900-device-support-* 全部资产到同一目录（示例用当前 release tag；也可在 Releases 页面下载）
 mkdir -p ~/y900-support && cd ~/y900-support
 TAG=y900-device-support-20261230   # 实际以 releases/latest 或页面为准
-gh release download "$TAG" -R KIDult2226/y900-porting -D . --clobber
+gh release download "$TAG" -R KIDult2226/Y900-13-TB522FU-Linux-Mainline -D . --clobber
 # 或手动下载：SHA256SUMS、install-y900-public-support.sh、
 #   *.pkg.tar.zst、y900-{audio,cdsp}-firmware.tar.zst、y900-npu-runtime.tar.zst、
 #   tb522fu-camera-loom10.service、safe_pacman_install.py；
@@ -756,7 +757,7 @@ y900-npu run --json 2>/dev/null | head     # 若已装 NPU helper
 
 ```bash
 rm -rf /tmp/y900-porting
-git clone https://github.com/KIDult2226/y900-porting.git /tmp/y900-porting
+git clone https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline.git /tmp/y900-porting
 cd /tmp/y900-porting
 sudo bash flash/arch/board/self-update.sh --plan   # 可选：只打印自动选中的 release / boot_b / userspace / companion 资产
 sudo bash flash/arch/board/self-update.sh          # 校验、备份、安装 companion 与内核、回读核验；默认不自动重启
@@ -926,7 +927,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 
 ## 5. 本机文件与这次推入 repo 的内容
 
-已推入 `KIDult2226/y900-porting`（本仓库 `main`）：
+已推入 `KIDult2226/Y900-13-TB522FU-Linux-Mainline`（本仓库 `main`）：
 
 - `flash/arch/overlay/`：首启 rootfs 配置（fstab、hostname、modules-load/modprobe、UCM/音频拓扑、systemd wants；含 `tb522fu_sd` 自动加载与 `keep_panel_on=1`）。
 - `flash/arch/make-firmware-overlay.sh`、`make-rootfs.sh`、`make-bootimg.sh`、`make-root-id.sh`。
@@ -939,7 +940,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 - `audio/loom10-stock/`：StockDAX 用户态源码、profile 打包/部署/回滚脚本（私有输入经 `Y900_AUDIO_PRIVATE` 传入；当前保留为 DAP 回退）。
 - 文档：`README.md`、`docs/Y900.md`、`docs/UNIVERSAL.md`、`docs/REPRODUCE.md`、`docs/REPOS.md`、`docs/BUILD.md`、`docs/RELEASES.md` 等。
 
-最新合适内核 release 由 [Releases](https://github.com/KIDult2226/linux/releases) 按资产发现（见 2.10；portable `boot_b`、Image/modules/DTB、userspace tar 与 `SHA256SUMS`）；板端自更新见 2.10。旧 `arch-kit-*` 已清理废弃。当前板端冻结内核为 `7.4.0-rc7-tb522fu-loom10 #190`（`y900/loom10` `917c0a45`，release `y900-loom10-20261230-ipa4`）；PPD `0.30-15` 与 `v4l2loopback-y900 0.15.4-4` 已并入公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230)，见 [RELEASES.md](RELEASES.md)。
+最新合适内核 release 由 [Releases](https://github.com/KIDult2226/linux/releases) 按资产发现（见 2.10；portable `boot_b`、Image/modules/DTB、userspace tar 与 `SHA256SUMS`）；板端自更新见 2.10。旧 `arch-kit-*` 已清理废弃。当前板端冻结内核为 `7.4.0-rc7-tb522fu-loom10 #190`（`y900/loom10` `917c0a45`，release `y900-loom10-20261230-ipa4`）；PPD `0.30-15` 与 `v4l2loopback-y900 0.15.4-4` 已并入公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)，见 [RELEASES.md](RELEASES.md)。
 
 留在本机、未上传的文件：原厂全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（13 GB）、UBL 包（第三方）、`y900-fw.tar` 与其余 vendor 固件（公开仓库已直接提供音频固件/驱动输入与 CDSP 20 文件）、`arch.img`/`arch-rootfs.tar.gz`（含固件）、SPlayer/WPS 等本地包、逐机 calibration、原厂 DAX/IR/3D LUT、私有 SSC `tb522fu-hexagonrpcd` 二进制/sns_reg.conf 与人脸模板。Gaze/dux-greeter 等已公开的包不再属于未上传项；复现时按脚本从自己的设备或官方包生成。
 
@@ -957,9 +958,9 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 
 ## 7. 链接汇总
 
-- 本 hub：<https://github.com/KIDult2226/y900-porting>
+- 本 hub：<https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline>
 - Y900 线：[docs/Y900.md](Y900.md) · Universal 线：[docs/UNIVERSAL.md](UNIVERSAL.md) · 配置模板：[configs/y900/README.md](../configs/y900/README.md)
-- 内核：<https://github.com/KIDult2226/linux>（默认分支 `y900/loom10`，`917c0a45`）· 最新合适发布（portable，含 `boot_b`/userspace）：<https://github.com/KIDult2226/linux/releases> · 设备支持包发布：<https://github.com/KIDult2226/y900-porting/releases>
+- 内核：<https://github.com/KIDult2226/linux>（默认分支 `y900/loom10`，`917c0a45`）· 最新合适发布（portable，含 `boot_b`/userspace）：<https://github.com/KIDult2226/linux/releases> · 设备支持包发布：<https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases>
 - 桌面构建/仓库：<https://github.com/KIDult2226/desktop-env-forks> · 最新发布（pacman 源）：<https://github.com/KIDult2226/desktop-env-forks/releases/latest>
 - 桌面组件：<https://github.com/KIDult2226/niri>、<https://github.com/KIDult2226/DankMaterialShell>、<https://github.com/KIDult2226/dux-files>、<https://github.com/KIDult2226/dux-qml-common>、<https://github.com/KIDult2226/dux-qt-runtime>、<https://github.com/KIDult2226/dux-zones>、<https://github.com/KIDult2226/dux-virtualkeyboard>、<https://github.com/KIDult2226/dux-transfer-shelf>、<https://github.com/KIDult2226/dms-wifi-qr-scanner>、<https://github.com/KIDult2226/dux-lenovo-extras>、<https://github.com/KIDult2226/Network-Indicator>、<https://github.com/KIDult2226/quickshell>、<https://github.com/KIDult2226/smithay>
 - 应用：<https://github.com/KIDult2226/droidloom>、<https://github.com/KIDult2226/mark-shot>、<https://github.com/KIDult2226/PiliPlus>、<https://github.com/KIDult2226/media-kit>、<https://github.com/KIDult2226/mpv-dux-y900>

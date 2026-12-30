@@ -33,5 +33,5 @@ Y900 calibration (cpuss ~59C, hotspot ~74C with 8 busy cores) and puts the
 target trips and CoreCapSustainablePowerUw=300000 as their hard cap.
 Adjust the path to the `y900-porting` checkout.
 
-Status: `0.30-15` is installed on the frozen Y900 board (with `/etc/power-profiles-daemon.conf.d/90-y900-power.conf` matching `90-y900-power.conf.example`) and published in [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230). It contains the pkgrel-14 core-zone fix and calibrated balanced `sustainable_power` default (250 mW).
+Status: `0.30-15` is installed on the frozen Y900 board (with `/etc/power-profiles-daemon.conf.d/90-y900-power.conf` matching `90-y900-power.conf.example`) and published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230). It contains the pkgrel-14 core-zone fix and calibrated balanced `sustainable_power` default (250 mW).
 Do not replace it with the stock `power-profiles-daemon` package unless you intentionally drop the Y900 cpufreq/thermal/boost patches; install it directly from the public release (never build on Y900).

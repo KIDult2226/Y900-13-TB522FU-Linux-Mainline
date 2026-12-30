@@ -1,6 +1,6 @@
 # Dux 插件「联想附加功能」
 
-独立插件仓库：[`KIDult2226/dux-lenovo-extras`](https://github.com/KIDult2226/dux-lenovo-extras) `main` `7a976af9`（插件名「联想附加功能」，预编译包 `dux-lenovo-extras-0.2.2-1-any.pkg.tar.zst` 也随 [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230) 分发），用于集中管理 Lenovo Y900 的附加硬件控制；后续新增的 Lenovo 扩展继续加进 `lenovoExtras` 设置页。配置模板在 [`configs/y900/`](../configs/y900/README.md)，内核 AON 相机模块源码在 [`linux`](https://github.com/KIDult2226/linux) `y900/aon-cam/`。
+独立插件仓库：[`KIDult2226/dux-lenovo-extras`](https://github.com/KIDult2226/dux-lenovo-extras) `main` `7a976af9`（插件名「联想附加功能」，预编译包 `dux-lenovo-extras-0.2.2-1-any.pkg.tar.zst` 也随 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 分发），用于集中管理 Lenovo Y900 的附加硬件控制；后续新增的 Lenovo 扩展继续加进 `lenovoExtras` 设置页。配置模板在 [`configs/y900/`](../configs/y900/README.md)，内核 AON 相机模块源码在 [`linux`](https://github.com/KIDult2226/linux) `y900/aon-cam/`。
 
 ## 组成
 

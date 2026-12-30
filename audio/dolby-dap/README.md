@@ -333,7 +333,7 @@ Production builds are done by the GitHub-hosted `y900-local-pkgs`
 
 Installed from GitHub-hosted prerelease via `pacman -U` on Y900 with
 `y900-audio-firmware 1.0.0-10` and kernel `7.4.0-rc7-tb522fu-loom10 #180`
-(published in [`y900-device-support-20261230`](https://github.com/KIDult2226/y900-porting/releases/tag/y900-device-support-20261230)):
+(published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)):
 
 - Helper sha256 `ba4c67b6e2ad3f692b1d9e883191ae860ef4100a1b0aaf270f168cd06b5f4d63`,
   13 profile files, `pacman -Qkk` 0 altered files.
