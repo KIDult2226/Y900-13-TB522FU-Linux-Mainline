@@ -81,6 +81,7 @@ qcom/sm8750/lenovo/tb522fu/adsp_dtb.b01	160004	ba0dcd89ffdf7aa89cf3428949968ae6e
 qcom/sm8750/lenovo/tb522fu/adsp_dtb.b02	3896	a7abfdf288902382e207bcd5e869b26d22d10a761557b83bd83018e26fc2e1cb	vendor/firmware_mnt/image/adsp_dtb.b02
 qcom/sm8750/lenovo/tb522fu/adsp_dtb.mdt	4044	7c4b11959d610b5cb98d8a67f56fbc8e99685a15f14ca31ec3ce50cc2117dc19	vendor/firmware_mnt/image/adsp_dtb.mdt
 qcom/sm8750/lenovo/tb522fu/aw88461_acf.bin	4112	6cfebc681b481343c7b7505b1e956e7a3e1f1fefde57c8beec2e02ff4f3a5986	public:audio/firmware/aw88461_acf.bin
+qcom/sm8750/TB522FU-skt-tplg.bin	28280	8efa4d5add7b8e9f616320d116f0c7ffa68f3ed1ec786946736674d449541e08	public:audio/firmware/TB522FU-skt-tplg.bin
 qcom/sm8750/lenovo/tb522fu/gen80000_aqe.fw	25340	f04cb97e1e629b9003a26c5670b8f7e5b7bfeca95d35b2abd581fd8672efed20	vendor/firmware/gen80000_aqe.fw
 qcom/sm8750/lenovo/tb522fu/gen80000_gmu.bin	88896	1ad8175e6cd01ea76c64d20b83600038c52dd29844b48d57b11b769b038863a5	vendor/firmware/gen80000_gmu.bin
 qcom/sm8750/lenovo/tb522fu/gen80000_sqe.fw	111892	9c8f009bea112d7c06dd2ccb67e889999459e53b92f0f4859f5ea0db067ad6b5	vendor/firmware/gen80000_sqe.fw

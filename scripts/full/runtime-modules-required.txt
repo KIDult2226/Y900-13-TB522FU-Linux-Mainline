@@ -1,0 +1,23 @@
+# Kernel-release-relative paths required by the read-only TB522FU runtime inventory.
+extra/tb522fu_vi.ko
+extra/v4l2loopback.ko
+kernel/drivers/dma/bcm-sba-raid.ko
+kernel/drivers/gpu/drm/drm_ttm_helper.ko
+kernel/drivers/gpu/drm/nouveau/ch7006.ko
+kernel/drivers/gpu/drm/nouveau/nouveau.ko
+kernel/drivers/gpu/drm/nouveau/sil164.ko
+kernel/drivers/gpu/drm/ttm/ttm.ko
+kernel/drivers/media/common/uvc.ko
+kernel/drivers/media/common/videobuf2/videobuf2-vmalloc.ko
+kernel/drivers/media/i2c/ov13b10.ko
+kernel/drivers/media/usb/uvc/uvcvideo.ko
+kernel/drivers/net/ethernet/mellanox/mlx5/core/mlx5_core.ko
+kernel/drivers/net/wireless/intel/iwlwifi/dvm/iwldvm.ko
+kernel/drivers/net/wireless/intel/iwlwifi/iwlwifi.ko
+kernel/drivers/net/wireless/intel/iwlwifi/mvm/iwlmvm.ko
+kernel/drivers/platform/wmi/wmi-bmof.ko
+kernel/drivers/platform/wmi/wmi.ko
+kernel/fs/btrfs/btrfs.ko
+kernel/lib/crypto/libblake2b.ko
+kernel/lib/raid/raid6/raid6_pq.ko
+kernel/lib/raid/xor/xor.ko

@@ -97,6 +97,10 @@ else
     done
 fi
 
+# The current public bc25 topology is required in both bundled and stock-dump
+# paths. Keep the manifest and generated overlay on the exact same revision.
+copy "$audio_public/TB522FU-skt-tplg.bin" usr/lib/firmware/qcom/sm8750/TB522FU-skt-tplg.bin
+
 echo "firmware overlay: $out"
 count=$(find "$out/usr/lib/firmware" -type f | wc -l)
 echo "$count firmware files generated"

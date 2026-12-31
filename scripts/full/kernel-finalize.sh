@@ -5,6 +5,13 @@ if [[ $# != 2 ]]; then echo "usage: $0 /rootfs KERNEL_RELEASE" >&2; exit 64; fi
 ROOT=$(realpath "$1")
 KREL=$2
 [[ -d $ROOT/usr/lib/modules/$KREL ]] || { echo "missing staged modules: $ROOT/usr/lib/modules/$KREL" >&2; exit 1; }
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+MODULE_ROOT="$ROOT/usr/lib/modules/$KREL"
+while IFS= read -r rel || [[ -n $rel ]]; do
+  [[ -z $rel || $rel == '#'* ]] && continue
+  [[ $rel != /* && $rel != *..* ]] || { echo "unsafe required module path: $rel" >&2; exit 1; }
+  [[ -f $MODULE_ROOT/$rel ]] || { echo "missing required TB522FU runtime module: $MODULE_ROOT/$rel" >&2; exit 1; }
+done < "$SCRIPT_DIR/runtime-modules-required.txt"
 command -v depmod >/dev/null || { echo "depmod is required on the build host" >&2; exit 1; }
 depmod -b "$ROOT" "$KREL"
 

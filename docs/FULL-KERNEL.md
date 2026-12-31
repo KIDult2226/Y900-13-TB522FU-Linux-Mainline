@@ -1,6 +1,6 @@
 # 全量内核离线准备
 
-`scripts/full/stage_kernel.py` 在普通 Linux 主机下载并校验完整的 `KIDult2226/linux` portable release，生成可用于 rootfs 组装的目录；**不访问设备、不写分区、不重启**。仅有 `kernel/exact` 之类精简模块集合不满足交付条件。完整 `modules.tar.gz` 必须至少保留只读 TB522FU 实机清单中的五个 Q6APM/PRM 模块、手写笔充电模块及 camera/AON/CDSP/gaze/IRIS/rear-capture/SD/VI companion modules；stager 缺任一项即失败。实机当前内核为 `7.4.0-rc7-tb522fu-loom10`，验证时记录其 module tree/`vermagic`，但不把运行中的模块直接冒充新 release 产物。
+`scripts/full/stage_kernel.py` 在普通 Linux 主机下载并校验完整的 `KIDult2226/linux` portable release，生成可用于 rootfs 组装的目录；**不访问设备、不写分区、不重启**。仅有 `kernel/exact` 之类精简模块集合不满足交付条件。完整 `modules.tar.gz` 必须至少保留只读 TB522FU 实机清单中的五个 Q6APM/PRM 模块、手写笔充电模块及 camera/AON/CDSP/gaze/IRIS/rear-capture/SD/VI companion modules；stager 缺任一项即失败。`kernel-finalize.sh` 在完整 kernel+package overlay 合并后还门禁检查 22 个 runtime-only module paths（清单 `scripts/full/runtime-modules-required.txt`）；漏任一文件即拒绝完成 rootfs。实机当前内核为 `7.4.0-rc7-tb522fu-loom10`，验证时记录其 module tree/`vermagic`，但不把运行中的模块直接冒充新 release 产物。
 
 ```bash
 python3 scripts/full/stage_kernel.py --output /tmp/y900-kernel-stage
@@ -18,7 +18,7 @@ python3 scripts/full/stage_kernel.py --output /tmp/y900-kernel-stage --kernel-ta
 - `overlay/`：可由用户以 root:root 合并到目标 rootfs。包含 `/boot/Image`、DTB、经安全校验解开的模块树、userspace tar 中的普通文件，以及 NPU/IRIS/相机/AON/PM3 companion。归档中的绝对路径、`..`、符号链接、硬链接、设备节点等均拒绝。
 - `sources.json`：可追溯清单，不含账号、设备身份、凭据或私钥。
 
-NPU/CDSP 固件不在该 Linux kernel release 的下载资产里。stager 会从当前公开仓库 checkout 的 `firmware/npu/` 复制 20 个 `cdsp*` 文件，并逐项与所选 release 的 `fw.sha256` 比对；缺文件或哈希不符会失败。因此 staging 主机必须使用包含该目录的仓库 checkout。该目录 README 标注这些是机型级公开固件副本，不含逐机序列号/用户数据。完整 rootfs build 另从 `firmware/device-inputs/` 核验并加入 Wi-Fi/BT/ADSP/GPU/VPU/touch 固件、SSC runtime/static config 和 31 项 factory sensor-calibration records。相机 NVMEM/OTP 保留在设备上，由现有 `y900-ipe-3a` 运行时解析 AWB/AF/LSC/PDAF；raw EEPROM image（含 serial bytes）不复制。`kernel/boot-ready` 尚未接入本 integration tree，候选不得据此宣称最终 kernel/boot package 已完成。
+NPU/CDSP 固件不在该 Linux kernel release 的下载资产里。stager 会从当前公开仓库 checkout 的 `firmware/npu/` 复制 20 个 `cdsp*` 文件，并逐项与所选 release 的 `fw.sha256` 比对；缺文件或哈希不符会失败。因此 staging 主机必须使用包含该目录的仓库 checkout。该目录 README 标注这些是机型级公开固件副本，不含逐机序列号/用户数据。完整 rootfs build 另从 `firmware/device-inputs/` 核验并加入 Wi-Fi/BT/ADSP/GPU/VPU/touch 固件、SSC runtime/static config、31 项 factory sensor-calibration records，以及清除已知 serial 字段的三摄 EEPROM/OTP 快照。相机运行时仍从 NVMEM 读取 AWB/AF/LSC/PDAF；包内快照保留其余未知/潜在缺陷校准区。`kernel/boot-ready` 尚未接入本 integration tree，候选不得据此宣称最终 kernel/boot package 已完成。
 
 将 overlay 叠加到已经安装基础包的 ARM rootfs 后，在 Linux 主机执行：
 
