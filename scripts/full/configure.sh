@@ -243,6 +243,11 @@ for unit in dms.service niri-rotate.service; do
   [[ ! -e $link && ! -L $link ]] || die "unexpected existing skeleton unit link: $link"
   ln -s "/usr/lib/systemd/user/$unit" "$link"
 done
+if [[ -f $rootfs/usr/lib/systemd/user/droidloom.service ]]; then
+  link="$skel/systemd/user/graphical-session.target.wants/droidloom.service"
+  [[ ! -e $link && ! -L $link ]] || die "unexpected existing DroidLoom skeleton link: $link"
+  ln -s /usr/lib/systemd/user/droidloom.service "$link"
+fi
 
 # Write sudo rule via a root-owned temporary file, safely replacing the target.
 ensure_dir "$rootfs/etc/sudoers.d"

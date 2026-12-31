@@ -286,6 +286,41 @@ while :; do
   console_msg '密码被系统 PAM 策略拒绝；请按策略重试。账号保持同一个且首启未完成。'
 done
 
+# Configure DroidLoom for the new desktop user and enable real LMKD, matching
+# the frozen Y900 installation. This produces /etc/droidloom/cell.json and
+# the narrowly scoped polkit rule for droidloomd.service.
+if [[ -x /usr/lib/droidloom/droidloom-package-helper ]]; then
+  uid=$(id -u "$name")
+  /usr/lib/droidloom/droidloom-package-helper setup --uid "$uid" \
+    --data-home "/home/$name/.local/share" \
+    --state-home "/home/$name/.local/state" || {
+    console_msg 'DroidLoom 初始化失败；保留 pending 状态。'; exit 1;
+  }
+  python3 - <<'PY_DROIDLOOM'
+import json, os
+p = '/etc/droidloom/cell.json'
+d = json.load(open(p))
+overrides = []
+found_lmkd = False
+for x in d.get('android_file_overrides', []):
+    if x.get('target') == '/system/bin/lmkd' and x.get('source') == '/usr/lib/droidloom/current/bin/droidloom-lmkd-compat':
+        continue
+    if x.get('target') == '/system/etc/init/lmkd.rc':
+        x = dict(x)
+        x['source'] = '/usr/lib/droidloom/current/compat/lmkd-real.rc'
+        found_lmkd = True
+    overrides.append(x)
+if found_lmkd:
+    d['android_file_overrides'] = overrides
+    tmp = p + '.y900-new'
+    with open(tmp, 'w') as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    os.chown(tmp, 0, 0); os.chmod(tmp, 0o644)
+    os.replace(tmp, p)
+PY_DROIDLOOM
+fi
+
 if [[ ! -x /usr/bin/dms-greeter || ! -x /usr/bin/greetd ||
       ! -x /usr/bin/niri || ! -x /usr/bin/niri-session || ! -x /usr/bin/dms ]]; then
   console_msg '桌面可执行文件校验失败；保留 pending 状态，不启用 greetd。'
