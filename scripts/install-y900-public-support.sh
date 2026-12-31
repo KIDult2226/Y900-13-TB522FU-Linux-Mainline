@@ -147,8 +147,9 @@ Notes:
   - Reboot is needed for new kernel modules/DTB after a kernel release update.
   - NPU activation still requires the matching kernel NPU bundle and
     /usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/cdsp* (installed above).
-  - Manual charge bypass: sudo y900-charge on connected / off. Auto full-charge
-    hold is intentionally removed; firmware PPS root cause remains pending.
+  - On TB522FU, see docs/CHARGING.md for physical PM5 acceptance. With the
+    charge-limit service installed, verified systems switch to bypass at the
+    applied Dux limit (default 100%). Older releases offer manual control only.
   - Gaze/HWKM packages (gaze-y900, gaze-y900-camera-gui, tb522fu-camera-isp)
     are included in the public release; enable/configure with REPRODUCE 2.9.1.
   - Dux greeter (dux-greeter-git) is included; finish greetd setup with

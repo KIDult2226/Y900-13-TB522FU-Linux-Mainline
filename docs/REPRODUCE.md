@@ -381,20 +381,10 @@ mkdir -p ~/.config/dms/plugins/powerUsagePlugin
 cp -a ~/Y900/repos/y900-porting/configs/y900/dms/plugins/powerUsagePlugin/. \
   ~/.config/dms/plugins/powerUsagePlugin/
 sudo systemctl enable --now y900-bypass-bar.socket
-# 旁路资格不只看 PD：驱动暴露 lenovo_usb_identity 后，PD/PD_DRP/PD_PPS 沿用 ≥7 V 规则，
-# DCP/CDP/BrickID/HVDCP/QC2/3/3.5 按协商电压/能力下限放行，unknown/Type-C 需 2A/12W，
-# SDP/ACA 拒绝；无 identity 的旧驱动仅保留已实测的 PD ≥7 V 路径。
-# 1.0.0-15 移除 1.0.0-13/14 实验性的满电自动旁路保持（hold-auto/y900-charge-auto.service/
-# /etc/y900-charge-auto.conf 及 auto-* 运行标记）；保留手动旁路与 1.0.0-14 reacquire 零电流修复；
-# 1.0.0-10 已移除非原厂阈值 helper/unit；原厂充电策略由 ADSP 固件权威决定，
-# 主线内核仅暴露完整 stock Lenovo 属性面（lenovo_settings/usb_identity/charging_enable/
-# charge_control_en/maintenance*/recharge/protection*/input_suspend/probe/charge_behaviour）。
-# CP516 已捕获真实事件：重连后 PE 初选 PPS PDO#6 5V/5A(bPPS=1)→bSinkPowerStandby=1→
-# USBIN collapse→回切 9V PDO#2；现有 Lenovo/ADSP 属性无可写的 standby/PPS-policy 开关。
-# 满电 PPS 重协商循环 firmware 根因仍 pending，S7 保持部分；不要自动写 thresholds/
-# maintenance/recharge。
-# 不会改 Lenovo 旁路持有状态。
-# 只有完成物理 PM5 验收后才创建 /etc/y900-bypass-pm5；在此之前弹窗显示 locked 是设计行为。
+# 1.0.0-26 候选：配合新版 Dux 的“电池 → 保护 → 充电上限”，默认 100%。
+# 使用前按 docs/CHARGING.md 完成 PM5 实机验收和版本核对，未通过时保持锁定。
+# 依据实际有线输入和电池电流决定能否旁路；供电不足时仍由固件决定充电。
+# 旧的 1.0.0-25 发布包只提供手动旁路。
 ```
 
 **Y900 配置模板**（关键：先备份，再把占位替换成自己的家目录/设备）：

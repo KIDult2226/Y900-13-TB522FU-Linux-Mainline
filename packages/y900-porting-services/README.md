@@ -1,6 +1,6 @@
 # Y900 porting helper services package
 
-> **Never build on the Y900 tablet.** Prebuilt `y900-porting-services-1.0.0-25-aarch64.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) and includes `usb_input_limit()` in `common.sh` and `y900-bypass` (`max(input_current_limit, current_max)` for `PD_PPS`).
+> **Never build on the Y900 tablet.** This tree contains the 1.0.0-26 candidate. The previous prebuilt `y900-porting-services-1.0.0-25-aarch64.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) and provides manual bypass only.
 
 Unifies the Y900 porting Python service scripts and their systemd units into
 one aarch64 package (`y900-porting-services`).
@@ -25,63 +25,44 @@ one aarch64 package (`y900-porting-services`).
 - `usr/local/bin/y900-charge`, `usr/local/libexec/y900-charge/{common.sh,hold-run,hold-release,release-owned.sh,y900-bypass}`,
   `etc/systemd/system/y900-charge-hold@.service`,
   `etc/udev/rules.d/90-y900-charge.rules`:
-  on-demand manual charge hold controller.
-  The manual hold template is static and is never enabled at boot or on
-  plug-in; only a verified charging connection can be held.  A short PPS
-  full-charge renegotiation (1-2 s) is tolerated: `y900-charge-hold@.service`
-  no longer has device `BindsTo` dependencies, and `hold-run` keeps the hold
-  across the transient, rebinding the new Type-C partner/USB supply
-  attachment, and releases only after the supply stays offline or ineligible
-  for a continuous `Y900_CHARGE_OFFLINE_GRACE_SEC` (default 5 s).  If the
-  firmware resets `charge_behaviour` to `[auto]` during that PPS transient,
-  `hold-run` re-asserts `inhibit-charge` once the supply is eligible again
-  (via the id-gated `y900-bypass reacquire` path); reacquire tolerates a
-  momentary zero USB input current during that transient while fresh
-  acquisition stays strict; a steady-state external
-  `[auto]` release still stops the hold.  An explicit stop/off request, a
-  sustained outage, or an immediate safety trip (battery discharge/over-current/
-  temperature/capacity floor) still releases the hold.
-  When the kernel exposes `lenovo_usb_identity` (raw adapter/real-type
-  properties), the controller accepts PD/PD_DRP/PD_PPS at the previously
-  verified high-voltage boundary plus DCP/CDP/BrickID and HVDCP/QC2/QC3/QC3.5
-  at 5 V or their negotiated voltage, provided the firmware reports at least
-  1 A and 5 W capability.  Unknown and Type-C classes require 2 A and 12 W;
-  SDP and ACA are rejected. Without the identity attribute it keeps the legacy
-  PD-only ≥7 V rule.  The snapshot backend reports an active held unit as
-  held across attachment renumbering so the UI can still turn it off.
+  wired bypass using the firmware's property-9 `inhibit-charge` path.
+  A single holder verifies the sink, connection, input stability, battery
+  temperature, capacity, current and firmware ACK. A stable USB source may
+  qualify regardless of protocol, including at 5 V. The holder tolerates
+  short renegotiation (5 s grace), then rechecks the attachment. Persistent
+  loss or a battery safety trip releases the owned hold. The manual template
+  stays static; the CLI supports `sudo y900-charge on connected` and
+  `sudo y900-charge off`.
+- `usr/local/libexec/y900-charge-limit`, `etc/systemd/system/y900-charge-limit.service`:
+  at the applied Dux Battery → Protection limit (50–100%, default 100%)
+  request a verified hold on an eligible source. Charging resumes five
+  percentage points below the target. Raising the target above current
+  capacity releases an automatic hold. Manual holds take priority; manual
+  off suppresses immediate automatic re-entry. No firmware thresholds,
+  recharge, maintenance or input-current settings are changed. Without
+  adequate external power the firmware keeps control and may charge past
+  the target. `y900-charge-limit get` reports the configured percentage,
+  independently of the current bypass state.
 - `usr/local/libexec/y900-bypass-bar`, `etc/systemd/system/y900-bypass-bar.socket`,
   `etc/systemd/system/y900-bypass-bar@.service`, `usr/share/polkit-1/actions/org.y900.charging.policy`:
-  read-only charge snapshot socket + pkexec-gated on/off actions for the Dux
-  `powerUsagePlugin`. The socket is read-only (mode 0666); actions require the
-  active seat0 wayland desktop user (UID checked dynamically, not hardcoded).
-  `post_install` enables `y900-bypass-bar.socket`. The charge template unit
-  is static and never auto-enabled. Battery policy remains the stock firmware
-  policy: this package never writes charge-control thresholds or non-stock
-  maintenance/recharge values. Manual bypass uses only the same stock
-  property-9 `inhibit-charge` hold. Snapshot eligibility uses the same adapter
-  class/capability rules as the shell controller; without `lenovo_usb_identity`
-  it reports only the legacy PD path. Raw non-PD adapter classes do not require
-  UCSI online in the snapshot/controller; they still require the partner
-  lifetime, USB power supply online, and installed-capability checks.
-  The firmware has no separate Pump Express class; PE chargers that report
-  DCP/CDP/HVDCP are accepted by those classes' capability floors.
-  The kernel maintains the stock Lenovo property names/semantics as
-  `lenovo_charging_enable` (stock `charging_enable`, property 9),
-  `lenovo_input_suspend` (property 6 read-only), maintenance(10/11),
-  protection_setting(14/15) and recharge_setting(16); bypass continues to use
-  the stock property-9 hold (through `lenovo_charge_behaviour`) and never
-  writes `input_suspend` or charge-control thresholds.
+  read-only snapshot socket for Dux `powerUsagePlugin` and fixed polkit
+  actions for an active local desktop. Both the desktop and the automatic
+  service require a matching physical PM5 verification marker.
 - `.install` hook removes the obsolete `/etc/udev/hwdb.d/61-y900-nvt-pen.hwdb`
   and reloads udev/systemd after installing the charge rule.
 
 The `/etc/y900-bypass-pm5` marker is intentionally not created by the package.
 The helper returns `locked` until that marker matches the installed controller
 identity, so bypass cannot silently become available on an unverified image.
-The identity hash covers `y900-charge`/`hold-run`/`hold-release`/`common.sh`,
-the template unit and the udev rule; after installing a new package release
+The identity hash covers the driver build ID, charge controller, bar,
+limit service, hold template and udev rule; after installing a new package release
 (with changed controller files) the old marker intentionally fails closed and
 must be refreshed only after the required PM5 acceptance check.
-After the physical PM5 acceptance on a compatible TB522FU, create it once with:
+On a TB522FU check package integrity and `sudo y900-charge doctor`, then
+verify a bounded hold and its automatic release under load. Confirm both
+firmware ACKs, stable USB input, near-zero pack current while held, and no
+owner after release. Only if the controller stayed unchanged and passed
+that physical PM5 check, install the matching marker:
 
 ```sh
 sudo sh -c 'printf "lenovo-tb522fu:connected:%s\n" "$(/usr/local/libexec/y900-bypass-bar identity)" > /etc/y900-bypass-pm5'

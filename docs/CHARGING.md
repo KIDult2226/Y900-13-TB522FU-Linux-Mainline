@@ -1,4 +1,4 @@
-# Y900 charging and protocol-aware bypass route
+# Y900 charging, wired bypass and Dux protection
 
 This document records the adopted official Lenovo/Qualcomm charging route for
 Y900 / TB522FU and the boundary between firmware, kernel and userspace.
@@ -20,7 +20,7 @@ The complete stock Lenovo charging property surface is merged into the
 mainline `y900/loom10` branch (`drivers/power/supply/qcom_battmgr.c`):
 
 - `lenovo_usb_identity` (RO): raw `adapter7` / `real11` identities for
-  protocol-aware userspace policy; raw adapter values are normalised in the
+  diagnostics; raw adapter values are normalised in the
   battery/USB `usb_type` enum.
 - `lenovo_settings` (RO): snapshot of `chg_ctrl_en/start/end`, maintenance/
   maintenance20, protection/_eu, recharge_setting, iterm and charger_fv.
@@ -41,55 +41,89 @@ No custom charge-threshold helper or non-stock maintenance/recharge override
 is installed by default. Userspace does not write thresholds or maintenance/
 recharge values automatically.
 
-## 3. Userspace: protocol-aware manual bypass
+## 3. Wired bypass and the Dux charge limit
 
-`y900-porting-services` (current release `1.0.0-25`) provides `y900-charge`, the hold unit and the
-`y900-bypass-bar` socket/polkit backend. Public source lives in
-`packages/y900-porting-services/`; the prebuilt package is published in the public
-[`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) release (private `KIDult2226/y900-local-pkgs` is staging only). `1.0.0-25` includes `usb_input_limit()` in `common.sh` and `y900-bypass` so `PD_PPS` uses `max(input_current_limit, current_max)` when `input_current_limit` temporarily reports 200 mA:
+The source candidate `y900-porting-services 1.0.0-26` pairs with the Y900-aware
+Dux **Settings → Battery → Protection → Charge limit** control. The
+[older public package](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)
+is `1.0.0-25` and provides manual bypass only. Install matching packages through
+pacman; the tablet never builds them.
 
-- Bypass uses the stock property-9 hold (`lenovo_charge_behaviour` /
-  `lenovo_charging_enable`), with ownership and watchdog release.
-- Eligibility is protocol/capability aware via `lenovo_usb_identity`:
-  - `PD` / `PD_DRP` / `PD_PPS`: verified high-voltage boundary
-  - `DCP` / `CDP` / `BrickID`: supported raw classes
-  - `HVDCP` / `QC2` / `QC3` / `QC3.5`: supported at negotiated voltage
-  - unknown / Type-C: requires 2 A and 12 W
-  - `SDP` / `ACA`: rejected
-  - no `lenovo_usb_identity`: legacy PD-only fallback
-- `y900-porting-services` 1.0.0-14 lets the id-gated `y900-bypass reacquire`
-  path tolerate transient `USB_CURRENT_NOW=0` during PPS renegotiation
-  (fresh acquire remains strict `>0`), so a real hold can survive attachment
-  rebind.
-- Automatic full-charge bypass (`hold-auto` / `y900-charge-auto.service` /
-  `/etc/y900-charge-auto.conf`) was added experimentally in 1.0.0-13/14 and
-  **removed in 1.0.0-15 per user request**. There is no boot-time or
-  Full-triggered automatic hold; only explicit manual `y900-charge on`/UI
-  actions acquire the hold.
-- The manual template still never starts at boot or on plug-in by itself;
-  `/etc/y900-bypass-pm5` is created/refreshed only after physical PM5
-  acceptance and must match the installed controller identity.
+Select 50–100% and apply the change. The system service uses the **applied**
+limit even when the shell is closed. Its default is 100%. The display scaling
+and notification toggles do not affect charging. Check the policy with:
 
-## 4. Current status
+```sh
+/usr/local/libexec/y900-charge-limit get
+systemctl status y900-charge-limit.service
+sudo /usr/local/libexec/y900-bypass-bar status
+sudo y900-charge status
+```
 
-- CP516 captured the real Android-side event with `adsp_ulog` (boot 4079a65c):
-  `Input Current Limiting status=1` -> `lenovo_charge_pdo_monitor: pdos
-  changed` -> PE re-evaluates source caps and selects `selected_pos=6`
-  PPS 5 V/5 A `bPPSSelected=1` -> `Request PDO position change From 2 to 6,
-  bSinkPowerStandby=1` -> `USBIN Collapse at AICL 4100 mV`/UV interrupt ->
-  BHM `charging sts=0x6, EnableChargeLimit=0, doneSts=0` -> `PM request PDO
-  to 2 from 6` (9 V/3 A PDO#2 `bPPS=0`) -> recovery.  This occurred with
-  `chg_ctrl_en=0`; `en-chg-lmt=0` alone does not prevent the standby path.
-- Under matched high-load activity, `maintenance=0` did not eliminate the
-  loop (`7` `<7V` dips = `6T+1U`, `2` USB drops in 900 s); restoring stock
-  reproduced a `T` drop. Earlier zero-event runs were low-activity
-  artifacts.
-- The kernel default exposes the full stock property surface but does not
-  rewrite ADSP firmware policy. The experimental full-charge automatic hold
-  mitigation was removed in `1.0.0-15` per user request; only manual bypass
-  remains. Firmware-level root-cause fix remains pending (see
-  `ADSP-ROOT-CAUSE.md` and CP516).
-- S7 is not closed until a real firmware-level fix is available; S7 remains
-  partial.
-- Non-PD bypass code exists, but physical non-PD PM5 acceptance is **pending**
-  (no adapter/hardware validation yet).
+At or above the limit the service checks the current connection and requests
+an owned `inhibit-charge` hold. At 80%, for example, charging can resume at
+75%; at the default 100%, it can resume at 95%. Raising the applied limit
+above the current charge releases the automatic hold. A manual hold takes
+priority. Turning bypass off manually suppresses automatic re-entry for the
+current connection until unplug or the recovery threshold. A short power
+renegotiation can recreate the partner; the holder tolerates up to five
+seconds of loss and checks the new attachment before reacquiring.
+
+The charge limit is a **conditional bypass target**. A disconnected, unstable
+or unverified supply leaves the firmware in control; the battery may charge
+past the target. The service reads actual pack capacity and never programs
+the Lenovo start/end thresholds, protection values, recharge or input limits.
+The adapter continues supplying the board (`input_suspend=0`). There is no
+forced discharge to reach a lower limit.
+
+## 4. Eligibility and verification (TB522FU only)
+
+* The board must be the sink on a live USB power interval with an attached
+  Type-C partner. The controller verifies real input and battery telemetry
+  before a write. Temperature must be in [0,43) °C and charge at least 20%.
+  Both manual and automatic requests use the same supervised holder, firmware
+  acknowledgement and token-gated release. High load can require giving the
+  battery back to the firmware.
+* The protocol label no longer decides eligibility. A stable 5 V input,
+  including 5 V PD, a PC port or a source without a recognized adapter ID,
+  can qualify. Instantaneous watts at idle and firmware current ceilings do
+  not establish power headroom. Test the intended load. This applies to wired
+  USB input only.
+* `locked` means that local hardware acceptance is missing or stale.
+  `blocked` describes a power or battery condition. A package integrity
+  check alone cannot certify the controller on this board. The build ID of
+  `qcom_battmgr`, controller scripts, charger rules and units are part of
+  the identity; changes require another PM5 check. No package hook writes
+  `/etc/y900-bypass-pm5`.
+
+On a verified TB522FU with an eligible charger and no active hold, an
+administrator can test the newly installed controller **before** enabling
+the desktop and automatic policy. Check `pacman -Qkk y900-porting-services`,
+`sudo y900-charge doctor`, and the current snapshot. Use a supervised,
+timed `sudo y900-charge on 20` while observing `sudo y900-charge status`;
+confirm stable online input, `ack inhibit-charge input_suspend=0` and near-zero
+battery current under the intended workload. After expiry verify no owner
+and `ack auto input_suspend=0`. Stop if there are errors, disconnects,
+unexpected charge/discharge or a controller change. Record the tested
+identity only after acceptance, as described in the
+[package README](../packages/y900-porting-services/README.md). Confirm the
+snapshot again. At the default threshold a full battery can now enter
+automatic bypass immediately.
+
+## 5. Full-charge PPS observations
+
+The old Linux `i2c5` probe conflict was fixed separately. On a clean kernel
+the desktop still showed intermittent USB loss and a transition from Full
+to Discharging, followed by charging. A greeter-only CPU load did not
+reproduce the same pattern. The earlier firmware log contains a PPS request
+(`0x63037E14`: position 6, 8.94 V / 1 A), input limiting, voltage collapse
+and a return to a fixed 9 V PDO. The adapter type `[PD_PPS]` alone does not
+identify the active contract. Gaps in the log prevent assigning the first
+disconnect conclusively to a specific request or load.
+
+A controlled test of the stock protection setting at 100% produced
+`inhibit-charge` and no drops in 180 observations; after restoration there
+were three low-voltage observations in 120, one offline. The test did not
+establish any arbitrary threshold encoding. The userspace feature uses
+the existing reversible property-9 hold. The firmware issue and physical
+acceptance across other wired sources remain separate validation items.

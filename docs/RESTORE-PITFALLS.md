@@ -50,9 +50,9 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/y900-s2idle.conf
 | 插 PC 一插就关机 | UPower 默认临界动作是 `HybridSleep`，低电时触发挂起/休眠链失败 | 已补模板 `configs/y900/system/etc/UPower/UPower.conf.d/90-y900-lowbat.conf`（`CriticalPowerAction=Suspend`、`AllowRiskyCriticalPowerAction=true`）。截图中 `y900-lowbat-guard`（≤3% 且连续两次非充电才 poweroff）**不在公开仓库默认包内**；需要更强制兜底时请自行做测试后部署，或先保留 UPower 的 Suspend。 |
 | 一晚掉电 60%、挂起几秒就醒 | 系统进入 `deep` 而不是 `s2idle` | 已补模板 `configs/y900/system/etc/tmpfiles.d/y900-s2idle.conf`（`w /sys/power/mem_sleep - - - - s2idle`）。安装后执行 `sudo systemd-tmpfiles --create /etc/tmpfiles.d/y900-s2idle.conf`，用 `cat /sys/power/mem_sleep` 确认 `[s2idle]`；重启后再查一次。 |
 | 按电源键直接关机 | logind 默认 `HandlePowerKey=poweroff`；niri 侧 `XF86PowerOff` 绑定未生效或被 logind 抢走 | 已补模板 `configs/y900/system/etc/systemd/logind.conf.d/90-y900-power.conf`，与参考机一致：`HandlePowerKey/HandleSuspendKey/HandleLidSwitch/IdleAction=ignore`（由 niri 的 `XF86PowerOff` 绑定与 `y900-lid-accept` 接管；若不用 `y900-lid-accept` 可改 `HandleLidSwitch=suspend`）。`configs/y900/niri/config.kdl` 已有 `XF86PowerOff` → `tb522fu-media-key` 绑定；需要 `dux-lenovo-extras` 安装 `~/.local/libexec/tb522fu-media-key`。装好后 `systemctl daemon-reload` 或重启 logind。 |
-| 充到 80% 后仍继续充（79%→83%） | ADSP 固件的 `PD_PPS` 满电再协商循环；属固件层问题（S7 未闭合） | `docs/CHARGING.md` 已说明：不要把 80 设为阈值，保持 70/100；实验性自动满电旁路已在 `y900-porting-services 1.0.0-15` 移除，公开包不提供。80% 自动旁路属于用户本地扩展，固件根因仍待修。 |
-| 旁路按钮显示 `locked`/`充电控制器版本不匹配` | `/etc/y900-bypass-pm5` 缺失，或升级后 controller identity 变化（marker 覆盖的脚本/unit 改变） | `packages/y900-porting-services/README.md` 和 `docs/CHARGING.md` 已有说明：marker 不随包自动创建/刷新。按文档在确认物理 PM5 验收后重建：`sudo sh -c 'printf "lenovo-tb522fu:connected:%s\\n" "$(/usr/local/libexec/y900-bypass-bar identity)" > /etc/y900-bypass-pm5'`，再 `chown root:root`、`chmod 0644`。 |
-| 旁路点击无反应、显示 `blocked`/`供电余量不足` | 在 `PD_PPS` 直充时 `input_current_limit` 只报 200 mA，而 `current_max` 仍是真实上限 | `y900-porting-services 1.0.0-25`（已随 `y900-device-support-20261230` 发布并在参考机验证）已在 `common.sh` 加入 `usb_input_limit()`（取正数的 `input_current_limit` 与 `current_max` 较大值），并用于 `y900-bypass` 与 `common.sh` 的 `charger_ready()`。如果 `current_max` 也不足，属于固件/适配器能力问题，不应绕过能力检查。 |
+| 充电超过 Dux 设定值 | 旧版本只设置通用 sysfs 属性，Y900 的旁路服务也可能尚未就绪 | 使用配套 Dux 和 1.0.0-26 候选后，在保护页应用上限，以 `/usr/local/libexec/y900-charge-limit get` 核对。默认 100%，回差 5 个百分点；输入不稳或验收未通过时仍由固件控制。 |
+| 旁路显示 `locked` | 控制器或驱动更新后，PM5 实机验收记录缺失或失效 | 对照 `sudo /usr/local/libexec/y900-bypass-bar identity` 与 `/etc/y900-bypass-pm5`。按 [充电说明](CHARGING.md) 重新验收后再登记。 |
+| 旁路显示 `blocked` | 输入不稳、电池仍在放电或其它供电保护条件未满足 | 查看 `sudo /usr/local/libexec/y900-bypass-bar status` 的原因；核对 USB 在线、受电角色、电压、电池电流和温度。候选按实际负载判断，支持合格的 5 V 电源。 |
 
 ## 3. 音频、相机、NPU、传感器
 
@@ -103,6 +103,6 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/y900-s2idle.conf
 - 手写笔吸附充电与 `tb522fu_stylus` 读数：未实测。
 - SD 卡热插、USB OTG/DP 外屏：未实测。
 - s2idle 整晚续航、麦克风增益/多麦标定、s2idle 后音频：待验收。
-- `PD_PPS` 超过 80% 的满电再协商：固件层根因未修，当前只保留手动旁路，实验自动旁路已移除；不要设置 80% 充电上限。
+- 满电 PPS 重新协商：固件根因待查；新候选给已验收的 Y900 提供到达所设上限后进入旁路的策略。
 - `tb522fu-hexagonrpcd-resume`：模板已补，真实挂起/恢复仍需在带私有 SSC 组件的机器上验证。
 - `dux-shell-touch` 与上游 2.2.2 的差异：由 Dux fork 的本地补丁保持，待上游 rebase；公开 `y900-porting` 不复制 Dux QML 源码。
