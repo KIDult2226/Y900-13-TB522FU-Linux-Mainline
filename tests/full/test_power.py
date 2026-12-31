@@ -30,7 +30,7 @@ class PowerPolicyTests(unittest.TestCase):
         recipe = REPO / "packages/power-profiles-daemon"
         pkgbuild = (recipe / "PKGBUILD").read_text()
         self.assertIn("pkgver=0.30", pkgbuild)
-        self.assertIn("pkgrel=16", pkgbuild)
+        self.assertIn("pkgrel=18", pkgbuild)
         self.assertIn("0010-y900-balanced-ipa-tuning.patch", pkgbuild)
         self.assertIn("90-y900-power.conf", pkgbuild)
         self.assertTrue((recipe / "0010-y900-balanced-ipa-tuning.patch").is_file())
