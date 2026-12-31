@@ -12,7 +12,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 KIT = HERE.parents[1]
-SIZE = 16 * 1024**3
+SIZE = 32 * 1024**3
 ROOT = "rootfs.ext4.zst"
 BOOT = "boot_b.img"
 FW = "usr/lib/firmware"
