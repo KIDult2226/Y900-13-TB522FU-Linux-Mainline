@@ -14,7 +14,7 @@
 - `etc/modprobe.d/90-y900-ath12k.conf`、`usr/lib/systemd/system-sleep/00-y900-ath12k-wowlan-disable`：关闭 `ath12k` WoWLAN，并在休眠前清空运行时配置，避开 WCN7850 长睡后 MHI SYS ERROR（见 [KNOWN-ISSUES.md](../../../docs/KNOWN-ISSUES.md)）。
 - `etc/modprobe.d/{90-y900-cam-icp.conf,tb522fu-panel-retained.conf,v4l2loopback.conf}`：IPE、面板保电（`keep_panel_on=1`）和 v4l2loopback 参数。
 - `etc/udev/rules.d/90-tb522fu-stylus-notify.rules`、`usr/local/libexec/tb522fu-stylus-notify`、`usr/local/bin/pen-charge-status`：磁吸手写笔插拔与充电通知，直接读 `/sys/class/power_supply/tb522fu_stylus` 与模块参数。
-- `usr/local/libexec/y900-zram-setup`、`etc/systemd/system/zram-swap.service`、`etc/sysctl.d/90-y900-zram.conf`：按 `MemTotal` 自适应设置 ZRAM（50%，1 GiB–8 GiB）和 `vm.min_free_kbytes`（32 MiB–64 MiB），8+128、12+256、16+512 通用。以上脚本与 unit 均由公开包 `y900-porting-services 1.0.0-25` 安装（升级时自动清掉旧 `61-y900-nvt-pen.hwdb`）。
+- `usr/local/libexec/y900-zram-setup`、`etc/systemd/system/zram-swap.service`、`etc/sysctl.d/90-y900-zram.conf`：按 `MemTotal` 自适应设置 ZRAM（50%，1 GiB–8 GiB）和 `vm.min_free_kbytes`（32 MiB–64 MiB），8+128、12+256、16+512 通用。以上脚本与 unit 均由公开包 `y900-porting-services 1.0.0-26` 安装（升级时自动清掉旧 `61-y900-nvt-pen.hwdb`）。
 - `etc/power-profiles-daemon.conf.d/90-y900-power.conf.example`：PPD 0.30-15 实机参数示例（放 `/etc/power-profiles-daemon.conf.d/90-y900-power.conf` 后重启 `power-profiles-daemon`）。包源码在 `packages/power-profiles-daemon/`，预编译包在公开 `y900-device-support-20261230` release。
 - `etc/greetd/config.toml.example`、`etc/greetd/niri/{config.kdl,dms.kdl}`、`etc/greetd/niri_overrides.kdl`：Dux greeter 配置；配合公开包 `dux-greeter-git`（或上游 `dux-greeter`）和 [REPRODUCE.md 2.8.1](../../../docs/REPRODUCE.md) 安装。
 - `etc/systemd/system/greetd.service.d/{80-tb522fu-upower,85-tb522fu-drm,90-y900-handoff}.conf`：greeter 等待 UPower 与 MSM DRM，并在启动前校验 handoff（需配套 `usr/local/lib/y900-handoff/guard` 和 `etc/pacman.d/hooks/95-y900-handoff.hook`）。
@@ -32,6 +32,6 @@
 - `etc/pacman.d/hooks/wps-gpu.hook`、`wps-gpu/`：WPS Office Adreno Skia-EGL 应急修复脚本；正式 `wps-office-cn`（pkgrel 2+）是第三方闭源软件 repack，留在私有 `y900-local-pkgs` 维护。
 - `wps-office-cn/`：早期 `pkgrel=1` 参考副本，不含 `.deb`，不是当前配方。
 - `dux-handwriting/`：Zinnia 中文手写识别 D-Bus 服务源码参考（空闲 120 秒退出释放内存）；正式配方在 `packages/dux-handwriting/`，预编译包随公开 `y900-device-support-20261230` release 分发。
-- `porting-services/`：历史参考目录；正式配方在 `packages/y900-porting-services/`（`1.0.0-25`），公开安装直接从 `y900-device-support-20261230` 安装 `.pkg.tar.zst`。
+- `porting-services/`：历史参考目录；正式配方在 `packages/y900-porting-services/`（`1.0.0-26`），公开安装直接从 `y900-device-support-20261230` 安装 `.pkg.tar.zst`。
 
 `scx_lavd` 调度管理器的配方在 `packages/scx-scheds-y900/`，默认不自动启用，需要时手动 `sudo systemctl enable --now y900-scx-lavd-manager`。

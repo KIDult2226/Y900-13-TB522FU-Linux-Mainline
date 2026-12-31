@@ -381,7 +381,7 @@ mkdir -p ~/.config/dms/plugins/powerUsagePlugin
 cp -a ~/Y900/repos/y900-porting/configs/y900/dms/plugins/powerUsagePlugin/. \
   ~/.config/dms/plugins/powerUsagePlugin/
 sudo systemctl enable --now y900-bypass-bar.socket
-# 1.0.0-26 候选：配合新版 Dux 的“电池 → 保护 → 充电上限”，默认 100%。
+# 1.0.0-26：配合新版 Dux 的“电池 → 保护 → 充电上限”，默认 100%。
 # 使用前按 docs/CHARGING.md 完成 PM5 实机验收和版本核对，未通过时保持锁定。
 # 依据实际有线输入和电池电流决定能否旁路；供电不足时仍由固件决定充电。
 # 旧的 1.0.0-25 发布包只提供手动旁路。

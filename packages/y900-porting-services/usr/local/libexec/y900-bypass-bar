@@ -16,7 +16,6 @@ USB = POWER / 'qcom-battmgr-usb'
 BAT = POWER / 'qcom-battmgr-bat'
 TYPEC = Path('/sys/class/typec/port0')
 PARTNER = TYPEC.with_name('port0-partner')
-PORT = POWER / 'ucsi-source-psy-pmic_glink.ucsi.01'
 GLINK = Path('/sys/bus/auxiliary/devices/pmic_glink.power-supply.0')
 MODULE = Path('/sys/module/qcom_battmgr')
 STATE = Path('/run/y900-charge/active')
@@ -28,14 +27,8 @@ ATTACHMENT = r'[1-9][0-9]{0,19}-[0-9a-f]{32}'
 CTL = '/usr/local/bin/y900-charge'
 LIB = Path('/usr/local/libexec/y900-charge')
 ENV = {'PATH': '/usr/bin', 'LANG': 'C', 'SYSTEMD_COLORS': '0'}
-PD = {'PD', 'PD_PPS', 'PD_DRP'}
-# Raw Lenovo adapter types from USB property 7.  DCP/CDP/BrickID and
-# HVDCP/QC2/QC3/QC3.5 are recognised charging sources at their negotiated
-# voltage; PD/PD_DRP/PD_PPS keep the verified high-voltage rule.  SDP and
-# ACA are rejected; Unknown and Type-C need a larger capability floor.
-ADAPTER_PD = {6, 7, 8}
-ADAPTER_FAST = {2, 3, 9, 128, 129, 130}
-ADAPTER_STRONG = {0, 5}
+MIN_VBUS_UV = 4_500_000
+MAX_BATTERY_DISCHARGE_UA = 150_000
 
 
 def read(path):
@@ -52,6 +45,9 @@ def identity():
         raise ValueError('unexpected controller layout')
     digest = hashlib.sha256(os.uname().release.encode('ascii'))
     for path in [MODULE / 'notes/.note.gnu.build-id', Path(UNIT), Path(CTL),
+                 Path('/usr/local/libexec/y900-bypass-bar'),
+                 Path('/usr/local/libexec/y900-charge-limit'),
+                 Path('/etc/systemd/system/y900-charge-limit.service'),
                  Path('/etc/udev/rules.d/90-y900-charge.rules'),
                  LIB / 'common.sh', LIB / 'hold-run', LIB / 'hold-release',
                  LIB / 'release-owned.sh', LIB / 'y900-bypass']:
@@ -121,86 +117,24 @@ def status(state, reason, action='', deadline=0):
     return dict(state=state, reason=reason, action=action, deadline=deadline)
 
 
-def adapter_identity():
-    try:
-        text = read(GLINK / 'lenovo_usb_identity')
-    except OSError:
-        return None
-    match = re.fullmatch(r'adapter7=([0-9]+) real11=([0-9]+)', text)
-    if not match:
-        return None
-    adapter7, real11 = int(match.group(1)), int(match.group(2))
-    return adapter7 if adapter7 else real11
-
-
-def adapter_limit():
-    for name in ('input_current_limit', 'current_max'):
-        try:
-            value = int(read(USB / name))
-        except (OSError, ValueError):
-            continue
-        if value > 0:
-            return value
-    return 0
-
-
-def input_issue(raw, usb, port, sink, mode, partner_pd, voltage, current, limit,
-                status, pack):
+def input_issue(sink, voltage, status, pack):
     if not sink:
         return '等待 USB-C 端口成为受电端'
-    if status not in ('Charging', 'Full', 'Not charging') or pack > 150_000:
+    if status not in ('Charging', 'Full', 'Not charging') or pack > MAX_BATTERY_DISCHARGE_UA:
         return '电池仍在放电或状态异常'
-    if current <= 0 or voltage <= 0:
-        return '等待适配器输入稳定'
-    if raw is None:
-        # Older driver without lenovo_usb_identity: keep the verified
-        # PD-only high-voltage rule (a computer cable also advertises PD).
-        if not (mode == 'usb_power_delivery' and partner_pd and port in PD):
-            return '等待 USB-C 端口完成 PD 协商'
-        if voltage < 7_000_000:
-            return '端口已协商 PD，请使用提供 9 V 或更高电压的充电器'
-        if usb != 'SDP' and usb not in PD:
-            return '等待适配器输入稳定'
-    else:
-        if raw not in ADAPTER_PD | ADAPTER_FAST | ADAPTER_STRONG:
-            return '该充电器协议不支持旁路'
-        if limit <= 0 or voltage < 4_500_000:
-            return '充电器未确认足够的供电能力'
-        if raw in ADAPTER_PD:
-            if voltage < 7_000_000:
-                return '端口已协商 PD，请使用提供 9 V 或更高电压的充电器'
-            if limit < 1_000_000 or voltage * limit < 5_000_000_000_000:
-                return '充电器供电余量不足'
-        elif raw in ADAPTER_STRONG:
-            if limit < 2_000_000 or voltage * limit < 12_000_000_000_000:
-                return '充电器供电余量不足'
-        elif limit < 1_000_000 or voltage * limit < 5_000_000_000_000:
-            return '充电器供电余量不足'
-    # During direct fast charging USB_CURRENT_NOW can cover only the
-    # auxiliary path. A charging pack independently proves energy input.
-    if voltage * current <= 10**12 and not (status == 'Charging' and pack < -150_000):
-        return '等待适配器提供足够功率'
+    # Protocol/type, advertised current limits and instantaneous watts do not
+    # establish that this cable can carry the board. A stable >=4.5 V input
+    # is admitted; the controller then verifies multiple voltage and pack
+    # current samples, including sustained discharge and voltage-drop guards.
+    if voltage < MIN_VBUS_UV:
+        return '输入电压低于 4.5 V，等待供电稳定'
     return ''
 
 
 def supply(ino):
-    raw = adapter_identity()
-    if raw is None:
-        # Legacy driver: the verified PD path is the only supported mode.
-        usb_type = selected(USB / 'usb_type')
-        port_type = selected(PORT / 'usb_type')
-        mode = read(TYPEC / 'power_operation_mode')
-        partner_pd = read(PARTNER / 'supports_usb_power_delivery') == 'yes'
-    else:
-        # Raw Lenovo adapter identity already carries the protocol class;
-        # non-PD partners may not expose usable PD/UCSI type fields.
-        usb_type = port_type = mode = ''
-        partner_pd = False
     issue = input_issue(
-        raw, usb_type, port_type,
-        selected(TYPEC / 'power_role') == 'sink', mode, partner_pd,
-        int(read(USB / 'voltage_now')), int(read(USB / 'current_now')),
-        adapter_limit(),
+        selected(TYPEC / 'power_role') == 'sink',
+        int(read(USB / 'voltage_now')),
         read(BAT / 'status'), int(read(BAT / 'current_now')))
     if issue:
         return issue
@@ -210,11 +144,6 @@ def supply(ino):
         return '电池温度须在 0 至 43°C 之间（不含 43°C）'
     if read(USB / 'online') != '1' or PARTNER.stat().st_ino != ino:
         return '供电连接已变更，正在重新确认'
-    # UCSI reports the PD contract; raw non-PD charger classes may keep it
-    # offline while the firmware still validates adapter identity and input.
-    if raw is None or raw in ADAPTER_PD:
-        if read(PORT / 'online') not in ('1', '2'):
-            return '供电连接已变更，正在重新确认'
     return ''
 
 
@@ -251,9 +180,21 @@ def eligibility(issue, verified):
     return status('ready', '充电器已连接，拔线后自动关闭', 'on')
 
 
+def verified_board():
+    try:
+        if read(Path('/etc/tb522fu/board')) == 'lenovo-tb522fu':
+            return True
+    except OSError:
+        pass
+    try:
+        return 'board=lenovo-tb522fu' in read(Path('/etc/y900-arch-root')).splitlines()
+    except OSError:
+        return False
+
+
 def snapshot():
     try:
-        if ('board=lenovo-tb522fu' not in read(Path('/etc/y900-arch-root')).splitlines()
+        if (not verified_board()
                 or read(MODULE / 'initstate') != 'live' or not os.access(CTL, os.X_OK)):
             return status('offline', '未找到匹配的 Y900 驱动或充电控制服务')
         owner = ownership()

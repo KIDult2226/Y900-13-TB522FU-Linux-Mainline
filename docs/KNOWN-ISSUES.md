@@ -10,7 +10,7 @@
 - **根因**：休眠时若 `wiphy.wowlan_config` 非空，`ath12k` 走 `ath12k_wow_op_suspend` 保留 WoW；该卡在 SM8750 上无法靠 WoWLAN 魔术包唤醒，长时间休眠后固件 RAMDUMP。恢复失败时 `ath12k_core_restart()` 没调 `complete(&ab->restart_completed)`，下一次 `resume` 在 `ath12k_hif_power_up()` 失败后仍会等满 20 秒。
 - **修复与规避**：
   - 内核 `KIDult2226/linux` `y900/loom10` 提交 `ffd85b64a`：新增 `ath12k.wowlan_enable` 参数（设为 `0` 时拒绝 WoWLAN 并回退普通挂起），并在 power-up/recovery 失败时立即 complete `restart_completed`。
-  - `y900-porting-services`（公开 release 现为 `1.0.0-25`）和内核 release 的 userspace tar 都包含 `/etc/modprobe.d/90-y900-ath12k.conf`（`options ath12k wowlan_enable=0`）与 `/usr/lib/systemd/system-sleep/00-y900-ath12k-wowlan-disable`（挂起前清空运行时 WoWLAN 配置的兜底钩子）。
+  - `y900-porting-services`（公开 release 现为 `1.0.0-26`）和内核 release 的 userspace tar 都包含 `/etc/modprobe.d/90-y900-ath12k.conf`（`options ath12k wowlan_enable=0`）与 `/usr/lib/systemd/system-sleep/00-y900-ath12k-wowlan-disable`（挂起前清空运行时 WoWLAN 配置的兜底钩子）。
   - 日常保持 WoWLAN 关闭；如需临时试验，可写 `/sys/module/ath12k/parameters/wowlan_enable=1` 并重载模块。
 - **验收命令**：
 

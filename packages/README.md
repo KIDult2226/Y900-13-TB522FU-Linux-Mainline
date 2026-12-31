@@ -6,7 +6,7 @@
 
 | 包 / 目录 | 内容 | 公开 release 资产 |
 |---|---|---|
-| `y900-porting-services/` | 手写笔 UPower/udev 通知、`pen-charge-status`、自适应 ZRAM、有线旁路与 Dux 上限策略（1.0.0-26 候选，旧版仅手动）、键盘灯/侧键/SD 挂载等 unit | `y900-porting-services-1.0.0-25-aarch64.pkg.tar.zst` |
+| `y900-porting-services/` | 手写笔 UPower/udev 通知、`pen-charge-status`、自适应 ZRAM、有线旁路与 Dux 上限策略（1.0.0-26，含供电稳定性旁路与 Dux 充电上限）、键盘灯/侧键/SD 挂载等 unit | `y900-porting-services-1.0.0-26-aarch64.pkg.tar.zst` |
 | `y900-fd-3a/` | IFE980 FD 3A/标定 helper、`ife980-fd-hw` 相机 provider（`0.1.11` 改为按 `/sys/class/video4linux` 名称查 `qcom-jpeg-enc`）、FD 默认 modprobe/broker drop-in、三摄 smoke 脚本 | `y900-fd-3a-0.1.11-1-aarch64.pkg.tar.zst` |
 | `y900-ipe-3a/` | Qualcomm IPE 常驻预览与全分辨率 still（`0.3.8-1`：动态预览 `VBLANK`、拍照长曝光降增益、高 ISO IQ、`P2_TUNING=1`/`EEPROM=1` 默认开启、opt-in `DYN_ANR142=0`、`TF241=0`、`STOCK_3A=0`）；安装后启用 Mode1，`disable-preview` 回退 FD 并记住 opt-out | `y900-ipe-3a-0.3.8-1-aarch64.pkg.tar.zst` |
 | `dux-camera/` | Dux 原生相机、异步 broker、Iris 录像、qcom-jenc 拍照；源码已公开于 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e`）；r47 增加 Meishe NV21 4 字节对齐防御（参考机已装并实拍验证） | `dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst` |
@@ -17,7 +17,7 @@
 | `v4l2loopback-y900/` | Y900 sysfs/WeMeet 修补 `v4l2loopback 0.15.4`（`manual`，`this_module=0x500`，绑定 `7.4.0-rc7-tb522fu-loom10` #190 ABI；换内核须同树重建） | `v4l2loopback-y900-0.15.4-4-aarch64.pkg.tar.zst` |
 | `tb522fu-desktop-policy/` | 升级/ABI 策略与 `/etc/pacman.d/tb522fu.conf`（`20261230-1` 已解除 Mesa 三包 `IgnorePkg`） | `tb522fu-desktop-policy-20261230-1-aarch64.pkg.tar.zst` |
 | `scx-scheds-y900/` | 重打包 ALARM `scx-scheds` 的 `scx_lavd` + `y900-scx-lavd-manager`（可选启用，默认回退 EEVDF） | `scx-scheds-y900-1.1.5-2-aarch64.pkg.tar.zst` |
-| `y900-plymouth-theme/` | Connect-Arch Plymouth 开机主题（3840×2560 `DeviceScale=2`，240 帧 + 原厂联想底标） | `y900-plymouth-theme-1.0.0-1-aarch64.pkg.tar.zst` |
+| `y900-plymouth-theme/` | Connect-Arch Plymouth 开机主题（3840×2560 原生 1:1 帧，DeviceScale=1，含 1.0.1 图形启动修复） | `y900-plymouth-theme-1.0.2-1-aarch64.pkg.tar.zst` |
 | `gaze-y900/` | Gaze 0.6.2 Y900：完整源码快照、从源码编译的 `pam_gaze_hwkm.c` 及服务 drop-in | `gaze-y900-0.6.2-6-aarch64.pkg.tar.zst` |
 | `gaze-y900-camera-gui/` | Y900 相机选择器与前摄镜像修正（`gui.patch` + 完整源码） | `gaze-y900-camera-gui-0.6.2-6-aarch64.pkg.tar.zst` |
 | `tb522fu-camera-isp/` | libcamera 0.7.2 软 ISP（OV13B10/SC820ACS/OV02B10 helper，全部补丁公开） | `tb522fu-camera-isp-0.7.2-8-aarch64.pkg.tar.zst` |

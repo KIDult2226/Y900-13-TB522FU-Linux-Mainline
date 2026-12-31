@@ -14,15 +14,15 @@
 
 ## 1. 桌面栈（`[y900]`，`desktop-env-forks`）
 
-`desktop-env-forks/stacks/desktop.json` 是 `[y900]` 的唯一 pin 源（`main` 当前 `9f47a6c`，已补齐 `dux-plugin-virtualkeyboard` 的 `provides`/`conflicts=(dux-imefocus)`；最新二进制 release [`desktop-2026.12.30.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.30.1)，对应 `fbbc79b9`，同时含 `aarch64` 和 `x86_64` 包与 `y900.db`）。`fbbc79b9` 把 `niri-dux-touch` 与 `dux-shell-touch` 的版本号改回上游基线加 git 提交格式（源码 commit 不变）。
+`desktop-env-forks/stacks/desktop.json` 是 `[y900]` 的唯一 pin 源（`main` 当前 `2b84252`，已补齐 `dux-plugin-virtualkeyboard` 的 `provides`/`conflicts=(dux-imefocus)`；最新二进制 release [`desktop-2026.12.31.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.31.1)，对应 niri `92b29e3e`、Dux Shell `d20b9a06`、qml-common `8ce0ac1`、dux-files `305119a`，同时含 `aarch64` 和 `x86_64` 包与 `y900.db`）。`fbbc79b9` 起 `niri-dux-touch` 与 `dux-shell-touch` 使用上游基线加 git 提交格式。
 
 | 组件 | 源仓库 | 栈 pin（`stacks/desktop.json`） | 包名 | 更新方式 |
 |---|---|---|---|---|
-| niri | `KIDult2226/niri` | `72c39ac9` | `niri-dux-touch` | 改 pin 后手动 `build-all.yml`（`arch=both|arm64`，传 `release_tag`）；板端 `pacman -Syu` 从 `[y900]` 更新 |
-| Dux Shell | `KIDult2226/DankMaterialShell` | `49f5f0c2` | `dux-shell-touch` | 同上（Dux Shell v2.3-beta 基线） |
-| Dux Files | `KIDult2226/dux-files` | `e98b15ae` | `dux-files-touch` | 同上 |
-| Dux qml-common | `KIDult2226/dux-qml-common` | `9526abe9`（repo `main` `dbb2d971`） | 随 Dux Shell/Files 内嵌 | 同上 |
-| Dux Qt Runtime | `KIDult2226/dux-qt-runtime` | `2075c2b1`（repo `main` `ad111ecd`，已合入 HDR FP16） | `dux-qt-runtime-git` | 同上 |
+| niri | `KIDult2226/niri` | `92b29e3e` | `niri-dux-touch` | 改 pin 后手动 `build-all.yml`（`arch=both|arm64`，传 `release_tag`）；板端 `pacman -Syu` 从 `[y900]` 更新 |
+| Dux Shell | `KIDult2226/DankMaterialShell` | `d20b9a06` | `dux-shell-touch` | 同上（Dux Shell v2.3-beta 基线） |
+| Dux Files | `KIDult2226/dux-files` | `305119aa` | `dux-files-touch` | 同上 |
+| Dux qml-common | `KIDult2226/dux-qml-common` | `8ce0ac1`（repo `main` `8ce0ac1`） | 随 Dux Shell/Files 内嵌 | 同上 |
+| Dux Qt Runtime | `KIDult2226/dux-qt-runtime` | `2075c2b1`（repo `main` `ca06094`，已合入 HDR FP16，栈保持已验证的 `2075c2b1`） | `dux-qt-runtime-git` | 同上 |
 | Quickshell | `quickshell-mirror/quickshell` | `9b0f339b` | `quickshell-git` | 上游 pin；随桌面栈构建 |
 | Dux Zones | `KIDult2226/dux-zones` | `8c16a423`（repo `main` `07d805e8`） | `dux-plugin-zones` | 同上 |
 | Dux 虚拟键盘 | `KIDult2226/dux-virtualkeyboard` | `b4a8e78b` | `dux-plugin-virtualkeyboard` | 含隐藏后重开修复（首次打开才建 board）与空格滑移光标 |
@@ -56,7 +56,7 @@
 | `dux-camera` | 公开仓库 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e4`）与 `packages/dux-camera/` | 刷新源码包并 bump pkgver | 预编译包 `0.1.0.r47.g8cf420e-1` 已随 `y900-device-support-20261230` 发布并在参考机安装验证 |
 | `mark-shot-dux` | `KIDult2226/mark-shot` fork `main` | 更新 `build-inputs` 源包后 GitHub-hosted 构建 | VAAPI H.264/GIF/尺寸回退修复（板端冻结装 `0.2.9.r433.g2763594c-2`） |
 | `cmb-firmbank` | `build: "manual"`；app tar 只在平板缓存 | 平板已有包保留不重编 | 需内核 `CONFIG_HIDRAW=y`；无后台服务 |
-| `dux-handwriting`、`dux-imefocus`、`y900-porting-services` | 公开目录 `packages/` 内 vendored 源码与脚本 | 改配方目录并 bump pkgrel；预编译包随 `y900-device-support-20261230` 发布 | `dux-handwriting` 已改 `bsdtar` 解压；`y900-porting-services 1.0.0-25` 已包含 `usb_input_limit()`；独立 `dux-imefocus 1.0.2-1` 已同步 `wayland_v2` 补丁并设为 `manual` + `conflicts=(dux-plugin-virtualkeyboard)`，不在默认公开 bundle |
+| `dux-handwriting`、`dux-imefocus`、`y900-porting-services` | 公开目录 `packages/` 内 vendored 源码与脚本 | 改配方目录并 bump pkgrel；预编译包随 `y900-device-support-20261230` 发布 | `dux-handwriting` 已改 `bsdtar` 解压；`y900-porting-services 1.0.0-26` 已包含 `usb_input_limit()`、供电稳定性旁路与 Dux 充电上限；独立 `dux-imefocus 1.0.2-1` 已同步 `wayland_v2` 补丁并设为 `manual` + `conflicts=(dux-plugin-virtualkeyboard)`，不在默认公开 bundle |
 | `v4l2loopback-y900` | 公开目录 `packages/v4l2loopback-y900/`（`0.15.4-4`，`this_module=0x500`） | 内核更新后同树重建并更新配方 | `build: manual`；预编译包已随 `y900-device-support-20261230` 发布 |
 | `tb522fu-camera-isp`、`gaze-y900`、`gaze-y900-camera-gui` | 公开 `packages/` 与 `y900-device-support-20261230` | 改源码/patch 后工作站或 GitHub-hosted arm64 构建 | Gaze 密码会话与 Dux 锁屏（UID 1001）；PAM 模块从公开源码编译 |
 

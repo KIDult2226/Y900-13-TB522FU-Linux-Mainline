@@ -2,7 +2,7 @@
 # Local Y900/AArch64 porting helper services.
 pkgname=y900-porting-services
 pkgver=1.0.0
-pkgrel=25
+pkgrel=26
 pkgdesc='Y900 porting helper services, scripts and systemd units (incl. ath12k WoWLAN, stylus, adaptive zram, charge bypass and scheduler/power tuning)'
 arch=('aarch64')
 license=('custom')

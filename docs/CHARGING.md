@@ -43,11 +43,10 @@ recharge values automatically.
 
 ## 3. Wired bypass and the Dux charge limit
 
-The source candidate `y900-porting-services 1.0.0-26` pairs with the Y900-aware
-Dux **Settings → Battery → Protection → Charge limit** control. The
-[older public package](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)
-is `1.0.0-25` and provides manual bypass only. Install matching packages through
-pacman; the tablet never builds them.
+The public `y900-porting-services 1.0.0-26` pairs with the Y900-aware
+Dux **Settings → Battery → Protection → Charge limit** control. The previous
+`1.0.0-25` package provided manual bypass only. Install matching packages
+through pacman; the tablet never builds them.
 
 Select 50–100% and apply the change. The system service uses the **applied**
 limit even when the shell is closed. Its default is 100%. The display scaling

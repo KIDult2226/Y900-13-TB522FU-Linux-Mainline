@@ -1,12 +1,29 @@
 pre_upgrade() {
-	# Stop the removed automatic service and release any auto-owned hold
-	# before its files are replaced.  Manual holds are left untouched.
+	# Stop automatic policy services before replacing their code.  The
+	# current policy service releases only the automatic hold whose exact
+	# ID and unit it owns; manual holds are left untouched.
+	systemctl disable --now y900-charge-limit.service >/dev/null 2>&1 || true
+	systemctl disable --now y900-charge-auto.service >/dev/null 2>&1 || true
 	systemctl disable --now y900-adsp-charger-guard.service y900-adsp-charger-guard-recheck.timer y900-adsp-charger-guard-recheck.service >/dev/null 2>&1 || true
 	rm -f /etc/systemd/system/multi-user.target.wants/y900-adsp-charger-guard.service /etc/systemd/system/timers.target.wants/y900-adsp-charger-guard-recheck.timer
-	if [ -f /run/y900-charge/auto-owned ] && [ -x /usr/local/bin/y900-charge ]; then
-		Y900_CHARGE_AUTO_RELEASE=1 /usr/local/bin/y900-charge off >/dev/null 2>&1 || true
+	if [ -f /run/y900-charge/auto-owned ]; then
+		if grep -qx 'version=1' /run/y900-charge/auto-owned 2>/dev/null; then
+			# Current ownership marker: release via the exact ID+unit cleanup.  If
+			# that fails, preserve the marker for the new policy service instead of
+			# deleting ownership or releasing an unrelated hold.
+			if [ -x /usr/local/bin/y900-charge ]; then
+				if ! /usr/local/bin/y900-charge auto-cleanup >/dev/null 2>&1; then
+					echo 'warning: automatic hold cleanup deferred to y900-charge-limit.service' >&2
+				fi
+			fi
+		else
+			# Legacy <=1.0.0-14 automatic hold state.  Its old controller
+			# understands Y900_CHARGE_AUTO_RELEASE and does not latch manual off.
+			if [ -x /usr/local/bin/y900-charge ]; then
+				Y900_CHARGE_AUTO_RELEASE=1 /usr/local/bin/y900-charge off >/dev/null 2>&1 || true
+			fi
+		fi
 	fi
-	systemctl disable --now y900-charge-auto.service >/dev/null 2>&1 || true
 }
 
 post_install() {
@@ -18,7 +35,19 @@ post_install() {
 	# stale unit/config/runtime state left by 1.0.0-13/14 upgrades.
 	systemctl disable --now y900-charge-auto.service >/dev/null 2>&1 || true
 	rm -f /etc/y900-charge-auto.conf /etc/y900-charge-auto.conf.pacsave
-	rm -f /run/y900-charge/auto-owned /run/y900-charge/auto-suppressed /run/y900-charge/auto-latched
+	rm -f /run/y900-charge/auto-latched
+	# Preserve automatic ownership/suppression markers across upgrades. They
+	# are released or cleared only by the policy service itself; manual-off
+	# suppression must survive a package upgrade.
+	# The new service is independent of the obsolete full-charge policy above.
+	# It remains active without a PM5 marker but will not acquire a hold until
+	# bar status proves ready admission and the current attachment.
+	systemctl daemon-reload >/dev/null 2>&1 || true
+	if systemctl enable --now y900-charge-limit.service >/dev/null 2>&1; then
+		:
+	else
+		echo 'warning: enable y900-charge-limit.service manually' >&2
+	fi
 	systemctl disable --now y900-adsp-charger-guard.service y900-adsp-charger-guard-recheck.timer y900-adsp-charger-guard-recheck.service >/dev/null 2>&1 || true
 	rm -f /etc/systemd/system/multi-user.target.wants/y900-adsp-charger-guard.service /etc/systemd/system/timers.target.wants/y900-adsp-charger-guard-recheck.timer
 	systemctl daemon-reload >/dev/null 2>&1 || true
@@ -47,6 +76,14 @@ post_upgrade() {
 }
 
 pre_remove() {
+	systemctl disable --now y900-charge-limit.service >/dev/null 2>&1 || true
+	if [ -x /usr/local/bin/y900-charge ]; then
+		if ! /usr/local/bin/y900-charge auto-cleanup >/dev/null 2>&1; then
+			echo 'warning: automatic hold cleanup failed before package removal' >&2
+		else
+			rm -f /run/y900-charge/auto-suppressed /run/y900-charge/observed-limit /run/y900-charge/release-on-raise
+		fi
+	fi
 	systemctl disable --now y900-bypass-bar.socket >/dev/null 2>&1 || true
 	systemctl disable --now y900-irq-affinity.service y900-lpm-bias.service y900-uclamp-apply.service y900-uclamp-trigger.path >/dev/null 2>&1 || true
 }

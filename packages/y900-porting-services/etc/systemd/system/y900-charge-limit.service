@@ -1,0 +1,27 @@
+[Unit]
+Description=Y900 Dux charge-limit wired bypass policy
+After=local-fs.target systemd-udev-settle.service
+ConditionPathExists=|/etc/tb522fu/board
+ConditionPathExists=|/etc/y900-arch-root
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/y900-charge-limit daemon
+ExecStopPost=/usr/local/libexec/y900-charge-limit cleanup
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=55s
+KillMode=mixed
+NoNewPrivileges=yes
+ProtectHome=yes
+# /run/y900-charge also holds manual hold ownership; never remove it on stop.
+RuntimeDirectory=y900-charge
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+StateDirectory=y900-charge-limit
+StateDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target

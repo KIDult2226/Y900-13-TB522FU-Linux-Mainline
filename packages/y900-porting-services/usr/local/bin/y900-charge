@@ -15,13 +15,25 @@ elif [[ -f "$SELF_DIR/../libexec/y900-charge/common.sh" ]]; then
 else
     LIBDIR=/usr/local/libexec/y900-charge
 fi
+if [[ -f "$SELF_DIR/../libexec/y900-charge-limit" ]]; then
+    LIBEXEC=$(CDPATH= cd -- "$SELF_DIR/../libexec" && pwd)
+else
+    LIBEXEC=/usr/local/libexec
+fi
 # shellcheck source=common.sh
 . "$LIBDIR/common.sh"
 
+CHARGE_LIMIT=${Y900_CHARGE_LIMIT_HELPER:-$LIBEXEC/y900-charge-limit}
+CHARGE_PKEXEC=${Y900_CHARGE_PKEXEC:-/usr/bin/pkexec}
+BAR_BACKEND=${Y900_CHARGE_BAR_BACKEND:-$LIBEXEC/y900-bypass-bar}
+PM5_MARKER=${Y900_CHARGE_PM5_MARKER:-/etc/y900-bypass-pm5}
+
 usage() {
     cat <<EOF
-usage: $0 {doctor|probe|status|watch [samples]|on connected|on SECONDS|off}
+usage: $0 {limit get|limit set 50..100|doctor|probe|status|watch [samples]|on connected|on SECONDS|off}
 
+  limit get     print the applied Dux charge limit (default 100)
+  limit set N   save a 50..100 limit through the active-desktop pkexec policy
   doctor        read-only driver/GET/state check
   probe         delegate read-only GET check to y900-bypass
   status        show owned state and y900-bypass status
@@ -32,7 +44,236 @@ usage: $0 {doctor|probe|status|watch [samples]|on connected|on SECONDS|off}
 EOF
 }
 
+AUTO_OWNER=$STATE_DIR/auto-owned
+AUTO_PENDING=$STATE_DIR/auto-pending
+AUTO_SUPPRESSED=$STATE_DIR/auto-suppressed
+
+write_auto_owner() { # id unit attachment limit
+    local id=$1 unit=$2 attachment=$3 limit=$4 tmp="$STATE_DIR/.auto-owned.$$"
+    [[ $id =~ ^[0-9a-f]{32}$ &&
+       $attachment =~ ^[1-9][0-9]{0,19}-[0-9a-f]{32}$ &&
+       $unit =~ ^y900-charge-hold@connected-${attachment}-[1-9][0-9]{0,14}\.service$ &&
+       $limit =~ ^([5-9][0-9]|100)$ ]] || return 1
+    (
+        umask 077
+        printf 'version=1\nid=%s\nunit=%s\nattachment=%s\nlimit=%s\n' \
+            "$id" "$unit" "$attachment" "$limit" > "$tmp"
+        chmod 600 "$tmp"
+        mv -f -- "$tmp" "$AUTO_OWNER"
+    ) || { rm -f -- "$tmp"; return 1; }
+}
+
+load_auto_owner() {
+    AUTO_ID= AUTO_UNIT= AUTO_ATTACHMENT= AUTO_LIMIT= AUTO_VERSION=
+    [[ -f $AUTO_OWNER && ! -L $AUTO_OWNER ]] || return 1
+    local owner
+    owner=$(stat -c '%u:%a' -- "$AUTO_OWNER" 2>/dev/null) || return 1
+    if [[ $ALLOW_NONROOT == 1 ]]; then
+        [[ $owner == "$EUID:600" ]] || return 1
+    else
+        [[ $owner == 0:600 ]] || return 1
+    fi
+    local k v count=0
+    while IFS='=' read -r k v; do
+        ((count += 1))
+        case $k in
+            version) AUTO_VERSION=$v ;;
+            id) AUTO_ID=$v ;;
+            unit) AUTO_UNIT=$v ;;
+            attachment) AUTO_ATTACHMENT=$v ;;
+            limit) AUTO_LIMIT=$v ;;
+            *) return 1 ;;
+        esac
+    done < "$AUTO_OWNER"
+    [[ $count == 5 && $AUTO_VERSION == 1 && $AUTO_ID =~ ^[0-9a-f]{32}$ &&
+       $AUTO_ATTACHMENT =~ ^[1-9][0-9]{0,19}-[0-9a-f]{32}$ &&
+       $AUTO_UNIT =~ ^y900-charge-hold@connected-${AUTO_ATTACHMENT}-[1-9][0-9]{0,14}\.service$ &&
+       $AUTO_LIMIT =~ ^([5-9][0-9]|100)$ ]]
+}
+
+write_auto_pending() { # unit attachment limit
+    local unit=$1 attachment=$2 limit=$3 tmp="$STATE_DIR/.auto-pending.$$"
+    [[ $attachment =~ ^[1-9][0-9]{0,19}-[0-9a-f]{32}$ &&
+       $unit =~ ^y900-charge-hold@connected-${attachment}-[1-9][0-9]{0,14}\.service$ &&
+       $limit =~ ^([5-9][0-9]|100)$ ]] || return 1
+    (
+        umask 077
+        printf 'version=1\nunit=%s\nattachment=%s\nlimit=%s\n' \
+            "$unit" "$attachment" "$limit" > "$tmp"
+        chmod 600 "$tmp"
+        mv -f -- "$tmp" "$AUTO_PENDING"
+    ) || { rm -f -- "$tmp"; return 1; }
+}
+
+load_auto_pending() {
+    PENDING_VERSION= PENDING_UNIT= PENDING_ATTACHMENT= PENDING_LIMIT=
+    [[ -f $AUTO_PENDING && ! -L $AUTO_PENDING ]] || return 1
+    local owner
+    owner=$(stat -c '%u:%a' -- "$AUTO_PENDING" 2>/dev/null) || return 1
+    if [[ $ALLOW_NONROOT == 1 ]]; then
+        [[ $owner == "$EUID:600" ]] || return 1
+    else
+        [[ $owner == 0:600 ]] || return 1
+    fi
+    local k v count=0
+    while IFS='=' read -r k v; do
+        ((count += 1))
+        case $k in
+            version) PENDING_VERSION=$v ;;
+            unit) PENDING_UNIT=$v ;;
+            attachment) PENDING_ATTACHMENT=$v ;;
+            limit) PENDING_LIMIT=$v ;;
+            *) return 1 ;;
+        esac
+    done < "$AUTO_PENDING"
+    [[ $count == 4 && $PENDING_VERSION == 1 &&
+       $PENDING_ATTACHMENT =~ ^[1-9][0-9]{0,19}-[0-9a-f]{32}$ &&
+       $PENDING_UNIT =~ ^y900-charge-hold@connected-${PENDING_ATTACHMENT}-[1-9][0-9]{0,14}\.service$ &&
+       $PENDING_LIMIT =~ ^([5-9][0-9]|100)$ ]]
+}
+
+pm5_ready() {
+    local marker=$PM5_MARKER bar=$BAR_BACKEND props uid mode identity
+    [[ -f $marker && ! -L $marker ]] || return 1
+    props=$(stat -c '%u %a' -- "$marker" 2>/dev/null) || return 1
+    uid=${props%% *}
+    mode=${props#* }
+    [[ -n $uid && -n $mode && $mode =~ ^[0-7]{3,4}$ ]] || return 1
+    if [[ $ALLOW_NONROOT != 1 && $uid != 0 ]]; then return 1; fi
+    (( (8#$mode & 8#022) == 0 )) || return 1
+    identity=$(timeout -k 2 7 "$bar" identity 2>/dev/null) || return 1
+    [[ $identity =~ ^[0-9a-f]{64}$ ]] || return 1
+    [[ $(cat -- "$marker" 2>/dev/null) == "lenovo-tb522fu:connected:$identity" ]]
+}
+
+write_auto_suppression() {
+    local reason=$1 tmp="$STATE_DIR/.auto-suppressed.$$"
+    [[ $reason == manual-off ]] || return 1
+    (
+        umask 077
+        printf 'version=1\nreason=%s\n' "$reason" > "$tmp"
+        chmod 600 "$tmp"
+        mv -f -- "$tmp" "$AUTO_SUPPRESSED"
+    ) || { rm -f -- "$tmp"; return 1; }
+}
+
+release_auto_locked() {
+    local expected_id=${1:-} expected_unit=${2:-} id unit
+    if ! load_auto_owner; then
+        [[ -e $AUTO_OWNER ]] && die 'automatic owner marker is malformed; refusing release'
+        if [[ -e $AUTO_PENDING ]]; then
+            load_auto_pending || die 'automatic pending marker is malformed; refusing release'
+            if ! load_active && [[ -e $STATE_DIR/active ]]; then
+                die 'active hold state is malformed; refusing automatic release'
+            fi
+            if load_active && [[ $ACTIVE_UNIT == "$PENDING_UNIT" ]]; then
+                if [[ -n $expected_id && ( $ACTIVE_ID != "$expected_id" || $ACTIVE_UNIT != "$expected_unit" ) ]]; then
+                    echo "automatic pending hold changed; not releasing id=$expected_id unit=$expected_unit" >&2
+                    return 0
+                fi
+                timeout -k 2 40 "$SYSTEMCTL" stop "$PENDING_UNIT" >/dev/null 2>&1 || true
+                if load_active && [[ $ACTIVE_UNIT == "$PENDING_UNIT" ]]; then
+                    "$LIBDIR/hold-release" --id "$ACTIVE_ID" || return 1
+                fi
+                if load_active && [[ $ACTIVE_UNIT == "$PENDING_UNIT" ]]; then
+                    echo "automatic pending hold $PENDING_UNIT remains active" >&2
+                    return 1
+                fi
+                rm -f -- "$AUTO_PENDING"
+            elif ! load_active; then
+                rm -f -- "$AUTO_PENDING"
+            fi
+        fi
+        return 0
+    fi
+    id=$AUTO_ID
+    unit=$AUTO_UNIT
+    if [[ -n $expected_id && ( $id != "$expected_id" || $unit != "$expected_unit" ) ]]; then
+        echo "automatic owner changed; not releasing id=$expected_id unit=$expected_unit" >&2
+        return 0
+    fi
+    if ! load_active && [[ -e $STATE_DIR/active ]]; then
+        die 'active hold state is malformed; refusing automatic release'
+    fi
+    if load_active && [[ $ACTIVE_ID == "$id" && $ACTIVE_UNIT == "$unit" ]]; then
+        timeout -k 2 40 "$SYSTEMCTL" stop "$unit" >/dev/null 2>&1 || true
+        if load_active && [[ $ACTIVE_ID == "$id" && $ACTIVE_UNIT == "$unit" ]]; then
+            "$LIBDIR/hold-release" --id "$id" || return 1
+        fi
+        if load_active && [[ $ACTIVE_ID == "$id" && $ACTIVE_UNIT == "$unit" ]]; then
+            echo "automatic hold $id/$unit remains active" >&2
+            return 1
+        fi
+    fi
+    if load_auto_owner && [[ $AUTO_ID == "$id" && $AUTO_UNIT == "$unit" ]]; then
+        rm -f -- "$AUTO_OWNER"
+    fi
+    return 0
+}
+
+start_automatic_hold() { # limit attachment
+    local limit=$1 requested=$2 cutoff unit remaining budget id
+    [[ $limit =~ ^([5-9][0-9]|100)$ ]] || die 'automatic limit must be 50..100'
+    [[ $requested =~ ^[1-9][0-9]{0,19}-[0-9a-f]{32}$ ]] || die 'invalid automatic attachment'
+    require_root
+    state_init
+    exec 8>"$STATE_DIR/auto.lock"
+    flock -w 5 8 || die 'automatic charge policy lock is busy'
+    [[ ! -e $AUTO_SUPPRESSED ]] || { echo 'automatic hold is manually suppressed'; return 65; }
+    if load_active; then
+        die "an active hold already exists (id=${ACTIVE_ID} unit=${ACTIVE_UNIT}); refusing automatic takeover"
+    fi
+    [[ ! -e $AUTO_OWNER ]] || die 'automatic owner marker already exists; cleanup before automatic takeover'
+    pm5_ready || die 'PM5 verification marker is missing or does not match this controller'
+    read_clock || die 'cannot read activation clock'
+    cutoff=${Y900_CHARGE_CUTOFF:-}
+    [[ $cutoff =~ ^[1-9][0-9]{0,14}$ ]] && (( ticks < cutoff && cutoff - ticks <= 250 )) ||
+        die 'automatic charge request expired or has no valid cutoff'
+    bind_charger "$requested" || die 'eligible charger absent or attachment changed'
+    unit="y900-charge-hold@connected-${attachment}-${cutoff}.service"
+    remaining=$((cutoff - ticks))
+    printf -v budget '%d.%02d' "$((remaining / 100))" "$((remaining % 100))"
+    write_auto_pending "$unit" "$attachment" "$limit" ||
+        die 'could not record automatic pending ownership'
+    if timeout --foreground "$budget" "$SYSTEMCTL" start "$unit" &&
+       load_active && [[ $ACTIVE_UNIT == "$unit" && $ACTIVE_PHASE == held ]] &&
+       start_pending "$cutoff"; then
+        id=$ACTIVE_ID
+        if write_auto_owner "$id" "$unit" "$attachment" "$limit"; then
+            rm -f -- "$AUTO_PENDING"
+            echo "automatic holding: unit=$unit id=$id limit=$limit"
+            return 0
+        fi
+        timeout -k 2 40 "$SYSTEMCTL" stop "$unit" >/dev/null 2>&1 || true
+        if load_active && [[ $ACTIVE_ID == "$id" && $ACTIVE_UNIT == "$unit" ]]; then
+            "$LIBDIR/hold-release" --id "$id" >/dev/null 2>&1 || true
+        fi
+        rm -f -- "$AUTO_PENDING"
+        die 'could not persist automatic hold ownership; released only this request'
+    fi
+    "$SYSTEMCTL" --no-block stop "$unit" >&2 || true
+    rm -f -- "$AUTO_PENDING"
+    die "automatic charge request did not reach confirmed hold in time: $unit"
+}
+
 cmd=${1:-}
+if [[ $cmd == limit ]]; then
+    case ${2:-} in
+        get)
+            [[ $# == 2 ]] || { usage >&2; exit 2; }
+            exec "$CHARGE_LIMIT" get
+            ;;
+        set)
+            [[ $# == 3 && ${3:-} =~ ^([5-9][0-9]|100)$ ]] || {
+                echo 'limit set requires an integer from 50 to 100' >&2
+                exit 2
+            }
+            exec "$CHARGE_PKEXEC" "$CHARGE_LIMIT" set "$3"
+            ;;
+        *) usage >&2; exit 2 ;;
+    esac
+fi
+
 case $cmd in
     doctor)
         require_root
@@ -124,11 +365,54 @@ case $cmd in
         "$SYSTEMCTL" --no-block stop "$unit" >&2 || true
         die "charge request did not reach confirmed hold in time: $unit"
         ;;
+    auto-on)
+        [[ $# == 3 ]] || die 'usage: y900-charge auto-on LIMIT ATTACHMENT'
+        start_automatic_hold "$2" "$3"
+        ;;
+    auto-off)
+        [[ $# == 3 && $2 =~ ^[0-9a-f]{32}$ &&
+           $3 =~ ^y900-charge-hold@connected-[1-9][0-9]{0,19}-[0-9a-f]{32}-[1-9][0-9]{0,14}\.service$ ]] ||
+            die 'usage: y900-charge auto-off ID UNIT'
+        require_root
+        state_init
+        exec 8>"$STATE_DIR/auto.lock"
+        flock -w 5 8 || die 'automatic charge policy lock is busy'
+        release_auto_locked "$2" "$3" || die 'could not safely release the automatic hold'
+        ;;
+    auto-cleanup)
+        [[ $# == 1 ]] || die 'usage: y900-charge auto-cleanup'
+        require_root
+        state_init
+        exec 8>"$STATE_DIR/auto.lock"
+        flock -w 5 8 || die 'automatic charge policy lock is busy'
+        release_auto_locked || die 'could not safely release the automatic hold'
+        ;;
     off)
         require_root
+        state_init
+        exec 8>"$STATE_DIR/auto.lock"
+        flock -w 5 8 || die 'automatic charge policy lock is busy'
+        if ! load_active && [[ -e $STATE_DIR/active ]]; then
+            die 'active hold state is malformed; refusing off'
+        fi
+        if [[ -e $AUTO_OWNER ]] && ! load_auto_owner; then
+            die 'automatic owner marker is malformed; refusing off'
+        fi
         if load_active; then
             id=$ACTIVE_ID
             unit=$ACTIVE_UNIT
+            if [[ ${Y900_CHARGE_AUTO_RELEASE:-0} != 1 ]]; then
+                write_auto_suppression manual-off || die 'cannot record manual automatic-off suppression'
+            fi
+            if load_auto_owner && [[ $AUTO_ID == "$id" && $AUTO_UNIT == "$unit" ]]; then
+                release_auto_locked "$id" "$unit" || die "release of automatic hold $id failed"
+                if [[ ${Y900_CHARGE_AUTO_RELEASE:-0} == 1 ]]; then
+                    echo "released automatic hold id=$id"
+                else
+                    echo "released automatic hold id=$id; automatic re-entry suppressed"
+                fi
+                exit 0
+            fi
             if [[ $unit =~ ^y900-charge-hold@(connected|[0-9]+)-[1-9][0-9]*-[0-9a-f]{32}-[1-9][0-9]{0,14}\.service$ ]]; then
                 timeout -k 2 40 "$SYSTEMCTL" stop "$unit" || true
             fi
@@ -143,7 +427,13 @@ case $cmd in
         fi
         mode=$(read_attr "$BEHAVIOUR")
         case $mode in
-            *"[auto]"*) echo 'no owned hold; mode already [auto]'; exit 0 ;;
+            *"[auto]"*)
+                if [[ ${Y900_CHARGE_AUTO_RELEASE:-0} != 1 ]]; then
+                    write_auto_suppression manual-off || die 'cannot record manual automatic-off suppression'
+                fi
+                echo 'no owned hold; mode already [auto]'
+                exit 0
+                ;;
             *) die "no owned hold state; refusing to write (mode='${mode:-?}')" ;;
         esac
         ;;

@@ -8,7 +8,7 @@
 - `KIDult2226/canvas_danmaku:y900-60fps`（开放 PR [`bggRGjQaUbCoE/canvas_danmaku#21`](https://github.com/bggRGjQaUbCoE/canvas_danmaku/pull/21) 的 head 分支）
 - `KIDult2226/droidloom:y900/ir3-a8xx-mad-f32` 与 `dl8-assets`（开放 issue [`denialwm/droidloom#220`](https://github.com/denialwm/droidloom/issues/220) 直接引用）
 
-桌面栈 pin 源在 [`desktop-env-forks/stacks/desktop.json`](https://github.com/KIDult2226/desktop-env-forks/blob/main/stacks/desktop.json)（`main` `fbbc79b9`）；仓库与包名的对应关系见 [PACKAGING-MATRIX.md](PACKAGING-MATRIX.md)。
+桌面栈 pin 源在 [`desktop-env-forks/stacks/desktop.json`](https://github.com/KIDult2226/desktop-env-forks/blob/main/stacks/desktop.json)（`main` `2b84252`）；仓库与包名的对应关系见 [PACKAGING-MATRIX.md](PACKAGING-MATRIX.md)。
 
 ## 线 A · Y900 专用仓库
 
@@ -20,21 +20,21 @@
 | [dux-camera](https://github.com/KIDult2226/dux-camera) | 自建（已公开） | `main`（`8cf420e4`） | Dux 原生 Y900 相机：异步 broker、Iris 硬件录像、qcom-jenc、FD/IPE/Braun hook、Meishe NV21 4 字节宽度补齐防御（r47）；预编译包随 `y900-device-support-20261230` 发布 |
 | [y900-porting](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline) | 自建 hub（本仓库） | `main` | 文档、硬件矩阵、`configs/y900/` 模板、`flash/arch/` 刷机与自更新套件、23 个公开硬件/服务包配方（`packages/`）、`audio/dolby-dap/`、`audio/firmware/`、`firmware/npu/`、`npu/` |
 | `y900-local-pkgs`（私有） | 自建 staging | `main`（`05cdc021`） | `inventory.json`、闭源第三方 repack（WPS/ToDesk 等）、`build-local.yml`；公开安装不再依赖它 |
-| [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | 自建构建/源仓库 | `main`（`fbbc79b9`） | 桌面栈 `stacks/desktop.json`、双架构 PKGBUILD、`build-all.yml`、`[y900]` `y900.db`、AUR 配方 |
+| [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | 自建构建/源仓库 | `main`（`2b84252`） | 桌面栈 `stacks/desktop.json`、双架构 PKGBUILD、`build-all.yml`、`[y900]` `y900.db`、AUR 配方 |
 
 ## 线 B · Universal 通用仓库
 
 | 仓库 | 上游 / 类型 | 默认分支 / 提交 | 通用修改 |
 |---|---|---|---|
-| [niri](https://github.com/KIDult2226/niri) | fork `niri-wm/niri` | `main`（`72c39ac9`） | 触控手势/取消/DnD、OpenMorph/Genie、最小化、整屏与锁屏旋转、HDR/10-bit SDR、text-input-v3 重触、角抓柄、`scroll-column-*`；DSI handoff 仅在 `lenovo,y900` 生效 |
+| [niri](https://github.com/KIDult2226/niri) | fork `niri-wm/niri` | `main`（`92b29e3e`） | 触控手势/取消/DnD、OpenMorph/Genie、最小化、整屏与锁屏旋转、HDR/10-bit SDR、text-input-v3 重触、角抓柄、`scroll-column-*`；DSI handoff 仅在 `lenovo,y900` 生效 |
 | [smithay](https://github.com/KIDult2226/smithay) | fork `Smithay/smithay` | `main`（`54dd5a29`） | 嵌套输出触控坐标、截图旧帧防护、HDR 状态、text-input 几何、`libdisplay-info 0.4` |
-| [DankMaterialShell](https://github.com/KIDult2226/DankMaterialShell) | fork `duxlabs-dev/dux-shell` | `main`（`49f5f0c2`） | Dux Shell 2.3-beta：Dock/托盘触控、启动动画、手势、锁屏（Gaze 可选、竖屏时钟）、ICC/色温/3D LUT、Fcitx5 候选、拼音排序、Wi-Fi QR capability、多显示器抽屉键盘焦点修复 |
-| [dux-files](https://github.com/KIDult2226/dux-files) | fork `duxlabs-dev/dux-files` | `main`（`e98b15ae`） | 触摸/鼠标统一选择与滚动、双指菜单、触摸选择栏、中文、QML CI、拖拽/中转站 |
+| [DankMaterialShell](https://github.com/KIDult2226/DankMaterialShell) | fork `duxlabs-dev/dux-shell` | `main`（`d20b9a06`） | Dux Shell 2.3-beta：Dock/托盘触控、启动动画、手势、锁屏（Gaze 可选、竖屏时钟）、ICC/色温/3D LUT、Fcitx5 候选、拼音排序、Wi-Fi QR capability、多显示器抽屉键盘焦点修复 |
+| [dux-files](https://github.com/KIDult2226/dux-files) | fork `duxlabs-dev/dux-files` | `main`（`305119aa`） | 触摸/鼠标统一选择与滚动、双指菜单、触摸选择栏、中文、QML CI、拖拽/中转站 |
 | [dux-qml-common](https://github.com/KIDult2226/dux-qml-common) | fork `duxlabs-dev/dux-qml-common` | `main`（`dbb2d971`） | 共享 QML 文件浏览器选择、StateLayer 拖拽、Flickable 接管、中文 |
-| [dux-qt-runtime](https://github.com/KIDult2226/dux-qt-runtime) | fork `duxlabs-dev/dux-qt-runtime` | `main`（`ad111ecd`） | 内嵌 Quickshell 运行时、图标主题索引修复；`main` 已合入原 `dux-gallery-hdr` 的 HDR FP16 表面改动（`desktop-2026.12.30.1` 仍 pin `2075c2b1`） |
+| [dux-qt-runtime](https://github.com/KIDult2226/dux-qt-runtime) | fork `duxlabs-dev/dux-qt-runtime` | `main`（`ca06094`） | 内嵌 Quickshell 运行时、图标主题索引修复；`main` 已合入原 `dux-gallery-hdr` 的 HDR FP16 表面改动（`desktop-2026.12.31.1` 仍 pin `2075c2b1`） |
 | [dux-zones](https://github.com/KIDult2226/dux-zones) | 自建 Dux 插件 | `main`（`07d805e8`） | niri 比例窗口分区、跨输出拖动预览、取消清理、指向门控 |
 | [dux-virtualkeyboard](https://github.com/KIDult2226/dux-virtualkeyboard) | 自建 Dux 插件 | `main`（`b4a8e78b`） | 停靠/悬浮键盘、分离数字行、拖拽缩放、5 页、Fcitx5 候选、实体键盘识别、空格滑移光标、隐藏后重开修复 |
-| [dux-transfer-shelf](https://github.com/KIDult2226/dux-transfer-shelf) | 自建 Dux 插件 | `main`（`53b13ccb`） | 剪贴板浮动侧栏/中转站：拖出与接收 MIME、贴边 peek、弹层/瓦片 |
+| [dux-transfer-shelf](https://github.com/KIDult2226/dux-transfer-shelf) | 自建 Dux 插件 | `main`（`5765f4c`） | 剪贴板浮动侧栏/中转站：拖出与接收 MIME、贴边 peek、弹层/瓦片 |
 | [dms-wifi-qr-scanner](https://github.com/KIDult2226/dms-wifi-qr-scanner) | 自建 Dux 插件 | `main`（`a554f997`） | DMS 网络面板 Wi-Fi 二维码扫描：共享内存 GPU 预览、Go 解码 |
 | [Network-Indicator](https://github.com/KIDult2226/Network-Indicator) | fork `gemb0-0/Network-Indicator` | `main`（`8b083d69`） | 网速卡片、排序按钮、轮询、汉化、宽度模式 |
 | [quickshell](https://github.com/KIDult2226/quickshell) | fork `StatIndet/quickshell` | `main`（`3ca5acc0`） | 旧 ClavisShell 1.x DMS 预览缓存归档（当前 Dux 2.x 改用上游 `quickshell-mirror/quickshell` `9b0f339b`） |

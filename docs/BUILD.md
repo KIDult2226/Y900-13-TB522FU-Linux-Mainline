@@ -107,8 +107,8 @@ Y900_PORTABLE_ROOT_ID=0 Y900_ROOT_ID_FILE=/tmp/y900-root-id bash y900/build-kern
 - 栈清单/构建配方在 [`desktop-env-forks`](https://github.com/KIDult2226/desktop-env-forks)：
   `stacks/desktop.json`（pin 源）、`packages/*/PKGBUILD.in`、
   `.github/workflows/build-all.yml`（仅手动触发）、`aur/*`。
-- 当前 pin 以 `stacks/desktop.json` 为准（2026-12-30 `fbbc79b9` / `desktop-2026.12.30.1`）：smithay `54dd5a29`、niri `72c39ac9`、Dux Shell `49f5f0c2`、qml-common `9526abe9`、
-  dux-files `e98b15ae`、dux-qt-runtime `2075c2b1`（`main` `ad111ecd` 已合入 `dux-gallery-hdr`）、upstream quickshell `9b0f339b`、
+- 当前 pin 以 `stacks/desktop.json` 为准（2026-12-31 `2b84252` / `desktop-2026.12.31.1`）：smithay `54dd5a29`、niri `92b29e3e`、Dux Shell `d20b9a06`、qml-common `8ce0ac1`、
+  dux-files `305119aa`、dux-qt-runtime `2075c2b1`（`main` `ca06094` 已合入 `dux-gallery-hdr`，栈保持已验证 pin）、upstream quickshell `9b0f339b`、
   dux-zones `8c16a423`、dux-virtualkeyboard `b4a8e78b`。
 - 目标包：`niri-dux-touch`、`dux-shell-touch`、`dux-files-touch`、`dux-plugin-zones`、
   `dux-plugin-virtualkeyboard`、`dux-qt-runtime-git`、`quickshell-git`（旧 release 中

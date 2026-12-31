@@ -29,6 +29,8 @@ if [[ $duration == connected ]]; then duration=0; fi
 require_root
 OFFLINE_GRACE_TICKS=$(offline_grace_ticks) ||
     die "invalid Y900_CHARGE_OFFLINE_GRACE_SEC='${OFFLINE_GRACE_SEC}' (must be positive integer seconds)"
+[[ $MIN_SUSTAINED_DISCHARGE_SAMPLES =~ ^[1-9][0-9]*$ ]] ||
+    die "invalid Y900_CHARGE_SUSTAINED_DISCHARGE_SAMPLES='${MIN_SUSTAINED_DISCHARGE_SAMPLES}'"
 # An accepted exit code before READY still fails Type=notify with 'protocol'.
 # Withdraw our own start job instead. Never report READY for a rejected cable.
 withdraw_start() {
@@ -146,11 +148,17 @@ reason=
 mode_bad=0
 tel_bad=0
 discharge_bad=0
+sustained_discharge_bad=0
 charge_bad=0
 supply_bad_since=0
+supply_bad_debt=0
+vbus_bad_since=0
+vbus_bad_debt=0
+vbus_history=()
 transient_until=0
 need_reassert=0
 reassert_bad=0
+external_auto_bad=0
 
 next_ping=0
 while [[ -z $reason ]] && read_clock && (( !end_ticks || ticks < end_ticks )); do
@@ -163,53 +171,135 @@ while [[ -z $reason ]] && read_clock && (( !end_ticks || ticks < end_ticks )); d
 
     # PPS full-charge renegotiation can recreate the Type-C partner and USB
     # power-supply devices. Keep the hold across a short outage (1-2 s), then
-    # bind the new attachment once the supply returns. Only a continuous
-    # outage/ineligibility for OFFLINE_GRACE_SEC releases the hold.
-    if ! charger_ready; then
+    # bind the new attachment once the supply returns. Brief recoveries do not
+    # erase fault time: bad time accumulates until a full stable five-point
+    # window proves the input genuinely recovered.
+    ready=0
+    if charger_ready; then
+        ready=1
+    else
         if ! same_charger && [[ $(read_attr "$USB/online") == 1 && -d "$PARTNER" ]]; then
             if rebind_charger; then
                 log "re-bound charger attachment ${attachment} after PPS renegotiation"
             fi
         fi
-        if ! charger_ready; then
-            transient_until=$((ticks + OFFLINE_GRACE_TICKS))
-            if (( supply_bad_since == 0 )); then
-                supply_bad_since=$ticks
-                log "charger temporarily unavailable; holding for up to ${OFFLINE_GRACE_SEC}s PPS renegotiation grace"
-            fi
-            if (( ticks - supply_bad_since >= OFFLINE_GRACE_TICKS )); then
-                reason="USB-C charger offline or ineligible for at least ${OFFLINE_GRACE_SEC}s"
-                break
-            fi
-        elif (( supply_bad_since != 0 )); then
+        if charger_ready; then ready=1; fi
+    fi
+
+    if (( !ready )); then
+        transient_until=$((ticks + OFFLINE_GRACE_TICKS))
+        if (( supply_bad_since == 0 )); then
+            supply_bad_since=$ticks
+            log "charger temporarily unavailable; holding for up to ${OFFLINE_GRACE_SEC}s PPS renegotiation grace"
+        fi
+        # Pause an active VBUS instability episode without discarding debt.
+        if (( vbus_bad_since != 0 )); then
+            vbus_bad_debt=$((vbus_bad_debt + ticks - vbus_bad_since))
+            vbus_bad_since=0
+        fi
+        vbus_history=()
+        if (( supply_bad_debt + ticks - supply_bad_since >= OFFLINE_GRACE_TICKS )); then
+            reason="USB-C charger offline or ineligible for at least ${OFFLINE_GRACE_SEC}s"
+            break
+        fi
+    else
+        if (( supply_bad_since != 0 )); then
+            supply_bad_debt=$((supply_bad_debt + ticks - supply_bad_since))
+            supply_bad_since=0
             transient_until=$((ticks + OFFLINE_GRACE_TICKS))
             log "charger restored within ${OFFLINE_GRACE_SEC}s grace"
-            supply_bad_since=0
+            vbus_history=()
         fi
-    elif (( supply_bad_since != 0 )); then
-        transient_until=$((ticks + OFFLINE_GRACE_TICKS))
-        log "charger restored within ${OFFLINE_GRACE_SEC}s grace"
-        supply_bad_since=0
+
+        # Advertised current limits and instantaneous input watts are not
+        # proof. Keep a five-point (normally 4 s) VBUS window. Unstable time
+        # accumulates across brief recoveries; only a full stable window
+        # clears accumulated debt for both input timers.
+        vbus=$(read_attr "$USB/voltage_now")
+        if is_int "$vbus" && (( vbus >= MIN_VBUS_UV )); then
+            vbus_history+=("$vbus")
+            while (( ${#vbus_history[@]} > 5 )); do
+                vbus_history=("${vbus_history[@]:1}")
+            done
+            if (( ${#vbus_history[@]} == 5 )); then
+                vmin=${vbus_history[0]}
+                vmax=${vbus_history[0]}
+                for point in "${vbus_history[@]}"; do
+                    if (( point < vmin )); then vmin=$point; fi
+                    if (( point > vmax )); then vmax=$point; fi
+                done
+                if (( vmax - vmin > MAX_VBUS_SPREAD_UV )); then
+                    if (( vbus_bad_since == 0 )); then
+                        vbus_bad_since=$ticks
+                        log "input voltage is varying by $((vmax - vmin)) uV; allowing ${OFFLINE_GRACE_SEC}s to settle"
+                    fi
+                    if (( vbus_bad_debt + ticks - vbus_bad_since >= OFFLINE_GRACE_TICKS )); then
+                        reason="input voltage unstable for at least ${OFFLINE_GRACE_SEC}s (${vmax}-${vmin} uV spread > ${MAX_VBUS_SPREAD_UV} uV)"
+                        break
+                    fi
+                else
+                    if (( vbus_bad_since != 0 )); then
+                        vbus_bad_debt=$((vbus_bad_debt + ticks - vbus_bad_since))
+                        vbus_bad_since=0
+                    fi
+                    if (( vbus_bad_debt != 0 || supply_bad_debt != 0 )); then
+                        log 'input stable across five-point window; clearing accumulated renegotiation debt'
+                    fi
+                    vbus_bad_debt=0
+                    supply_bad_debt=0
+                fi
+            fi
+        else
+            if (( vbus_bad_since != 0 )); then
+                vbus_bad_debt=$((vbus_bad_debt + ticks - vbus_bad_since))
+                vbus_bad_since=0
+            fi
+            vbus_history=()
+        fi
     fi
+
     mode=$(bounded cat "$BEHAVIOUR" 2>/dev/null) || mode=
     case $mode in
         *"[auto]"*)
             # Firmware may reset charge_behaviour to [auto] while PPS
             # renegotiates the link. That is not an operator release if it
             # coincides with the transient; re-assert inhibit-charge once the
-            # supply is eligible again. A steady-state external auto release
-            # (outside the grace window) still stops the hold immediately.
+            # supply is eligible again. The availability check above and the
+            # mode read can cross the link teardown race: recheck the supply
+            # here and arm the same grace window instead of mistaking the
+            # firmware reset for an external release.
             if (( supply_bad_since != 0 || ticks < transient_until )); then
                 if (( need_reassert == 0 )); then
                     log 'charge mode reset to auto during PPS renegotiation; will re-assert inhibit-charge'
                 fi
                 need_reassert=1
+                external_auto_bad=0
+            elif ! charger_ready; then
+                if (( supply_bad_since == 0 )); then
+                    supply_bad_since=$ticks
+                    log "charger temporarily unavailable; holding for up to ${OFFLINE_GRACE_SEC}s PPS renegotiation grace"
+                fi
+                if (( vbus_bad_since != 0 )); then
+                    vbus_bad_debt=$((vbus_bad_debt + ticks - vbus_bad_since))
+                    vbus_bad_since=0
+                fi
+                vbus_history=()
+                transient_until=$((ticks + OFFLINE_GRACE_TICKS))
+                if (( need_reassert == 0 )); then
+                    log 'charge mode reset to auto while input is unavailable; will re-assert inhibit-charge'
+                fi
+                need_reassert=1
+                external_auto_bad=0
             else
-                reason='release observed externally'
-                break
+                external_auto_bad=$((external_auto_bad + 1))
+                if (( external_auto_bad >= 2 )); then
+                    reason='release observed externally'
+                    break
+                fi
+                log 'charge mode reset to auto while input is ready; confirming external release'
             fi
             ;;
-        *"[inhibit-charge]"*) mode_bad=0; reassert_bad=0 ;;
+        *"[inhibit-charge]"*) mode_bad=0; reassert_bad=0; external_auto_bad=0 ;;
         *) mode_bad=$((mode_bad + 1)) ;;
     esac
     if (( mode_bad >= 3 )); then
@@ -265,6 +355,11 @@ while [[ -z $reason ]] && read_clock && (( !end_ticks || ticks < end_ticks )); d
         else
             discharge_bad=0
         fi
+        if (( cur > MAX_HOLD_UA )); then
+            sustained_discharge_bad=$((sustained_discharge_bad + 1))
+        else
+            sustained_discharge_bad=0
+        fi
         if (( cur < -MAX_HOLD_UA )); then
             charge_bad=$((charge_bad + 1))
         else
@@ -272,6 +367,10 @@ while [[ -z $reason ]] && read_clock && (( !end_ticks || ticks < end_ticks )); d
         fi
         if (( discharge_bad >= 2 )); then
             reason="battery discharging (${cur} uA > ${MAX_HOLD_DISCHARGE_UA} uA)"
+            break
+        fi
+        if (( sustained_discharge_bad >= MIN_SUSTAINED_DISCHARGE_SAMPLES )); then
+            reason="sustained battery discharge (${cur} uA > ${MAX_HOLD_UA} uA for ${sustained_discharge_bad} samples)"
             break
         fi
         if (( charge_bad >= 2 )); then

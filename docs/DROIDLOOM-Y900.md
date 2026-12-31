@@ -1,6 +1,6 @@
 # DroidLoom Y900 / TB522FU 修改汇总
 
-Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork 自 `denialwm/droidloom`，当前 `main` `8eb992e3`；Package release 69，Mesa 26.3.3 + IR3 A8XX FP32 MAD 延迟修复，含 superdrag 与剪贴板 UTF-8 修复）。正式包 `v0.1.0-69` 已发布（`base` 保持 `0.1.0-49`），对应上游 issue #220 与 Mesa MR !47871（`KIDult2226/mesa` 分支 `ir3-a8xx-mad-f32-delay`）。
+Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork 自 `denialwm/droidloom`，当前 `main` `5e7ffa9`；Package release 69，Mesa 26.3.3 + IR3 A8XX FP32 MAD 延迟修复，含 superdrag 与剪贴板 UTF-8 修复）。正式包 `v0.1.0-69` 已发布（`base` 保持 `0.1.0-49`），对应上游 issue #220 与 Mesa MR !47871（`KIDult2226/mesa` 分支 `ir3-a8xx-mad-f32-delay`）。
 
 ## 源码修改（已提交到 fork）
 

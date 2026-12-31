@@ -59,7 +59,7 @@
 | A2 | WCD939x 双麦与 USB-C 音频 | 在机 | 🟡 | P1 | 用户确认 USB-C 音频可用（已关项）；双麦原始第二路起录前 64 帧满幅，分路解静音 v3 已编译未加载。 | 对比双麦第 0 帧起峰值、快速重开及停流恢复。 | CP182; CP319; CP434 |
 | A3 | 原厂六路动态保护及声压 | 在机 | 🟡 | 等待 | `y900-audio-firmware 1.0.0-10` bc25（较 642c `+7.74 dB`，削波 0，6 路 `faulted=0`）与 C `waive_profile_volume`（默认 0）实机通过，静态 VI + SAL `0x4012`/SP_RX 稳定。 | 后续按需补独立音圈热限幅/恢复与声压计标定（非阻塞）。 | CP198; CP436; CP471; CP633 |
 | A4 | 3.5 mm 接口 | 未见 | ➖ | — | 本 SKU 无独立耳机孔。 | 外接走 A2。 | R/factory-gap-audit/inventory.tsv |
-| N1 | WCN7861 Wi-Fi | 在机 | 🟡 | P1 | 5 GHz 关联/DHCP/SSH/重连正常；CP360 修正 PEACH hw2.0 固件；`ISSUE-1`（长时 `s2idle` WoWLAN RAMDUMP）修复已进入主线内核（`ffd85b64a`）和 `y900-porting-services 1.0.0-25`（`ath12k.wowlan_enable=0` + sleep hook）。 | 补一次长时 `s2idle` 复验；不保证 6 GHz 或峰值速率。 | CP360; ISSUE-1; `ffd85b64a` |
+| N1 | WCN7861 Wi-Fi | 在机 | 🟡 | P1 | 5 GHz 关联/DHCP/SSH/重连正常；CP360 修正 PEACH hw2.0 固件；`ISSUE-1`（长时 `s2idle` WoWLAN RAMDUMP）修复已进入主线内核（`ffd85b64a`）和 `y900-porting-services 1.0.0-26`（仍包含 `ath12k.wowlan_enable=0` + sleep hook）。 | 补一次长时 `s2idle` 复验；不保证 6 GHz 或峰值速率。 | CP360; ISSUE-1; `ffd85b64a` |
 | N2 | 蓝牙控制、配对及 A2DP | 在机 | ✅ | — | 实体接收端 aptX HD 双声道 96000 帧，断开后内放效果恢复。 | HFP、休眠后恢复另计。 | CP74 |
 | N3 | NFC | 未见 | ➖ | — | 最终覆盖禁用，未见本 SKU 支持。 | 出现新硬件证据再判。 | R/factory-gap-audit/inventory.tsv |
 | N4 | 蜂窝与物理 GNSS | 未见 | ➖ | — | 原厂未列。 | 网络定位见 DL6。 | R/factory-gap-audit/inventory.tsv |
@@ -70,7 +70,7 @@
 | S4 | USB Host/OTG | 在机 | ✅ | — | 修复 `qcom,select-utmi-as-pipe-clk` 与 QMP 冷启动竞态后，冷启即枚举 USB3 Hub（5000M）与 1TB 外置盘（5000M）；`CONFIG_HIDRAW=y` 下 `/dev/hidraw0` 识别 Watchdata UKey。 | 后续顺带补普通 USB HID 键鼠与热插拔回退回归（非阻塞）。 | CP322; CP346 |
 | S5 | USB-C DP 外屏 | 在机 | ✅ | — | `DP-1` 8.1 Gbps×2 lanes 3840×2160@60 与内置 DSI 120 Hz 同亮，热插拔同 boot 恢复无复位，逐 CRTC 色彩与 `DP-*` GPU gamma shader（`niri 758ee1bb`）均已实测。 | 后续按需补 HDMI 音频与长稳（非阻塞）。 | CP311; CP317; CP322 |
 | S6 | 无线充电（磁吸手写笔） | 在机 | 🟡 | P1 | DTS 声明 CPS8601 `charger@41` 与 `CONFIG_CHARGER_TB522FU_PEN=m`，已合入 `y900/loom10`；尚无实笔满电截止复验。 | 新镜像上板复验吸附充电、满电 3 s/低电流截止与 24 h 复检。 | CP368; `e2539e91c` |
-| S7 | 电量、充放电方向与有线充电 | 在机 | 🟡 | P1 | 基础有线充放电与 UPower 正常；`battmgr -110` 根因（`&i2c5`/SE5）已由 `#178` 修复；`y900-porting-services 1.0.0-25` 已含 `usb_input_limit()` 与重协商 hold 存活；`flash/arch/overlay/etc/modules-load.d/tb522fu.conf` 已把 `i2c_qcom_geni`/`wcd939x_usbss`/`pmic_glink*`/`ucsi_glink`/`qcom_battmgr` 移至 `qcom_q6v5_pas` 前（`ISSUE-2` 缓解）；ADSP 满电 PPS 循环重协商根因仍未闭合。 | 补 `1.0.0-25` 带电 `PD_PPS` 实插回归；内核侧继续跟进 `ISSUE-2` 竞态与 ADSP 满电 PPS 重协商策略（[CHARGING.md](CHARGING.md)）。 | CP187; CP459; CP478; CP626; CP660; CP662 |
+| S7 | 电量、充放电方向与有线充电 | 在机 | 🟡 | P1 | 基础有线充放电与 UPower 正常；`battmgr -110` 根因（`&i2c5`/SE5）已由 `#178` 修复；`y900-porting-services 1.0.0-26` 已含 `usb_input_limit()`、重协商 hold 存活与按实测供/电池反馈判断的旁路，配合 Dux 充电上限（50–100%，5 点回差）；`flash/arch/overlay/etc/modules-load.d/tb522fu.conf` 已把 `i2c_qcom_geni`/`wcd939x_usbss`/`pmic_glink*`/`ucsi_glink`/`qcom_battmgr` 移至 `qcom_q6v5_pas` 前（`ISSUE-2` 缓解）；ADSP 满电 PPS 循环重协商根因仍未闭合。 | 补 `1.0.0-26` 非 PD/5 V 与物理拔线、`PD_PPS` 实插回归；内核侧继续跟进 `ISSUE-2` 竞态与 ADSP 满电 PPS 重协商策略（[CHARGING.md](CHARGING.md)）。 | CP187; CP459; CP478; CP626; CP660; CP662; CP674 |
 | S8 | 断电后硬件 RTC | 在机 | ✅ | — | PMK8550 SDAM `rtc-offset@60` nvmem offset + `RTC_HCTOSYS/SYSTOHC=rtc0`；`hwclock --systohc` 与跨重启硬件持久读回一致（非 NTP）。 | 变更 RTC DT/驱动后复验。 | CP319 |
 | S9 | 温度监测与降频 | 在机 | ✅ | — | 54 个热区；`#190`（`y900-loom10-20261230-ipa4`）接入 16 个单核 80/85 °C `power_allocator` hard cap 与 GPU EM，满载热控正常（旧 102–105 °C 消除）。 | 保留热保护；长烤对比见 PF3。 | CP653 |
 
@@ -137,7 +137,7 @@
 | UX16 | 桌面与锁屏空白双击锁定熄屏 | 在机 | ✅ | — | 实机触摸注入：桌面先锁后灭，锁屏空白可灭，唤醒仍锁定，控件/多指不误触。 | 改输入层后复验。 | CP282 |
 | UX17 | 向双击落点收拢的熄屏渐隐 | 在机 | ✅ | — | 正常/减少动效分别 30/0 次帧缓冲切换，取消与复亮通过。 | 换渲染后端后复验。 | CP282 |
 | UX18 | 锁屏重力旋转过渡 | 在机 | ✅ | — | 四向变换与两次中途反向连续合成，静止停止；EGL 回归通过。 | 改锁面路径后复验。 | CP282 |
-| UX19 | Plymouth 开机动画与原厂 Lenovo banner | 在机 | 🟡 | P2 | `y900-plymouth-theme 1.0.0-1`（纯黑 OLED 底、545×680 逻辑/DeviceScale=2 + 原厂红底白字 banner）单次重启通过（9.44 s 启动、14.03 s 退出、无报错）。 | 待用户目视确认动画与 banner 尺寸。 | CP648 |
+| UX19 | Plymouth 开机动画与原厂 Lenovo banner | 在机 | 🟡 | P2 | `y900-plymouth-theme 1.0.0-1`（纯黑 OLED 底、545×680 逻辑/DeviceScale=2 + 原厂红底白字 banner）单次重启通过（9.44 s 启动、14.03 s 退出、无报错）；`1.0.2` 改为原生 3840×2560 1:1 帧（DeviceScale=1）并含 1.0.1 无 splash 参数图形启动修复，已构建待上板目视复验。 | 待用户目视确认 `1.0.2` 动画与 banner 尺寸。 | CP648; `y900-local-2026-12-31.1` |
 | AI1 | HTP 跨冷启动可用 | 在机 | 🟡 | 等待 | 两次系统重启各 20 项通过。 | 补完全断电冷启同组复验（非阻塞）。 | CP92 |
 | AI2 | Gaze 真实推理链调用 HTP | 在机 | 🟡 | P1 | 三模型 HTP 合成样本对照通过；日用认证仍走 CPU。 | 实机对比识别精度、冷启与功耗后再切。 | CP125 |
 | AI3 | 唤醒后按需使用 NPU 中文转写 | 在机 | ⏳ | P2 | WowType NPU 源码与 runtime 已公开，尚未完成系统级定量评测。 | 用公开普通话短句对照 HTP 与 CPU 时延/功耗。 | CP206 |

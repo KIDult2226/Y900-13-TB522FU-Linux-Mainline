@@ -16,10 +16,12 @@ set -euo pipefail
 . "$(dirname -- "$0")/common.sh"
 ALLOW_NONROOT=${BYPASS_ALLOW_NONROOT:-0}
 HOLD_LIMIT=${BYPASS_HOLD_LIMIT:-150000}
-# Driver/firmware notification period is ~7.5 s.  Defaults:
+# Driver/firmware notification period is ~7.5 s. Defaults:
 #   settle  = 6 samples x 2.5 s = 15.0 s (two notification periods)
 #   observe = 5 samples x 2.5 s = 12.5 s (> one notification period, 5 samples)
 #   total samples = 27.5 s, charged to the original hold deadline.
+# The stable window also requires 5 VBUS samples spanning <=500 mV; every
+# sample must remain >=4.5 V. Input-current-limit and watt claims are ignored.
 SETTLE_SAMPLES=${BYPASS_SETTLE_SAMPLES:-6}
 OBSERVE_SAMPLES=${BYPASS_OBSERVE_SAMPLES:-5}
 SAMPLE_SEC=${BYPASS_SAMPLE_SEC:-2.5}
@@ -189,8 +191,7 @@ validate_sample() { # min_soc
         return 65
     fi
     # Do not let a failed charger contract recover under the original tap.
-    if ! adapter_allowed "$S_VBUS" "$(read_attr "$USB/current_now")" \
-        "$(usb_input_limit)"; then
+    if ! adapter_allowed "$S_VBUS"; then
         SAMPLE_ERROR="adapter no longer eligible for bypass (usb_uV=$S_VBUS)"
         return 65
     fi
@@ -297,20 +298,10 @@ set_behaviour() {
             dir=$(charge_direction) || die 'could not sample charge direction'
             [[ $dir != discharging ]] || die 'battery is discharging; external supply not confirmed'
         fi
-        local usb_v usb_i usb_limit
+        local usb_v
         usb_v=$(read_attr "$USB/voltage_now")
-        usb_i=$(read_attr "$USB/current_now")
-        usb_limit=$(usb_input_limit)
-        is_int "$usb_i" || die "invalid USB input current '$usb_i'"
-        # During a PPS renegotiation the USB input current can be 0 for a
-        # moment while the controller re-asserts a hold.  Keep the strict
-        # >0 requirement for a fresh acquire, but allow 0 on reacquire; the
-        # voltage/limit capability and direction checks still apply.
-        if (( usb_i <= 0 )) && [[ ${Y900_CHARGE_HOLD_REACQUIRE:-0} != 1 ]]; then
-            die 'adapter reports no input current'
-        fi
-        adapter_allowed "$usb_v" "$usb_i" "$usb_limit" ||
-            die "adapter is not an eligible charging source (usb_uV=$usb_v usb_uA=$usb_i limit_uA=$usb_limit)" 65
+        adapter_allowed "$usb_v" ||
+            die "adapter has no usable live input voltage (usb_uV=$usb_v; need >=${MIN_VBUS_UV})" 65
         probe || die 'read-only GET did not return a usable auto ACK'
         mode=$(read_mode)
         [[ $mode == *"[auto]"* ]] || die "current mode is '$mode', not [auto]; refusing"
@@ -359,9 +350,11 @@ set_behaviour() {
                 abort_hold "settle sample ${i}/${SETTLE_SAMPLES}: ${SAMPLE_ERROR}; hold released" "$?"
         done
 
-        # Stable observation window: at least one full notification period
-        # with multiple samples.  Keep the 150 mA limit unchanged.
+        # Stable observation window: five points at 2.5 s intervals (10 s
+        # span). The complete point-to-point VBUS spread must stay <=500 mV;
+        # pack current must also stay within the existing 150 mA envelope.
         local obs_sum=0 obs_abs=0 obs_n=0 neg_high=0 neg_run=0 abs_cur mean_cur mean_abs
+        local vbus_min=0 vbus_max=0 vbus_spread
         for ((i = 1; i <= OBSERVE_SAMPLES; i++)); do
             check_startup_budget
             sample_wait
@@ -370,10 +363,18 @@ set_behaviour() {
             validate_sample "$min_soc" ||
                 abort_hold "observe sample ${i}/${OBSERVE_SAMPLES}: ${SAMPLE_ERROR}; hold released" "$?"
             obs_sum=$((obs_sum + S_CUR))
+            if (( obs_n == 0 || S_VBUS < vbus_min )); then vbus_min=$S_VBUS; fi
+            if (( obs_n == 0 || S_VBUS > vbus_max )); then vbus_max=$S_VBUS; fi
             abs_cur=$S_CUR
             if (( abs_cur < 0 )); then abs_cur=$((-abs_cur)); fi
             obs_abs=$((obs_abs + abs_cur))
             obs_n=$((obs_n + 1))
+            vbus_spread=$((vbus_max - vbus_min))
+            if (( vbus_spread > MAX_VBUS_SPREAD_UV )); then
+                printf 'stable summary: samples=%s vbus_min=%s uV vbus_max=%s uV spread=%s uV limit=%s uV (rejected before end)\n' \
+                    "$obs_n" "$vbus_min" "$vbus_max" "$vbus_spread" "$MAX_VBUS_SPREAD_UV"
+                abort_hold "unstable input voltage in stable window (${vbus_spread} uV spread > ${MAX_VBUS_SPREAD_UV} uV)"
+            fi
             if (( S_CUR < 0 )); then
                 neg_run=$((neg_run + 1))
             else
@@ -398,8 +399,8 @@ set_behaviour() {
             abort_hold "stable window has only ${obs_n} samples (need >= ${MIN_STABLE_SAMPLES}); hold released"
         mean_cur=$((obs_sum / obs_n))
         mean_abs=$((obs_abs / obs_n))
-        printf 'stable summary: samples=%s mean_abs=%s uA mean=%s uA limit=%s uA\n' \
-            "$obs_n" "$mean_abs" "$mean_cur" "$HOLD_LIMIT"
+        printf 'stable summary: samples=%s vbus_min=%s uV vbus_max=%s uV spread=%s uV mean_abs=%s uA mean=%s uA limit=%s uA\n' \
+            "$obs_n" "$vbus_min" "$vbus_max" "$((vbus_max - vbus_min))" "$mean_abs" "$mean_cur" "$HOLD_LIMIT"
         if (( mean_abs > HOLD_LIMIT )); then
             abort_hold "stable mean |battery current| ${mean_abs} uA exceeds ${HOLD_LIMIT} uA; hold released"
         fi

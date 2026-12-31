@@ -27,10 +27,10 @@ mkdir "$PARTNER"
 
 printf 'source [sink]\n' > "$TMP/typec/power_role"
 printf '1\n' > "$TMP/usb/online"
-printf '9000000\n' > "$TMP/usb/voltage_now"
-printf '1500000\n' > "$TMP/usb/current_now"
-printf '5000000\n' > "$TMP/usb/input_current_limit"
-printf '1\n' > "$TMP/ucsi/online"
+printf '5000000\n' > "$TMP/usb/voltage_now"
+printf '0\n' > "$TMP/usb/current_now"
+printf '0\n' > "$TMP/usb/input_current_limit"
+printf '0\n' > "$TMP/ucsi/online"
 printf 'adapter7=8 real11=8\n' > "$TMP/glink/lenovo_usb_identity"
 printf 'auto\n' > "$TMP/glink/lenovo_charge_behaviour"
 printf 'ack auto input_suspend=0\n' > "$TMP/glink/lenovo_probe"
@@ -70,6 +70,19 @@ bind_charger "$ino1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ||
 same_charger || fail "initial same_charger failed"
 charger_ready || fail "initial charger_ready failed"
 
+# Protocol identity, UCSI state, advertised limits and input-current samples
+# do not decide eligibility. 5 V is valid even at zero instantaneous current
+# (the board may be idle); only measured VBUS must be sane.
+for raw in 0 1 2 3 4 5 6 7 8 9 128 129 130 999; do
+    printf 'adapter7=%s real11=%s\n' "$raw" "$raw" > "$TMP/glink/lenovo_usb_identity"
+    adapter_allowed 5000000 0 0 || fail "5 V source class $raw was rejected"
+done
+mv "$TMP/glink/lenovo_usb_identity" "$TMP/glink/lenovo_usb_identity.saved"
+adapter_allowed 5000000 0 0 || fail "5 V source without protocol attributes was rejected"
+if adapter_allowed 4499999; then fail "input below 4.5 V must be rejected"; fi
+printf '5000000\n' > "$TMP/usb/voltage_now"
+printf 'adapter7=1 real11=1\n' > "$TMP/glink/lenovo_usb_identity"
+
 # Simulate PPS renegotiation: new Type-C partner object + new USB InvocationID.
 mv "$PARTNER" "$TMP/partner-old"
 mkdir "$PARTNER"
@@ -87,10 +100,10 @@ rebind_charger || fail "rebind_charger failed for eligible new attachment"
 same_charger || fail "rebound same_charger failed"
 charger_ready || fail "rebound charger_ready failed"
 
-# Voltage fallback on the rebound attachment is still ineligible; online
-# recovery with 9 V makes it ready again. Hold-run applies the time grace.
+# A 5 V fallback is still a valid wired input. The original connection and
+# active USB-device invocation remain the lifecycle guards.
 printf '5000000\n' > "$TMP/usb/voltage_now"
-if charger_ready; then fail "5 V PD_PPS fallback must be ineligible"; fi
+charger_ready || fail "5 V fallback should be ready regardless of protocol"
 printf '9000000\n' > "$TMP/usb/voltage_now"
 charger_ready || fail "9 V recovery should be ready"
 printf '0\n' > "$TMP/usb/online"

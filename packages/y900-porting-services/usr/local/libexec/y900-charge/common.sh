@@ -11,12 +11,10 @@ COMMON_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 STATE_DIR=${Y900_CHARGE_STATE_DIR:-/run/y900-charge}
 BEHAVIOUR=${BYPASS_BEHAVIOUR:-/sys/bus/auxiliary/devices/pmic_glink.power-supply.0/lenovo_charge_behaviour}
 PROBE=${BYPASS_PROBE:-/sys/bus/auxiliary/devices/pmic_glink.power-supply.0/lenovo_probe}
-USB_IDENTITY=$(dirname -- "$BEHAVIOUR")/lenovo_usb_identity
 BAT=${BAT:-/sys/class/power_supply/qcom-battmgr-bat}
 USB=${USB:-/sys/class/power_supply/qcom-battmgr-usb}
 TYPEC=${Y900_CHARGE_TYPEC:-/sys/class/typec/port0}
 PARTNER=$TYPEC-partner
-UCSI=${Y900_CHARGE_UCSI:-/sys/class/power_supply/ucsi-source-psy-pmic_glink.ucsi.01}
 USB_DEVICE='sys-class-power_supply-qcom\x2dbattmgr\x2dusb.device'
 TIMEOUT=${BYPASS_TIMEOUT:-5}
 ALLOW_NONROOT=${Y900_CHARGE_ALLOW_NONROOT:-0}
@@ -33,6 +31,12 @@ MAX_TEMP=${Y900_CHARGE_MAX_TEMP_DC:-430}
 MAX_HOLD_UA=${Y900_CHARGE_HOLD_LIMIT_UA:-150000}
 MAX_HOLD_DISCHARGE_UA=${Y900_CHARGE_DISCHARGE_LIMIT_UA:-300000}
 POLL_SEC=${Y900_CHARGE_POLL_SEC:-1}
+# Protocol declarations and advertised current limits are not evidence that
+# this particular source can carry the board. A live sink with at least 4.5 V
+# is admitted; stable-window and battery telemetry prove it in practice.
+MIN_VBUS_UV=${Y900_CHARGE_MIN_VBUS_UV:-4500000}
+MAX_VBUS_SPREAD_UV=${Y900_CHARGE_MAX_VBUS_SPREAD_UV:-500000}
+MIN_SUSTAINED_DISCHARGE_SAMPLES=${Y900_CHARGE_SUSTAINED_DISCHARGE_SAMPLES:-5}
 # PPS full-charge renegotiation can recreate the Type-C partner and USB
 # power-supply devices for 1-2 s.  The monitor keeps the hold across that
 # transient and releases only after a continuous outage of this many seconds.
@@ -113,89 +117,29 @@ same_inode() { # path1 path2
 }
 
 # FD 7 pins the original partner. Even if both power supplies remain
-# online across a rapid replug, the new partner is a different object.
+# online across a rapid replug, the new partner is a different object.  The
+# live USB power-supply invocation is the other half of this identity;
+# protocol/UCSI classification is deliberately not an eligibility gate.
 same_charger() {
-    local need_ucsi=1
     same_inode "$PARTNER" /proc/self/fd/7 || return 1
     [[ $(<"$TYPEC/power_role") == *'[sink]'* ]] || return 1
-    if load_adapter_raw && [[ $ADAPTER_RAW != 6 && $ADAPTER_RAW != 7 && $ADAPTER_RAW != 8 ]]; then
-        # Raw non-PD charger classes (DCP/CDP/BrickID/HVDCP/QC/unknown) may
-        # keep UCSI offline even while the USB power supply is online.
-        need_ucsi=0
-        [[ $(read_attr "$USB/online") == 1 ]] || return 1
-    fi
-    if (( need_ucsi )); then
-        [[ $(read_attr "$UCSI/online") =~ ^[12]$ ]] || return 1
-    fi
+    [[ $(read_attr "$USB/online") == 1 ]] || return 1
     [[ -n ${Y900_CHARGE_POWER_ID:-} && $(power_cycle) == "$Y900_CHARGE_POWER_ID" ]] || return 1
     same_inode "$PARTNER" /proc/self/fd/7
 }
 
-# Raw Lenovo adapter type (USB property 7) when the current driver exposes
-# lenovo_usb_identity.  Read it live so a renegotiation or reclassification
-# during a hold is noticed on the next tick.
-load_adapter_raw() {
-    local line
-    line=$(read_attr "$USB_IDENTITY")
-    [[ $line =~ adapter7=([0-9]+)[[:space:]]+real11=([0-9]+) ]] || return 1
-    if [[ ${BASH_REMATCH[1]} != 0 ]]; then
-        ADAPTER_RAW=${BASH_REMATCH[1]}
-    else
-        ADAPTER_RAW=${BASH_REMATCH[2]}
-    fi
-}
-
-# Only a charger the firmware identifies as a dedicated source and that
-# shows real power headroom may be bypassed.  Raw classes: 2 DCP, 3 CDP,
-# 6 PD, 7 PD_DRP, 8 PD_PPS, 9 BrickID, 128..130 HVDCP/QC2/3/3.5.  PD/PPS
-# keep the measured high-voltage rule so a fallback to 5 V ends the hold.
-# Unknown (0) and Type-C (5) need a higher capability floor; SDP (1) and
-# ACA (4) are rejected.  Without the identity attribute keep the same
-# verified PD high-voltage rule.
-usb_input_limit() {
-    # PD_PPS can report only 200 mA in input_current_limit while current_max
-    # still carries the negotiated ceiling; use the larger positive value.
-    local limit current_max
-    limit=$(read_attr "$USB/input_current_limit")
-    current_max=$(read_attr "$USB/current_max")
-    is_int "$limit" && (( limit > 0 )) || limit=0
-    is_int "$current_max" && (( current_max > 0 )) || current_max=0
-    (( current_max > limit )) && limit=$current_max
-    printf '%s\n' "$limit"
-}
-
-adapter_allowed() { # vbus_uV current_uA input_limit_uA
-    local v=$1 cur=$2 lim=$3 raw
-    is_int "$v" && is_int "$cur" || return 1
-    (( v > 0 && cur >= 0 )) || return 1
-    if load_adapter_raw; then
-        raw=$ADAPTER_RAW
-        is_int "$lim" && (( lim > 0 )) || return 1
-        case $raw in
-            6|7|8)
-                (( v >= 7000000 && lim >= 1000000 && v * lim >= 5000000000000 ))
-                return ;;
-            2|3|9|128|129|130)
-                (( v >= 4500000 && lim >= 1000000 && v * lim >= 5000000000000 ))
-                return ;;
-            0|5)
-                (( v >= 4500000 && lim >= 2000000 && v * lim >= 12000000000000 ))
-                return ;;
-            *)
-                return 1 ;;
-        esac
-    fi
-    [[ $(<"$TYPEC/power_operation_mode") == usb_power_delivery &&
-       $(read_attr "$PARTNER/supports_usb_power_delivery") == yes ]] || return 1
-    (( v >= 7000000 ))
+# Advertised protocol classes, current limits and instantaneous USB current
+# are not proof of board support.  VBUS is checked only for sane live input;
+# multi-point voltage stability and pack current prove real carrying ability.
+adapter_allowed() { # measured VBUS uV; legacy extra arguments are ignored
+    local v=${1:-}
+    is_int "$v" && (( v >= MIN_VBUS_UV ))
 }
 
 charger_ready() {
     same_charger &&
         [[ $(read_attr "$USB/online") == 1 ]] &&
-        adapter_allowed "$(read_attr "$USB/voltage_now")" \
-            "$(read_attr "$USB/current_now")" \
-            "$(usb_input_limit)"
+        adapter_allowed "$(read_attr "$USB/voltage_now")"
 }
 
 bind_charger() {

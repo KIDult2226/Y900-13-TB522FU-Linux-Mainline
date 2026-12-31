@@ -1,9 +1,16 @@
-# `y900-plymouth-theme`
+# y900-plymouth-theme
 
-Y900（TB522FU）3840×2560 面板用的 Connect-Arch Plymouth 开机动画主题，预编译包随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 分发。
+Connect-Arch Plymouth theme for the Y900 (TB522FU) 3840x2560 panel.
 
-- 240 张 PNG 帧，逻辑尺寸 545×680（`DeviceScale=2` 下为 1090×1360 物理像素），纯黑 OLED 背景。
-- 底部联想红白徽标取自原厂 Y900 固件 `imagefv` → `main_logo1.bmp`，物理尺寸 576×192。
-- 安装 `/usr/share/plymouth/themes/connect-arch`、`plymouth-arch-outro.service`（经 `multi-user.target.wants` 启用）及 `/usr/libexec/y900-plymouth-configure`（写入 `/etc/plymouth/plymouthd.conf`：`Theme=connect-arch`、`ShowDelay=0`、`DeviceScale=2`）。
-- 依赖 ALARM 官方 `plymouth` 包，无需改动内核或 `boot_b`。
-- 板端状态：参考机已安装 `y900-plymouth-theme 1.0.0-1`（`plymouth 26.134.222-3`）。
+- 240 PNG frames at 1090x1360 native physical px; Plymouth DeviceScale=1 maps them 1:1 to the 3840x2560 panel, pure black OLED background.
+- Bottom Lenovo red/white banner cropped from original Y900 firmware
+  `imagefv` -> `main_logo1.bmp`, displayed at 576x192 physical px.
+- Installs `/usr/share/plymouth/themes/connect-arch`,
+  `plymouth-arch-outro.service` (enabled via vendor multi-user.target.wants),
+  and `/usr/libexec/y900-plymouth-configure` which sets
+  `/etc/plymouth/plymouthd.conf` to Theme=connect-arch, ShowDelay=0,
+  DeviceScale=1.
+- Depends on official ALARM `plymouth` package. No kernel/boot_b change needed.
+- Board status: pending-board.
+
+- 1.0.1 fix: Y900 kernel cmdline lacks `splash`/`rhgb`, so plymouthd skipped renderers and loaded the built-in text `details` splash. The package now ships `plymouth-start.service.d/10-y900-graphical-boot.conf` with `--graphical-boot` to force the configured graphical theme.

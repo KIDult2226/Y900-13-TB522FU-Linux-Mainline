@@ -28,7 +28,7 @@
 - [docs/RESTORE-PITFALLS.md](docs/RESTORE-PITFALLS.md) — 还原踩坑记录（关机卡死、串口、UPower/`s2idle`/电源键、旁路、DAP、相机、输入法、主题、locale、faillock）
 - [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) — 已知问题与规避（`ath12k` WoWLAN/s2idle 等）
 - [docs/CAMERA-IFE980-FD.md](docs/CAMERA-IFE980-FD.md) — IFE980 FD、IPE 680 与三摄 3A
-- [docs/CHARGING.md](docs/CHARGING.md) — 原厂 ADSP 充电策略与协议感知手动旁路
+- [docs/CHARGING.md](docs/CHARGING.md) — 原厂 ADSP 充电策略、旁路供电与 Dux 充电上限
 - [docs/DROIDLOOM-Y900.md](docs/DROIDLOOM-Y900.md) — DroidLoom 平板身份、微信分栏、superdrag 与 Monet
 - [docs/DUX-LENOVO-EXTRAS.md](docs/DUX-LENOVO-EXTRAS.md) — 键盘 RGB、灯环、手电筒与 AON 注视不息屏
 - [docs/ANDROID-HARDWARE-EVIDENCE.md](docs/ANDROID-HARDWARE-EVIDENCE.md) — 原厂 Android 硬件证据与实现跟进
@@ -47,23 +47,23 @@
 - [docs/PACKAGING-MATRIX.md](docs/PACKAGING-MATRIX.md) · [docs/PACKAGING-STANDARD.md](docs/PACKAGING-STANDARD.md) · [docs/PACMAN-REPO-Y900.md](docs/PACMAN-REPO-Y900.md) · [docs/PUBLIC-RELEASE-POLICY.md](docs/PUBLIC-RELEASE-POLICY.md) · [docs/BUILD.md](docs/BUILD.md)
 - 仓库：[desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks)、[niri](https://github.com/KIDult2226/niri)、[smithay](https://github.com/KIDult2226/smithay)、[DankMaterialShell](https://github.com/KIDult2226/DankMaterialShell)、[dux-files](https://github.com/KIDult2226/dux-files)、[dux-qml-common](https://github.com/KIDult2226/dux-qml-common)、[dux-qt-runtime](https://github.com/KIDult2226/dux-qt-runtime)、[dux-zones](https://github.com/KIDult2226/dux-zones)、[dux-virtualkeyboard](https://github.com/KIDult2226/dux-virtualkeyboard)、[dux-transfer-shelf](https://github.com/KIDult2226/dux-transfer-shelf)、[dms-wifi-qr-scanner](https://github.com/KIDult2226/dms-wifi-qr-scanner)、[Network-Indicator](https://github.com/KIDult2226/Network-Indicator)、[mark-shot](https://github.com/KIDult2226/mark-shot)、[PiliPlus](https://github.com/KIDult2226/PiliPlus)、[media-kit](https://github.com/KIDult2226/media-kit)、[mpv-dux-y900](https://github.com/KIDult2226/mpv-dux-y900)、[kitty](https://github.com/KIDult2226/kitty)、[gnome-clocks](https://github.com/KIDult2226/gnome-clocks)、[xwayland-satellite](https://github.com/KIDult2226/xwayland-satellite)、[dux-gallery](https://github.com/KIDult2226/dux-gallery)（非 Dux 官方应用）
 
-实机：Lenovo Y900 13"（TB522FU / SM8750）· Arch Linux ARM64 · `7.4.0-rc7-tb522fu-loom10 #190` · niri `72c39ac9` + Dux Shell `49f5f0c2`（2.3-beta）· 3840×2560 @120Hz 3× HiDPI · Mesa 27.0.0 · Quickshell 0.3.2。
+实机：Lenovo Y900 13"（TB522FU / SM8750）· Arch Linux ARM64 · `7.4.0-rc7-tb522fu-loom10 #190` · niri `92b29e3e` + Dux Shell `d20b9a06`（2.3-beta）· 3840×2560 @120Hz 3× HiDPI · Mesa 27.0.0 · Quickshell 0.3.2。
 
 ![Y900 系统摘要 — Dux Shell 系统监视器（系统页）](assets/system-summary.png)
 
-## 当前状态（2026-12-30 冻结板端基线）
+## 当前状态（2026-12-31 发布更新）
 
 | 项目 | 状态 |
 |---|---|
 | 启动 | 解锁 BL；原厂 `boot_a` 留 Android，`boot_b` 跑 Linux；整个 `userdata` ext4 首启扩满（portable root-id 兼容 8+128/12+256/16+512） |
 | 内核 | `7.4.0-rc7-tb522fu-loom10 #190`（`y900/loom10` `917c0a45`，release `y900-loom10-20261230-ipa4`）：含 DSI AHB suspend 修复、GPU EM/cooling、16 个单核 80/85°C `power_allocator` trip、相机、ath12k WoWLAN/s2idle 修复、原生手写笔/CPS8601 充电 |
 | NPU / 视频 | CDSP HTP 按需启停；IRIS H.264/HEVC/VP9/AV1 硬解；20 个 CDSP 固件在 `firmware/npu/`，运行时在 `npu/` 与 `y900-device-support-20261230` |
-| 桌面栈（线 B） | [`desktop-2026.12.30.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.30.1)（`desktop-env-forks` `main` `fbbc79b9`）；双架构包与 `y900.db`、`stack.json` |
-| 硬件与服务包 | 23 个预编译包已收齐到 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)（含 `y900-porting-services 1.0.0-25`、PPD `0.30-15`、`v4l2loopback-y900 0.15.4-4`、`dux-camera r47`、`y900-plymouth-theme`、`scx-scheds-y900`、5 个 `droidloom-*`、`dux-handwriting`、`gaze-*`、`dux-greeter-git 2.2.0.r19.gba31180c-1`；独立 `dux-imefocus` 已由 `dux-plugin-virtualkeyboard` 内置新版取代） |
+| 桌面栈（线 B） | [`desktop-2026.12.31.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.31.1)（`desktop-env-forks` `main` `2b84252`）；双架构包与 `y900.db`、`stack.json` |
+| 硬件与服务包 | 23 个预编译包已收齐到 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)（含 `y900-porting-services 1.0.0-26`、`y900-plymouth-theme 1.0.2`、PPD `0.30-15`、`v4l2loopback-y900 0.15.4-4`、`dux-camera r47`、`y900-plymouth-theme`、`scx-scheds-y900`、5 个 `droidloom-*`、`dux-handwriting`、`gaze-*`、`dux-greeter-git 2.2.0.r19.gba31180c-1`；独立 `dux-imefocus` 已由 `dux-plugin-virtualkeyboard` 内置新版取代） |
 | 音频 | 六路 AW88461 + SKTune bc25 拓扑（`y900-audio-firmware 1.0.0-10`，`8efa4d5a…`）；`y900-dolby-dap 1.0.0-7`（13 份 profile、`loud` 后处理链、空闲 SIGHUP 热切，板端默认 `loud-landscape` + `post=loud`）；StockDAX 保留回退 |
 | Android 应用 | [DroidLoom](https://github.com/KIDult2226/droidloom) `main` `5e7ffa9`（Monet `.path`/`.service` 防限频修复；`v0.1.0-69` 构建提交 `8eb992e3`，Mesa 26.3.3 IR3 FP32 MAD 延迟修复）；5 个扩展包已公开并实装 |
 | 锁屏与 AON | Gaze 前摄刷脸（仅 Dux 锁屏，UID 1001，HWKM 封存）；AON 注视不息屏依赖私有 SSC `hexagonrpcd` |
-| 已知差异 / 待办 | TPM（SEC1）、满电 PPS 重协商根因（S7）未闭合；参考机已升 `dux-camera r47`、`gaze-y900 0.6.2-6`、`y900-porting-services 1.0.0-25`（含 `usb_input_limit()`）、`dux-greeter-git 2.2.0.r19.gba31180c-1`（上游 `master`）并修复 `droidloom-monet-overlay.path`（`0 failed units`）；独立 `dux-imefocus` 已改为 `manual` + 冲突声明，见 [RELEASES.md](docs/RELEASES.md) |
+| 已知差异 / 待办 | TPM（SEC1）、满电 PPS 重协商根因（S7）未闭合；参考机已升 `dux-camera r47`、`gaze-y900 0.6.2-6`、`y900-porting-services 1.0.0-26`（含 `usb_input_limit()`、供电稳定性旁路与 Dux 充电上限）、`dux-greeter-git 2.2.0.r19.gba31180c-1`（上游 `master`）并修复 `droidloom-monet-overlay.path`（`0 failed units`）；独立 `dux-imefocus` 已改为 `manual` + 冲突声明，见 [RELEASES.md](docs/RELEASES.md) |
 
 ## 仓库结构
 
@@ -84,7 +84,7 @@
 │   ├── BOARD-SELF-UPDATE.md  板端自更新入口
 │   ├── BOARD-SELF-UPDATE-REQUEST.md  给板端会话的自更新请求模板
 │   ├── CAMERA-IFE980-FD.md   IFE980 FD、IPE 680 与三摄 3A
-│   ├── CHARGING.md           原厂充电属性面与协议感知旁路
+│   ├── CHARGING.md           原厂充电属性、供电检测与充电上限
 │   ├── DEVICE-SPECIFIC-ASSETS.md     音频/NPU 专用资产清单
 │   ├── DROIDLOOM-Y900.md     DroidLoom 修改与扩展包汇总
 │   ├── DUX-LENOVO-EXTRAS.md  联想附加功能插件

@@ -1,0 +1,700 @@
+#!/usr/bin/python3 -I
+"""Apply a Dux charge limit and supervise its separately-owned wired bypass."""
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+BOARD = Path('/etc/tb522fu/board')
+ARCH_BOARD = Path('/etc/y900-arch-root')
+LIMIT_DIR = Path('/var/lib/y900-charge-limit')
+LIMIT_FILE = LIMIT_DIR / 'limit'
+BATTERY_CAPACITY = Path('/sys/class/power_supply/qcom-battmgr-bat/capacity')
+STATE_DIR = Path('/run/y900-charge')
+ACTIVE = STATE_DIR / 'active'
+AUTO_OWNER = STATE_DIR / 'auto-owned'
+AUTO_PENDING = STATE_DIR / 'auto-pending'
+AUTO_SUPPRESSED = STATE_DIR / 'auto-suppressed'
+OBSERVED_LIMIT = STATE_DIR / 'observed-limit'
+RELEASE_RAISE = STATE_DIR / 'release-on-raise'
+PM5 = Path('/etc/y900-bypass-pm5')
+BAR = '/usr/local/libexec/y900-bypass-bar'
+CTL = '/usr/local/bin/y900-charge'
+SERVICE = 'y900-charge-limit.service'
+ENV = {'PATH': '/usr/bin', 'LANG': 'C', 'SYSTEMD_COLORS': '0'}
+ATTACHMENT = re.compile(r'[1-9][0-9]{0,19}-[0-9a-f]{32}\Z')
+HOLD_UNIT = re.compile(
+    r'y900-charge-hold@connected-([1-9][0-9]{0,19}-[0-9a-f]{32})-'
+    r'([1-9][0-9]{0,14})\.service\Z')
+ANY_HOLD_UNIT = re.compile(
+    r'y900-charge-hold@(?:connected|[1-9][0-9]{0,2})-'
+    r'[1-9][0-9]{0,19}-[0-9a-f]{32}-[1-9][0-9]{0,14}\.service\Z')
+HOLD_ID = re.compile(r'[0-9a-f]{32}\Z')
+POLL_SECONDS = 10
+
+
+def path_present(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True  # fail closed on any other lookup error
+    return True
+
+
+def trusted_regular(path):
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return (stat.S_ISREG(info.st_mode) and info.st_uid == 0 and
+            not info.st_mode & 0o022)
+
+
+def trusted_directory(path):
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return (stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and
+            not info.st_mode & 0o022)
+
+
+def y900_board():
+    try:
+        if path_present(BOARD):
+            if not trusted_regular(BOARD):
+                return False
+            return BOARD.read_text(encoding='ascii').strip() == 'lenovo-tb522fu'
+        if not trusted_regular(ARCH_BOARD):
+            return False
+        return 'board=lenovo-tb522fu' in ARCH_BOARD.read_text(encoding='ascii').splitlines()
+    except (OSError, UnicodeError):
+        return False
+
+
+def parse_limit(raw):
+    if not re.fullmatch(r'(?:[5-9][0-9]|100)\n?', raw):
+        raise ValueError('stored charge limit is malformed')
+    return int(raw.strip())
+
+
+def read_limit():
+    if not path_present(LIMIT_FILE):
+        return 100
+    if not trusted_regular(LIMIT_FILE):
+        raise ValueError('charge limit is not a trusted regular file')
+    try:
+        return parse_limit(LIMIT_FILE.read_text(encoding='ascii'))
+    except UnicodeError as exc:
+        raise ValueError('stored charge limit is not ASCII') from exc
+
+
+def read_observed_limit():
+    if not path_present(OBSERVED_LIMIT):
+        return None
+    if not trusted_regular(OBSERVED_LIMIT):
+        raise ValueError('observed charge limit is not a trusted regular file')
+    try:
+        return parse_limit(OBSERVED_LIMIT.read_text(encoding='ascii'))
+    except UnicodeError as exc:
+        raise ValueError('observed charge limit is not ASCII') from exc
+
+
+def write_observed_limit(value):
+    if not isinstance(value, int) or isinstance(value, bool) or not 50 <= value <= 100:
+        raise ValueError('observed charge limit must be 50..100')
+    atomic_runtime_file(OBSERVED_LIMIT, f'{value}\n')
+
+
+def atomic_save_limit(value):
+    if not isinstance(value, int) or isinstance(value, bool) or not 50 <= value <= 100:
+        raise ValueError('charge limit must be an integer from 50 to 100')
+    LIMIT_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
+    if not trusted_directory(LIMIT_DIR):
+        raise OSError('charge limit directory is not trusted')
+    fd, temp_name = tempfile.mkstemp(prefix='.limit.', dir=str(LIMIT_DIR))
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, 'w', encoding='ascii', closefd=False) as stream:
+            stream.write(f'{value}\n')
+            stream.flush()
+            os.fsync(fd)
+        os.fchmod(fd, 0o644)
+        os.close(fd)
+        fd = -1
+        os.replace(temp, LIMIT_FILE)
+        dir_fd = os.open(LIMIT_DIR, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except BaseException:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        temp.unlink(missing_ok=True)
+        raise
+
+
+def desktop_caller():
+    uid = os.environ.get('PKEXEC_UID', '')
+    if not re.fullmatch(r'[1-9][0-9]{0,9}', uid):
+        return False
+    try:
+        session_result = subprocess.run(
+            ['/usr/bin/loginctl', 'show-seat', 'seat0', '-P', 'ActiveSession'],
+            capture_output=True, env=ENV, text=True, timeout=2, check=True)
+        session = session_result.stdout.strip()
+        if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', session):
+            return False
+        props_result = subprocess.run(
+            ['/usr/bin/loginctl', 'show-session', session, '-p', 'User', '-p', 'Seat',
+             '-p', 'Active', '-p', 'Remote', '-p', 'LockedHint', '-p', 'Type'],
+            capture_output=True, env=ENV, text=True, timeout=2, check=True)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return False
+    return set(props_result.stdout.splitlines()) == {
+        'User=' + uid, 'Seat=seat0', 'Active=yes', 'Remote=no',
+        'LockedHint=no', 'Type=wayland'}
+
+
+def service_active():
+    try:
+        result = subprocess.run(['/usr/bin/systemctl', 'is-active', '--quiet', SERVICE],
+                                env=ENV, stdin=subprocess.DEVNULL, timeout=3)
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def pm5_ready():
+    if not trusted_regular(PM5):
+        return False
+    try:
+        result = subprocess.run([BAR, 'identity'], capture_output=True, env=ENV,
+                                text=True, timeout=7, check=True)
+        identity = result.stdout.strip()
+        return (re.fullmatch(r'[0-9a-f]{64}', identity) is not None and
+                PM5.read_text(encoding='ascii').strip() ==
+                'lenovo-tb522fu:connected:' + identity)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return False
+
+
+def configuration_ready():
+    return service_active() and pm5_ready()
+
+
+def command_set(value):
+    if not y900_board():
+        print('not a verified Lenovo TB522FU/Y900', file=sys.stderr)
+        return 1
+    if not desktop_caller():
+        print('set requires the active local Wayland desktop caller', file=sys.stderr)
+        return 65
+    try:
+        previous = read_limit()
+    except (OSError, ValueError, UnicodeError):
+        previous = None
+    try:
+        atomic_save_limit(value)
+    except (OSError, ValueError) as exc:
+        print(f'cannot save charge limit: {exc}', file=sys.stderr)
+        return 1
+    if previous is None or value > previous:
+        try:
+            capacity = read_capacity()
+            if capacity < value and (previous is None or value > previous):
+                atomic_runtime_file(
+                    RELEASE_RAISE,
+                    f'version=1\nlimit={value}\n')
+        except (OSError, ValueError, UnicodeError) as exc:
+            print(f'could not record limit-raise release request: {exc}',
+                  file=sys.stderr)
+    ready = configuration_ready()
+    print(f'saved {value}; service/PM5 ' + ('ready' if ready else 'not ready'))
+    return 0 if ready else 3
+
+
+def read_capacity():
+    raw = BATTERY_CAPACITY.read_text(encoding='ascii').strip()
+    if not re.fullmatch(r'0|[1-9][0-9]{0,2}', raw):
+        raise ValueError('battery capacity is malformed')
+    value = int(raw)
+    if value > 100:
+        raise ValueError('battery capacity is outside 0..100')
+    return value
+
+
+def parse_kv(path, required, allowed=None):
+    if not trusted_regular(path):
+        raise ValueError(f'{path} is absent or untrusted')
+    text = path.read_text(encoding='ascii')
+    fields = {}
+    for line in text.splitlines():
+        if not line or '=' not in line:
+            raise ValueError(f'{path} is malformed')
+        key, value = line.split('=', 1)
+        if key in fields or not re.fullmatch(r'[a-z][a-z0-9_]*', key):
+            raise ValueError(f'{path} has duplicate or invalid keys')
+        fields[key] = value
+    if not required.issubset(fields):
+        raise ValueError(f'{path} is incomplete')
+    if allowed is not None and not set(fields).issubset(allowed):
+        raise ValueError(f'{path} has unexpected fields')
+    return fields
+
+
+def active_owner():
+    if not path_present(ACTIVE):
+        return None
+    fields = parse_kv(ACTIVE, {'id', 'unit', 'phase'},
+                      {'id', 'unit', 'phase', 'duration', 'started', 'deadline'})
+    if (not HOLD_ID.fullmatch(fields['id']) or
+            not ANY_HOLD_UNIT.fullmatch(fields['unit']) or
+            fields['phase'] not in {'acquiring', 'held', 'releasing'}):
+        raise ValueError('active charge owner is malformed')
+    return fields
+
+
+def automatic_owner():
+    if not path_present(AUTO_OWNER):
+        return None
+    fields = parse_kv(
+        AUTO_OWNER,
+        {'version', 'id', 'unit', 'attachment', 'limit'},
+        {'version', 'id', 'unit', 'attachment', 'limit'})
+    match = HOLD_UNIT.fullmatch(fields['unit'])
+    if (fields['version'] != '1' or not HOLD_ID.fullmatch(fields['id']) or not match or
+            fields['attachment'] != match.group(1) or
+            not re.fullmatch(r'(?:[5-9][0-9]|100)', fields['limit'])):
+        raise ValueError('automatic charge owner marker is malformed')
+    return fields
+
+
+def automatic_pending():
+    if not path_present(AUTO_PENDING):
+        return None
+    fields = parse_kv(
+        AUTO_PENDING,
+        {'version', 'unit', 'attachment', 'limit'},
+        {'version', 'unit', 'attachment', 'limit'})
+    match = HOLD_UNIT.fullmatch(fields['unit'])
+    if (fields['version'] != '1' or not match or
+            fields['attachment'] != match.group(1) or
+            not re.fullmatch(r'(?:[5-9][0-9]|100)', fields['limit'])):
+        raise ValueError('automatic pending marker is malformed')
+    return fields
+
+
+def release_raise_requested(limit, capacity):
+    if not path_present(RELEASE_RAISE):
+        return False
+    try:
+        fields = parse_kv(RELEASE_RAISE, {'version', 'limit'}, {'version', 'limit'})
+        valid = (fields['version'] == '1' and fields['limit'] == str(limit) and
+                 capacity < limit)
+    except (OSError, ValueError, UnicodeError):
+        valid = False
+    if not valid:
+        try:
+            RELEASE_RAISE.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return valid
+
+
+def automatic_release_reason(capacity, limit, prior_limit):
+    if capacity <= limit - 5:
+        return 'five-point hysteresis'
+    if limit > prior_limit and capacity < limit:
+        return 'limit raised above current capacity'
+    return None
+
+
+def should_start_automatic(capacity, limit, has_owner, suppressed, eligible):
+    return capacity >= limit and not has_owner and not suppressed and eligible
+
+
+def bar_snapshot():
+    try:
+        result = subprocess.run([BAR, 'status'], capture_output=True, env=ENV,
+                                text=True, timeout=8, check=True)
+        state = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError(f'bar status unavailable: {exc}') from exc
+    if not isinstance(state, dict):
+        raise ValueError('bar status is not an object')
+    attachment = state.get('attachment')
+    ready = (state.get('state') == 'ready' and state.get('action') == 'on' and
+             isinstance(attachment, str) and ATTACHMENT.fullmatch(attachment))
+    return state, attachment if ready else None
+
+
+def unit_active(unit):
+    if not HOLD_UNIT.fullmatch(unit):
+        return False
+    try:
+        result = subprocess.run(['/usr/bin/systemctl', 'is-active', '--quiet', unit],
+                                env=ENV, stdin=subprocess.DEVNULL, timeout=3)
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def boottime_ticks():
+    return time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 10_000_000
+
+
+def run_control(*args, attachment=None, cutoff=None, timeout=8):
+    env = dict(ENV)
+    if attachment is not None:
+        env['Y900_CHARGE_ATTACHMENT'] = attachment
+    if cutoff is not None:
+        env['Y900_CHARGE_CUTOFF'] = str(cutoff)
+    return subprocess.run([CTL, *args], env=env, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=timeout)
+
+
+def atomic_runtime_file(path, body):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix='.' + path.name + '.', dir=str(path.parent))
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, 'w', encoding='ascii', closefd=False) as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(fd)
+        os.fchmod(fd, 0o600)
+        os.close(fd)
+        fd = -1
+        os.replace(temp, path)
+    except BaseException:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        temp.unlink(missing_ok=True)
+        raise
+
+
+class Supervisor:
+    """Low-fork, fail-closed policy loop; the holder owns safety monitoring."""
+
+    def __init__(self):
+        self.stopping = False
+        self.failures = 0
+        self.retry_after = 0.0
+        self.unplug_samples = 0
+        self.last_wait = None
+
+    def log(self, message):
+        print(f'y900-charge-limit: {message}', file=sys.stderr, flush=True)
+
+    def reset_backoff(self):
+        self.failures = 0
+        self.retry_after = 0.0
+
+    def backoff(self, message, cap=60):
+        self.failures = min(self.failures + 1, 5)
+        delay = min(cap, 5 * (2 ** (self.failures - 1)))
+        self.retry_after = time.monotonic() + delay
+        self.log(f'{message}; retry in {delay}s')
+
+    def clear_suppression_if_safe(self, limit, capacity):
+        if capacity <= limit - 5:
+            try:
+                AUTO_SUPPRESSED.unlink(missing_ok=True)
+            except OSError as exc:
+                self.log(f'could not clear suppression: {exc}')
+                return False
+            self.unplug_samples = 0
+            self.log('manual/external suppression cleared at hysteresis floor')
+            return True
+        try:
+            state, _ = bar_snapshot()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.unplug_samples = 0
+            return False
+        if state.get('state') == 'unplugged':
+            self.unplug_samples += 1
+            if self.unplug_samples >= 2:
+                try:
+                    AUTO_SUPPRESSED.unlink(missing_ok=True)
+                except OSError as exc:
+                    self.log(f'could not clear unplug suppression: {exc}')
+                    return False
+                self.unplug_samples = 0
+                self.log('manual/external suppression cleared after confirmed unplug')
+                return True
+        else:
+            self.unplug_samples = 0
+        return False
+
+    def release_owned(self, owner, reason):
+        try:
+            result = run_control('auto-off', owner['id'], owner['unit'], timeout=45)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.backoff(f'could not release automatic hold id={owner["id"]}: {exc}', cap=10)
+            return False
+        if result.returncode != 0:
+            self.backoff(f'could not release automatic hold id={owner["id"]} (rc={result.returncode})', cap=10)
+            return False
+        try:
+            remaining = automatic_owner()
+        except (OSError, ValueError, UnicodeError) as exc:
+            self.backoff(f'ownership confirmation after release is untrusted: {exc}', cap=10)
+            return False
+        if remaining and remaining['id'] == owner['id'] and remaining['unit'] == owner['unit']:
+            self.backoff(f'automatic hold ownership id={owner["id"]} was not retired', cap=10)
+            return False
+        try:
+            RELEASE_RAISE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self.log(f'released automatic hold id={owner["id"]} reason={reason}')
+        self.reset_backoff()
+        return True
+
+    def stale_owner(self, owner, active):
+        # Never use a transient active file to claim a hold. The ID+unit in
+        # auto-owned was written by this process's successful auto-on request.
+        if active and active['id'] == owner['id'] and active['unit'] == owner['unit']:
+            return False
+        if active:
+            try:
+                AUTO_OWNER.unlink(missing_ok=True)
+            except OSError as exc:
+                self.backoff(f'could not retire stale automatic ownership marker: {exc}')
+                return True
+            self.log('another hold is active; automatic ownership retired without release')
+            self.reset_backoff()
+            return True
+        if not path_present(AUTO_SUPPRESSED):
+            try:
+                atomic_runtime_file(AUTO_SUPPRESSED,
+                                    'version=1\nreason=automatic-owner-ended\n')
+            except OSError as exc:
+                self.backoff(f'could not record automatic re-entry suppression: {exc}')
+                return True
+        try:
+            AUTO_OWNER.unlink(missing_ok=True)
+        except OSError as exc:
+            self.backoff(f'could not retire stale automatic ownership marker: {exc}')
+            return True
+        self.log('automatic hold ended externally; re-entry suppressed until reset condition')
+        self.reset_backoff()
+        return True
+
+    def tick(self):
+        if not y900_board():
+            self.log('not a verified Lenovo TB522FU/Y900; idle')
+            return
+        try:
+            limit = read_limit()
+            capacity = read_capacity()
+        except (OSError, ValueError, UnicodeError) as exc:
+            self.log(f'telemetry/config unavailable: {exc}')
+            return
+
+        try:
+            owner = automatic_owner()
+            active = active_owner()
+            pending = automatic_pending() if owner is None else None
+        except (OSError, ValueError, UnicodeError) as exc:
+            self.log(f'ownership state is untrusted; refusing automatic action: {exc}')
+            return
+
+        # The shell writes auto-pending before starting a unit and auto-owned
+        # only after the holder acknowledges. Adopt only the exact unit named
+        # in the policy's pending marker if the daemon died between those two
+        # operations; an unrelated/manual active hold is never claimed.
+        if owner is None and pending is not None:
+            if active and active['unit'] == pending['unit'] and active['phase'] in {'acquiring', 'held'}:
+                try:
+                    atomic_runtime_file(
+                        AUTO_OWNER,
+                        'version=1\n' + 'id=' + active['id'] + '\n' +
+                        'unit=' + active['unit'] + '\n' +
+                        'attachment=' + pending['attachment'] + '\n' +
+                        'limit=' + pending['limit'] + '\n')
+                    AUTO_PENDING.unlink(missing_ok=True)
+                    owner = automatic_owner()
+                    self.log(f'adopted pending automatic hold id={owner["id"]} unit={owner["unit"]}')
+                except (OSError, ValueError) as exc:
+                    self.backoff(f'could not adopt pending automatic hold: {exc}')
+                    return
+            else:
+                cutoff = int(HOLD_UNIT.fullmatch(pending['unit']).group(2))
+                if boottime_ticks() > cutoff + 600:
+                    try:
+                        AUTO_PENDING.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+        try:
+            previous_limit = read_observed_limit()
+            missing_observation = previous_limit is None
+            if missing_observation:
+                previous_limit = int(owner['limit']) if owner else limit
+            if missing_observation or previous_limit != limit:
+                write_observed_limit(limit)
+                self.log(f'observed charge limit {previous_limit} -> {limit}')
+        except (OSError, ValueError, UnicodeError) as exc:
+            self.log(f'limit observation state is untrusted; refusing automatic action: {exc}')
+            return
+
+        if owner:
+            if self.stale_owner(owner, active):
+                return
+            if time.monotonic() < self.retry_after:
+                return
+            if path_present(AUTO_SUPPRESSED):
+                self.release_owned(owner, 'manual suppression is active')
+                return
+            if release_raise_requested(limit, capacity):
+                self.release_owned(owner, 'limit raised above current capacity')
+                return
+            if not pm5_ready():
+                self.release_owned(owner, 'PM5 verification marker is not valid')
+                return
+            if not unit_active(owner['unit']):
+                self.release_owned(owner, 'holder unit inactive')
+                return
+            reason = automatic_release_reason(capacity, limit, previous_limit)
+            if reason:
+                self.release_owned(owner, reason)
+            return
+
+        if path_present(RELEASE_RAISE):
+            try:
+                RELEASE_RAISE.unlink(missing_ok=True)
+            except OSError as exc:
+                self.log(f'could not clear limit-raise release request: {exc}')
+                return
+            self.log('cleared limit-raise release request with no automatic hold')
+
+        if path_present(AUTO_SUPPRESSED):
+            self.clear_suppression_if_safe(limit, capacity)
+            if path_present(AUTO_SUPPRESSED):
+                return
+
+        # Any active hold without our matching marker is manual/external.
+        # It is never adopted, stopped, or shadowed by the automatic policy.
+        if active or capacity < limit:
+            self.last_wait = None
+            self.reset_backoff()
+            return
+        if time.monotonic() < self.retry_after:
+            return
+
+        try:
+            state, attachment = bar_snapshot()
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            self.backoff(f'bar admission check failed: {exc}')
+            return
+        if (state.get('state') != 'ready' or state.get('action') != 'on' or
+                not attachment or not ATTACHMENT.fullmatch(attachment)):
+            wait = (state.get('state'), state.get('reason'))
+            if wait != self.last_wait:
+                self.log(f'waiting for bar admission: {wait[0]} ({wait[1]})')
+                self.last_wait = wait
+            self.reset_backoff()
+            return
+        self.last_wait = None
+
+        # The bar snapshot proves PM5/admission/attachment. The holder then
+        # rechecks that same attachment and all live power/firmware safeguards.
+        cutoff = boottime_ticks() + 240
+        try:
+            result = run_control('auto-on', str(limit), attachment,
+                                 attachment=attachment, cutoff=cutoff, timeout=45)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.backoff(f'automatic hold request failed: {exc}')
+            return
+        if result.returncode != 0:
+            self.backoff(f'automatic hold request failed (rc={result.returncode})')
+            return
+        try:
+            owner = automatic_owner()
+            active = active_owner()
+        except (OSError, ValueError, UnicodeError) as exc:
+            self.backoff(f'automatic hold confirmation is untrusted: {exc}')
+            return
+        if (not owner or not active or owner['id'] != active['id'] or
+                owner['unit'] != active['unit'] or owner['attachment'] != attachment):
+            self.backoff('automatic hold did not publish matching ID+unit ownership')
+            return
+        if not pm5_ready():
+            self.release_owned(owner, 'PM5 verification marker became invalid during acquisition')
+            return
+        self.reset_backoff()
+        self.log(f'automatic hold active id={owner["id"]} unit={owner["unit"]} limit={limit}')
+
+    def run(self):
+        signal.signal(signal.SIGTERM, lambda *_: setattr(self, 'stopping', True))
+        signal.signal(signal.SIGINT, lambda *_: setattr(self, 'stopping', True))
+        self.log('daemon started')
+        while not self.stopping:
+            self.tick()
+            if self.stopping:
+                break
+            deadline = time.monotonic() + POLL_SECONDS
+            while not self.stopping:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.2, remaining))
+        self.log('daemon stopped')
+
+
+def main(args):
+    if args == ['get']:
+        if not y900_board():
+            print('not a verified Lenovo TB522FU/Y900', file=sys.stderr)
+            return 1
+        try:
+            print(read_limit())
+            return 0
+        except (OSError, ValueError, UnicodeError) as exc:
+            print(f'cannot read charge limit: {exc}', file=sys.stderr)
+            return 1
+    if len(args) == 2 and args[0] == 'set':
+        if not re.fullmatch(r'(?:[5-9][0-9]|100)', args[1]):
+            print('charge limit must be an integer from 50 to 100', file=sys.stderr)
+            return 64
+        if os.geteuid() != 0:
+            return 77
+        return command_set(int(args[1]))
+    if args == ['daemon']:
+        if os.geteuid() != 0:
+            return 77
+        Supervisor().run()
+        return 0
+    if args == ['cleanup']:
+        if os.geteuid() != 0:
+            return 77
+        try:
+            result = subprocess.run([CTL, 'auto-cleanup'], env=ENV,
+                                    stdin=subprocess.DEVNULL, timeout=50)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f'cleanup failed: {exc}', file=sys.stderr)
+            return 1
+        return result.returncode
+    print('usage: y900-charge-limit {get|set 50..100|daemon|cleanup}', file=sys.stderr)
+    return 64
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

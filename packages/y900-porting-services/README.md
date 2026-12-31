@@ -1,9 +1,7 @@
 # Y900 porting helper services package
 
-> **Never build on the Y900 tablet.** This tree contains the 1.0.0-26 candidate. The previous prebuilt `y900-porting-services-1.0.0-25-aarch64.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) and provides manual bypass only.
-
 Unifies the Y900 porting Python service scripts and their systemd units into
-one aarch64 package (`y900-porting-services`).
+one local aarch64 package (`y900-porting-services`).
 
 ## Included
 
@@ -107,11 +105,10 @@ The remaining units are not enabled automatically. On the tablet, enable the uni
 that should start with the graphical session and keep `y900-lid-accept.service`
 disabled after its physical acceptance is complete.
 
-Build on a maintainer workstation or GitHub-hosted `ubuntu-24.04-arm` container (never on Y900) with a UTF-8 locale, then install the prebuilt archive on the tablet:
+Build on aarch64 with a UTF-8 locale:
 
 ```bash
 LC_ALL=C.UTF-8 LANG=C.UTF-8 CARCH=aarch64 makepkg -d -f --nocheck
-# On Y900:
 LC_ALL=C.UTF-8 sudo pacman -U --noconfirm y900-porting-services-<pkgver>-aarch64.pkg.tar.zst
 ```
 

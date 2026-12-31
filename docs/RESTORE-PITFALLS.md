@@ -50,9 +50,9 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/y900-s2idle.conf
 | 插 PC 一插就关机 | UPower 默认临界动作是 `HybridSleep`，低电时触发挂起/休眠链失败 | 已补模板 `configs/y900/system/etc/UPower/UPower.conf.d/90-y900-lowbat.conf`（`CriticalPowerAction=Suspend`、`AllowRiskyCriticalPowerAction=true`）。截图中 `y900-lowbat-guard`（≤3% 且连续两次非充电才 poweroff）**不在公开仓库默认包内**；需要更强制兜底时请自行做测试后部署，或先保留 UPower 的 Suspend。 |
 | 一晚掉电 60%、挂起几秒就醒 | 系统进入 `deep` 而不是 `s2idle` | 已补模板 `configs/y900/system/etc/tmpfiles.d/y900-s2idle.conf`（`w /sys/power/mem_sleep - - - - s2idle`）。安装后执行 `sudo systemd-tmpfiles --create /etc/tmpfiles.d/y900-s2idle.conf`，用 `cat /sys/power/mem_sleep` 确认 `[s2idle]`；重启后再查一次。 |
 | 按电源键直接关机 | logind 默认 `HandlePowerKey=poweroff`；niri 侧 `XF86PowerOff` 绑定未生效或被 logind 抢走 | 已补模板 `configs/y900/system/etc/systemd/logind.conf.d/90-y900-power.conf`，与参考机一致：`HandlePowerKey/HandleSuspendKey/HandleLidSwitch/IdleAction=ignore`（由 niri 的 `XF86PowerOff` 绑定与 `y900-lid-accept` 接管；若不用 `y900-lid-accept` 可改 `HandleLidSwitch=suspend`）。`configs/y900/niri/config.kdl` 已有 `XF86PowerOff` → `tb522fu-media-key` 绑定；需要 `dux-lenovo-extras` 安装 `~/.local/libexec/tb522fu-media-key`。装好后 `systemctl daemon-reload` 或重启 logind。 |
-| 充电超过 Dux 设定值 | 旧版本只设置通用 sysfs 属性，Y900 的旁路服务也可能尚未就绪 | 使用配套 Dux 和 1.0.0-26 候选后，在保护页应用上限，以 `/usr/local/libexec/y900-charge-limit get` 核对。默认 100%，回差 5 个百分点；输入不稳或验收未通过时仍由固件控制。 |
+| 充电超过 Dux 设定值 | 旧版本只设置通用 sysfs 属性，Y900 的旁路服务也可能尚未就绪 | 使用配套 Dux 和 y900-porting-services 1.0.0-26 后，在保护页应用上限，以 `/usr/local/libexec/y900-charge-limit get` 核对。默认 100%，回差 5 个百分点；输入不稳或验收未通过时仍由固件控制。 |
 | 旁路显示 `locked` | 控制器或驱动更新后，PM5 实机验收记录缺失或失效 | 对照 `sudo /usr/local/libexec/y900-bypass-bar identity` 与 `/etc/y900-bypass-pm5`。按 [充电说明](CHARGING.md) 重新验收后再登记。 |
-| 旁路显示 `blocked` | 输入不稳、电池仍在放电或其它供电保护条件未满足 | 查看 `sudo /usr/local/libexec/y900-bypass-bar status` 的原因；核对 USB 在线、受电角色、电压、电池电流和温度。候选按实际负载判断，支持合格的 5 V 电源。 |
+| 旁路显示 `blocked` | 输入不稳、电池仍在放电或其它供电保护条件未满足 | 查看 `sudo /usr/local/libexec/y900-bypass-bar status` 的原因；核对 USB 在线、受电角色、电压、电池电流和温度。当前按实际负载判断，支持合格的 5 V 电源。 |
 
 ## 3. 音频、相机、NPU、传感器
 
