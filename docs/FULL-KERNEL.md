@@ -18,7 +18,7 @@ python3 scripts/full/stage_kernel.py --output /tmp/y900-kernel-stage --kernel-ta
 - `overlay/`：可由用户以 root:root 合并到目标 rootfs。包含 `/boot/Image`、DTB、经安全校验解开的模块树、userspace tar 中的普通文件，以及 NPU/IRIS/相机/AON/PM3 companion。归档中的绝对路径、`..`、符号链接、硬链接、设备节点等均拒绝。
 - `sources.json`：可追溯清单，不含账号、设备身份、凭据或私钥。
 
-NPU/CDSP 固件不在该 Linux kernel release 的下载资产里。stager 会从当前公开仓库 checkout 的 `firmware/npu/` 复制 20 个 `cdsp*` 文件，并逐项与所选 release 的 `fw.sha256` 比对；缺文件或哈希不符会失败。因此 staging 主机必须使用包含该目录的仓库 checkout。该目录 README 标注这些是机型级公开固件副本，不含逐机序列号/用户数据。完整 rootfs build 另从 `firmware/device-inputs/` 核验并加入 Wi-Fi/BT/ADSP/GPU/VPU/touch 固件和 SSC runtime/static config；不从设备复制 per-unit `sensors/state`、EEPROM 或校准数据。
+NPU/CDSP 固件不在该 Linux kernel release 的下载资产里。stager 会从当前公开仓库 checkout 的 `firmware/npu/` 复制 20 个 `cdsp*` 文件，并逐项与所选 release 的 `fw.sha256` 比对；缺文件或哈希不符会失败。因此 staging 主机必须使用包含该目录的仓库 checkout。该目录 README 标注这些是机型级公开固件副本，不含逐机序列号/用户数据。完整 rootfs build 另从 `firmware/device-inputs/` 核验并加入 Wi-Fi/BT/ADSP/GPU/VPU/touch 固件、SSC runtime/static config 和 31 项 factory sensor-calibration records。相机 NVMEM/OTP 保留在设备上，由现有 `y900-ipe-3a` 运行时解析 AWB/AF/LSC/PDAF；raw EEPROM image（含 serial bytes）不复制。`kernel/boot-ready` 尚未接入本 integration tree，候选不得据此宣称最终 kernel/boot package 已完成。
 
 将 overlay 叠加到已经安装基础包的 ARM rootfs 后，在 Linux 主机执行：
 

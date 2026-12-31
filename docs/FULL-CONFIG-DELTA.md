@@ -23,7 +23,7 @@ python3 scripts/full/config-delta/apply-config-delta.py --rootfs "$root" --verif
 ## 扬声器数据与内核模块
 
 - `scripts/full/public-packages.json` 继续选择公开的 `y900-audio-firmware`。该 package 保持当前经实机校准的 TB522FU speaker topology（bc25、1.0.0-10）和原有音频路由行为；本次不改 PKGBUILD、已校验 payload、参数或安装配置。
-- 不在公开整合中另加 calibration dump，不要求额外校准注入，不新增静音步骤或阈值；也不把私有校准转储带入候选。
+- config-delta 本身不写 calibration；rootfs input builder 另以固定 SHA-256 引入路径审查过的 31 项实机 factory sensor-calibration records。没有把原始 EEPROM、gyro runtime learning state 或日志混入该校准包；不新增静音步骤或阈值。
 - `scripts/full/stage_kernel.py` 对已核验 `modules.tar.gz` 运行通用安全提取；现有代码没有按 Q6APM/PRM 名称过滤 kernel modules。fixture test 锁定五个路径在此提取过程可原样保留：`snd-q6apm.ko`、`q6apm-dai.ko`、`q6apm-lpass-dais.ko`、`q6prm.ko`、`q6prm-clocks.ko`。
 - 这个 fixture 只验证本仓库的 staging extractor 不丢弃文件，**不证明任何候选 kernel release 含有这五个模块**。kernel/rootfs 组必须在实际最终 release archive/staging 上核验；缺模块 kernel 候选不进入 rootfs kit。该实物/内核核验独立进行，不阻塞本地代码整合。
 

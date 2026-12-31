@@ -171,7 +171,7 @@ sudo reboot
 10. **Y900 专用模块/服务**：首启后执行 `sudo bash flash/arch/board/self-update.sh --companions-only`（或完整自更新）以安装 NPU bundle、IRIS/相机/AON/PM3 helper 与服务；若设备原本已是最新内核也可直接完整自更新。随后按 2.8 安装 `dux-lenovo-extras`、插件与 `configs/y900/` 模板；替换 `/home/USER`、蓝牙 MAC `XX:XX:XX:XX:XX:XX` 等占位符。链接/验证命令见 `configs/y900/README.md` 与 `REPRODUCE.md` 2.8–2.9。
 11. **验收**：按 `REPRODUCE.md` 2.9.5/2.10 执行内核、模块、服务、zram、UPower、手写笔、网络、相机、桌面、`niri validate`、`systemctl --failed` 检查；保存证据和实际版本。
 
-**公开仓库边界**：机型级固件、SSC daemon/libraries/static sensor config 已在 `firmware/device-inputs/` 随仓库提供；相机 IQ/HWL 与 ACF/CDSP 由 `packages/`、`audio/`、`firmware/npu/` 提供。仅不分发 UBL 镜像、原厂全量包、Gaze face template、逐机 EEPROM/`sensors/state`/校准、MAC/序列号、密钥、Dolby runtime 与逐机 3D LUT。Gaze 源码/PAM 配方、`gaze-y900`、`gaze-y900-camera-gui`、`tb522fu-camera-isp`、`dux-greeter`、`dux-camera`（公开仓库 `KIDult2226/dux-camera`）与其余 Y900 硬件/服务/DroidLoom 包均已随公开 release `y900-device-support-20261230` 分发（源码在 `packages/`）。公开 release 可完成内核/组件/桌面与大部分硬件启用；未运行板端验收的项目仍以硬件矩阵的 pending 标记为准。
+**公开仓库边界**：机型级固件、SSC daemon/libraries/static sensor config 与已审核的 31 项实机 factory sensor-calibration records 已在 `firmware/device-inputs/` 提供；相机 IQ/HWL 与 ACF/CDSP 由 `packages/`、`audio/`、`firmware/npu/` 提供。raw camera EEPROM/OTP 留在设备并由运行时解析校准字段，不复制其 serial bytes；运行期 gyro-learning state/logs、UBL 镜像、原厂全量包、Gaze face template、MAC/密钥、Dolby runtime 与逐机 3D LUT 不随 rootfs。Gaze 源码/PAM 配方、`gaze-y900`、`gaze-y900-camera-gui`、`tb522fu-camera-isp`、`dux-greeter`、`dux-camera`（公开仓库 `KIDult2226/dux-camera`）与其余 Y900 硬件/服务/DroidLoom 包均已随公开 release `y900-device-support-20261230` 分发（源码在 `packages/`）。公开 release 可完成内核/组件/桌面与大部分硬件启用；未运行板端验收的项目仍以硬件矩阵的 pending 标记为准。
 
 ## 4. 不可违反的移植约束
 

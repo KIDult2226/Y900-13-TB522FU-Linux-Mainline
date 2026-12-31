@@ -9,7 +9,7 @@
 - 固件路径：`/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/` 与 `/usr/lib/firmware/qcom/sm8750/TB522FU-skt-tplg.bin`；
 - CDSP 节点：`/dev/fastrpc-cdsp`（非安全域），NPU 激活脚本会校验板型、vermagic、固件哈希及 DT `status=disabled`、`firmware-name` 不存在。
 
-以上均为机型级约束，不含逐机序列号、单机校准或用户数据。原厂固件、算法和库归 Lenovo / Qualcomm / Awinic 等权利人所有，按原厂许可仅用于自有 Y900，不提供担保。
+以上均为 TB522FU 机型约束。功能性工厂校准按实机值保留；唯一序列号/MAC、凭据、人脸模板与用户数据不进入 rootfs。原厂固件、算法和库归 Lenovo / Qualcomm / Awinic 等权利人所有，按原厂许可仅用于自有 Y900，不提供担保。
 
 ## 资产清单
 
@@ -24,7 +24,7 @@
 ```
 
 此归档只含机型级固件，包括 ath12k `board.bin`（驱动选择的板型 BDF），不
-含序列号、MAC、逐机 EEPROM/校准、密钥、人脸模板或用户数据。公开 ACF 与
+含序列号、MAC、raw EEPROM、密钥、人脸模板或用户数据。已审核的工厂校准单独提供。公开 ACF 与
 CDSP/NPU 文件继续来自仓库内的 `audio/firmware/`、`firmware/npu/`；最终
 overlay 由 `firmware-manifest.tsv` 按大小和 SHA-256 完整校验。官方
 `y900-arch-base` CI 仍只生成干净的联网基础包，不塞厂商固件；本仓库的
@@ -34,12 +34,15 @@ rootfs-base workflow。
 
 SSC 注视路径也不再要求单独注入：`firmware/device-inputs/tb522fu-ssc-runtime.tar.gz`
 含机型级 `tb522fu-hexagonrpcd`、SSC libraries、`sns_reg.conf`、静态传感器
-配置与 DSP 插件。它不含 `sensors/state/`（其中是逐机陀螺仪校准/持久状态）。
+配置与 DSP 插件。`tb522fu-sensor-factory-calibration.tar.gz` 另带实机
+`sensors/state/registry/` 中 31 个 `*fac_cal*`/`ads610x_cali.dat` 工厂校准记录；
+动态 gyro persistence tables、`parsed_file_list.csv`、目录索引与日志不带入。
 通过 `make-device-runtime-overlay.sh` 生成第二个 overlay，再以
 `DEVICE_OVERLAY_DIR=... make-rootfs.sh ...` 合入 rootfs。相机硬件调校与
 IQ/HWL 数据仍由已跟踪的 `packages/y900-ipe-3a/y900-ipe-assets.tar.zst` 和
-`packages/tb522fu-camera-isp/tb522fu-cc14.tar.gz` 包配方提供，不复制设备
-EEPROM 值。
+`packages/tb522fu-camera-isp/tb522fu-cc14.tar.gz` 包配方提供。OV13B10/SC820ACS
+EEPROM 与 OV02B10 OTP 保留在板上 NVMEM，由 `y900-ipe-3a` 运行时读取校准字段；
+不复制含模块序列号的原始 EEPROM image。
 
 | 资产 | 公开位置 | SHA-256 / 说明 |
 |---|---|---|

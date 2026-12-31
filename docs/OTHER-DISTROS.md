@@ -33,7 +33,7 @@ root=arch
 
 ### 3. 设备固件 Overlay
 
-- 使用 [`flash/arch/make-firmware-overlay.sh`](../flash/arch/make-firmware-overlay.sh) 的 `bundled` 输入生成并校验 107 个目标固件文件，合并进目标 rootfs 的 `/usr/lib/firmware/`。同时用 [`flash/arch/make-device-runtime-overlay.sh`](../flash/arch/make-device-runtime-overlay.sh) 落地 SSC daemon/libraries 与静态 sensors config；不复制 `sensors/state` 或任何逐机 EEPROM/calibration state。原厂 vendor dump 参数仍可用于维护者验证来源/更新输入，但新用户不需要提供它。
+- 使用 [`flash/arch/make-firmware-overlay.sh`](../flash/arch/make-firmware-overlay.sh) 的 `bundled` 输入生成并校验 107 个目标固件文件，合并进目标 rootfs 的 `/usr/lib/firmware/`。同时用 [`flash/arch/make-device-runtime-overlay.sh`](../flash/arch/make-device-runtime-overlay.sh) 落地 SSC daemon/libraries、静态 sensors config 与 31 项已核实工厂传感器校准。运行期学习 state/logs 与含唯一模块序列号的 raw EEPROM/OTP 不复制；相机硬件 NVMEM 仍由运行时驱动读入功能校准。原厂 vendor dump 参数仍可用于维护者验证来源/更新输入，但新用户不需要提供它。
 - 注意确认目标发行版的固件查找路径（部分发行版 `/lib/firmware` 是指向 `/usr/lib/firmware` 的软链；非 usrmerge 布局需自行对齐）。
 
 ### 4. 首启串口、内核模块与音频 / 蓝牙配置

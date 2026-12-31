@@ -101,9 +101,10 @@ layer() {
     tar --owner=0 --group=0 -cf - -C "$1" . |
         tar --numeric-owner --no-overwrite-dir -xpf - -C "$root"
 }
-# Complete family inputs are staged from the reviewed repository archives, not
-# copied from a live rootfs. The firmware builder checks all 107 manifest
-# entries; SSC runtime deliberately omits per-unit sensors/state.
+# Complete family inputs are staged from reviewed repository archives, not
+# copied from a live rootfs. The firmware builder checks all 108 manifest
+# entries; SSC overlay imports only hash-pinned factory calibration records,
+# not learned sensor state or logs.
 bash flash/arch/make-firmware-overlay.sh bundled /stage/tb522fu-firmware
 bash flash/arch/make-device-runtime-overlay.sh /stage/tb522fu-runtime
 layer flash/arch/overlay
