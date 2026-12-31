@@ -80,6 +80,17 @@ class ReleaseSelectionTests(unittest.TestCase):
 
 
 class StageTests(unittest.TestCase):
+    def test_frozen_desktop_handoff_uses_exact_checksums_and_includes_companion(self):
+        frozen = SCRIPT.parents[2] / "private-inputs/desktop/frozen-20270101"
+        config = json.loads((SCRIPT.parent / "public-packages.json").read_text(encoding="utf-8"))
+        records, source, sums = stage_packages.stage_frozen_desktop(frozen, config)
+        self.assertEqual(len(records), 8)
+        self.assertIn("y900-porting-services", {record["info"]["name"] for record in records})
+        niri = next(record for record in records if record["info"]["name"] == "niri-dux-touch")
+        self.assertEqual(niri["info"]["sha256"], "1686fc96b219d8ba713489d42519ac1d8de8f7f47c3aa936940b45d84a4e36c4")
+        self.assertEqual(source["kind"], "desktop-frozen")
+        self.assertIn(b"MANIFEST.tsv", sums)
+
     def test_stage_writes_only_selected_packages_and_metadata(self):
         checksum = "b" * 64
         desktop_assets = [{"name": "SHA256SUMS", "browser_download_url": "sum-d"}]

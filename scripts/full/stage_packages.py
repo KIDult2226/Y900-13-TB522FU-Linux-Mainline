@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -282,9 +283,69 @@ def validate_selected_conflicts(packages: list[dict[str, Any]]) -> None:
     # the target ALARM repository; preserve them in sources.json for audit.
 
 
-def stage(output: Path, desktop_tag: str | None, support_tag: str | None) -> dict[str, Any]:
+def stage_frozen_desktop(input_dir: Path, config: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any], bytes]:
+    """Validate the exact desktop handoff, including its rebuilt niri archive."""
+    root = input_dir.resolve(strict=True)
+    manifest_path = root / "MANIFEST.tsv"
+    sums_path = root / "SHA256SUMS"
+    if not manifest_path.is_file() or not sums_path.is_file():
+        raise StageError(f"frozen desktop handoff is missing MANIFEST.tsv or SHA256SUMS: {root}")
+    sums_data = sums_path.read_bytes()
+    sums = parse_sums(sums_data)
+    try:
+        with manifest_path.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream, delimiter="\t"))
+    except (OSError, UnicodeError, csv.Error) as exc:
+        raise StageError(f"cannot read frozen desktop manifest: {exc}") from exc
+    required_columns = {"type", "package", "version", "arch", "sha256", "path"}
+    if not rows or not required_columns.issubset(rows[0]):
+        raise StageError("frozen desktop manifest has missing columns or no package rows")
+    expected = set(config["desktop"]["packages"]) | {"y900-porting-services"}
+    if {row["package"] for row in rows} != expected or len(rows) != len(expected):
+        raise StageError("frozen desktop handoff package names/count do not match the configured seven desktop packages plus y900-porting-services")
+    records: list[dict[str, Any]] = []
+    seen_paths: set[str] = set()
+    for row in rows:
+        rel = PurePosixPath(row["path"])
+        if rel.is_absolute() or not rel.parts or ".." in rel.parts or "\\" in row["path"]:
+            raise StageError(f"unsafe frozen desktop path: {row['path']!r}")
+        if row["path"] in seen_paths:
+            raise StageError(f"duplicate frozen desktop path: {row['path']}")
+        seen_paths.add(row["path"])
+        path = root.joinpath(*rel.parts)
+        if any(root.joinpath(*rel.parts[:index]).is_symlink() for index in range(1, len(rel.parts))):
+            raise StageError(f"frozen desktop path has a symlinked parent: {row['path']}")
+        if path.is_symlink() or not path.is_file():
+            raise StageError(f"frozen desktop package is not a regular file: {row['path']}")
+        actual = file_sha256(path)
+        if actual != row["sha256"] or sums.get(row["path"]) != actual:
+            raise StageError(f"frozen desktop SHA-256 mismatch: {row['path']}")
+        if path.stat().st_size <= 0:
+            raise StageError(f"frozen desktop package is empty: {row['path']}")
+        package = inspect_package(path, row["package"], config["architecture"])
+        if package["version"] != row["version"] or row["arch"] not in (config["architecture"], "any"):
+            raise StageError(f"frozen desktop package metadata disagrees with manifest: {row['package']}")
+        package.update({"file": path.name, "source": "desktop-frozen-20270101", "sha256": actual})
+        records.append({"path": path, "info": package})
+    required_sum_paths = {row["path"] for row in rows} | {"README.md", "MANIFEST.tsv"}
+    if set(sums) != required_sum_paths:
+        raise StageError("frozen desktop SHA256SUMS has missing or extra entries")
+    source = {
+        "kind": "desktop-frozen",
+        "handoff": "private-inputs/desktop/frozen-20270101",
+        "manifest_sha256": file_sha256(manifest_path),
+        "sha256sums_sha256": hashlib.sha256(sums_data).hexdigest(),
+        "packages": {record["info"]["file"]: record["info"]["sha256"] for record in records},
+    }
+    return records, source, sums_data
+
+
+def stage(output: Path, desktop_tag: str | None, support_tag: str | None,
+          frozen_desktop_dir: Path | None = None) -> dict[str, Any]:
+    if frozen_desktop_dir and desktop_tag:
+        raise StageError("--desktop-tag cannot be combined with --frozen-desktop-dir")
     config = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    desktop = release_for(config["desktop"]["repository"], config["desktop"]["tag_prefix"], desktop_tag)
+    desktop = None if frozen_desktop_dir else release_for(config["desktop"]["repository"], config["desktop"]["tag_prefix"], desktop_tag)
     support = release_for(config["support"]["repository"], config["support"]["tag_prefix"], support_tag)
     output.mkdir(parents=True, exist_ok=True)
     output = output.resolve()
@@ -293,7 +354,16 @@ def stage(output: Path, desktop_tag: str | None, support_tag: str | None) -> dic
     staged: list[dict[str, Any]] = []
     source_records: list[dict[str, Any]] = []
     sum_files: list[tuple[str, bytes]] = []
-    for kind, release, spec in (("desktop", desktop, config["desktop"]), ("support", support, config["support"])):
+    if frozen_desktop_dir:
+        frozen_records, source_record, sums_data = stage_frozen_desktop(frozen_desktop_dir, config)
+        staged.extend(frozen_records)
+        source_records.append(source_record)
+        sum_files.append(("desktop-frozen-SHA256SUMS", sums_data))
+    release_inputs = []
+    if desktop is not None:
+        release_inputs.append(("desktop", desktop, config["desktop"]))
+    release_inputs.append(("support", support, config["support"]))
+    for kind, release, spec in release_inputs:
         assets = {asset["name"]: asset for asset in release.get("assets", [])}
         if len(assets) != len(release.get("assets", [])):
             raise StageError(f"duplicate asset names in {release['tag_name']}")
@@ -308,6 +378,8 @@ def stage(output: Path, desktop_tag: str | None, support_tag: str | None) -> dic
                 expected_packages.append((package_name, choose_asset(release, prefix)))
         else:
             for package_name in spec["packages"]:
+                if frozen_desktop_dir and package_name == "y900-porting-services":
+                    continue
                 matches = [asset for asset in assets.values() if asset["name"].startswith(package_name + "-") and asset["name"].endswith(("-aarch64.pkg.tar.zst", "-any.pkg.tar.zst"))]
                 if len(matches) != 1:
                     raise StageError(f"expected exactly one support package asset for {package_name} in {release['tag_name']}, got {len(matches)}")
@@ -345,9 +417,12 @@ def stage(output: Path, desktop_tag: str | None, support_tag: str | None) -> dic
         shutil.copyfile(record["path"], output / record["info"]["file"])
     for filename, data in sum_files:
         (output / filename).write_bytes(data)
+    if frozen_desktop_dir:
+        shutil.copyfile(frozen_desktop_dir / "MANIFEST.tsv", output / "desktop-frozen-MANIFEST.tsv")
+        shutil.copyfile(frozen_desktop_dir / "README.md", output / "desktop-frozen-README.md")
     (output / "packages.txt").write_text("".join(name + "\n" for name in sorted(names)), encoding="utf-8")
     (output / "sources.json").write_text(json.dumps({"schema": 1, "architecture": config["architecture"], "sources": source_records, "packages": [r["info"] for r in staged]}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return {"desktop_tag": desktop["tag_name"], "support_tag": support["tag_name"], "count": len(staged), "output": str(output)}
+    return {"desktop_tag": desktop["tag_name"] if desktop else "frozen-20270101", "support_tag": support["tag_name"], "count": len(staged), "output": str(output)}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -355,9 +430,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--desktop-tag")
     parser.add_argument("--support-tag")
+    parser.add_argument("--frozen-desktop-dir", type=Path,
+                        help="use the checksum-pinned seven-package + services handoff instead of a public desktop release")
     args = parser.parse_args(argv)
     try:
-        result = stage(args.output, args.desktop_tag, args.support_tag)
+        result = stage(args.output, args.desktop_tag, args.support_tag, args.frozen_desktop_dir)
     except (StageError, OSError, json.JSONDecodeError, UnicodeError) as exc:
         print(f"stage_packages: error: {exc}", file=sys.stderr)
         return 1

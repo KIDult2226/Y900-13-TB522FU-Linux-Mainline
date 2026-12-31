@@ -52,7 +52,9 @@ jobs:
           args=()
           if [[ -n $DESKTOP ]]; then args+=(--desktop-tag "$DESKTOP"); fi
           if [[ -n $SUPPORT ]]; then args+=(--support-tag "$SUPPORT"); fi
-          python3 scripts/full/stage_packages.py --output "$RUNNER_TEMP/inputs/packages" "${args[@]}"
+          python3 scripts/full/stage_packages.py \
+            --frozen-desktop-dir private-inputs/desktop/frozen-20270101 \
+            --output "$RUNNER_TEMP/inputs/packages" "${args[@]}"
           args=()
           if [[ -n $KERNEL ]]; then args+=(--kernel-tag "$KERNEL"); fi
           python3 scripts/full/stage_kernel.py --output "$RUNNER_TEMP/inputs/kernel" "${args[@]}"
