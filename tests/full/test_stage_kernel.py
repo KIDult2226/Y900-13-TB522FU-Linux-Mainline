@@ -306,5 +306,13 @@ printf 'fresh-copy-ok\\n' > "$OUT/status.txt"
                 self.assertIn(member, extracted)
                 self.assertEqual((out / member).read_bytes(), payload)
 
+    def test_boot_ready_gate_requires_live_audio_and_device_modules(self):
+        required = stage_kernel.REQUIRED_DEVICE_MODULES
+        with self.assertRaisesRegex(ValueError, "complete TB522FU module archive is missing"):
+            stage_kernel.require_device_modules(["usr/lib/modules/demo/extra/snd-q6apm.ko"])
+        stage_kernel.require_device_modules([
+            f"usr/lib/modules/demo/extra/{name}" for name in sorted(required)
+        ])
+
 if __name__ == "__main__":
     unittest.main()

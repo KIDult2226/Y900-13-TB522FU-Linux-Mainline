@@ -1,6 +1,6 @@
 # 全量内核离线准备
 
-`scripts/full/stage_kernel.py` 在普通 Linux 主机下载并校验完整的 `KIDult2226/linux` portable release，生成可用于 rootfs 组装的目录；**不访问设备、不写分区、不重启**。
+`scripts/full/stage_kernel.py` 在普通 Linux 主机下载并校验完整的 `KIDult2226/linux` portable release，生成可用于 rootfs 组装的目录；**不访问设备、不写分区、不重启**。仅有 `kernel/exact` 之类精简模块集合不满足交付条件。完整 `modules.tar.gz` 必须至少保留只读 TB522FU 实机清单中的五个 Q6APM/PRM 模块、手写笔充电模块及 camera/AON/CDSP/gaze/IRIS/rear-capture/SD/VI companion modules；stager 缺任一项即失败。实机当前内核为 `7.4.0-rc7-tb522fu-loom10`，验证时记录其 module tree/`vermagic`，但不把运行中的模块直接冒充新 release 产物。
 
 ```bash
 python3 scripts/full/stage_kernel.py --output /tmp/y900-kernel-stage
@@ -18,7 +18,7 @@ python3 scripts/full/stage_kernel.py --output /tmp/y900-kernel-stage --kernel-ta
 - `overlay/`：可由用户以 root:root 合并到目标 rootfs。包含 `/boot/Image`、DTB、经安全校验解开的模块树、userspace tar 中的普通文件，以及 NPU/IRIS/相机/AON/PM3 companion。归档中的绝对路径、`..`、符号链接、硬链接、设备节点等均拒绝。
 - `sources.json`：可追溯清单，不含账号、设备身份、凭据或私钥。
 
-NPU/CDSP 固件不在该 Linux kernel release 的下载资产里。stager 会从当前公开仓库 checkout 的 `firmware/npu/` 复制 20 个 `cdsp*` 文件，并逐项与所选 release 的 `fw.sha256` 比对；缺文件或哈希不符会失败。因此 staging 主机必须使用包含该目录的仓库 checkout。该目录 README 标注这些是机型级公开固件副本，不含逐机序列号/用户数据。当前构建不需要额外从原厂 vendor dump 获取 CDSP；这不等于补齐 Wi-Fi、蓝牙、显示等所有 vendor firmware。
+NPU/CDSP 固件不在该 Linux kernel release 的下载资产里。stager 会从当前公开仓库 checkout 的 `firmware/npu/` 复制 20 个 `cdsp*` 文件，并逐项与所选 release 的 `fw.sha256` 比对；缺文件或哈希不符会失败。因此 staging 主机必须使用包含该目录的仓库 checkout。该目录 README 标注这些是机型级公开固件副本，不含逐机序列号/用户数据。完整 rootfs build 另从 `firmware/device-inputs/` 核验并加入 Wi-Fi/BT/ADSP/GPU/VPU/touch 固件和 SSC runtime/static config；不从设备复制 per-unit `sensors/state`、EEPROM 或校准数据。
 
 将 overlay 叠加到已经安装基础包的 ARM rootfs 后，在 Linux 主机执行：
 

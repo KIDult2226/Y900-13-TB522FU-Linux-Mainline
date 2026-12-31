@@ -94,18 +94,39 @@ def inject(image, directory, manifest):
     print(f"Firmware verified: {len(entries)} files")
 
 
+def verify_image_firmware(image, manifest):
+    """Check all manifest assets already embedded by rootfs-full without dumping a vendor tree."""
+    entries = []
+    with manifest.open() as f:
+        for row in csv.DictReader(f, delimiter="\t"):
+            name = row["target"]
+            if (not re.fullmatch(r"[a-zA-Z0-9_+.-]+(?:/[a-zA-Z0-9_+.-]+)*", name)
+                    or {"..", "."}.intersection(name.split("/"))):
+                raise ValueError("invalid firmware target")
+            entries.append((name, int(row["bytes"]), row["sha256"]))
+    if not entries:
+        raise ValueError("empty firmware manifest")
+    with tempfile.TemporaryDirectory(prefix=".tb522fu-fw-check-") as tmp:
+        root = Path(tmp)
+        commands = "".join(f"dump /{FW}/{name} check-{i}\n" for i, (name, _, _) in enumerate(entries))
+        run("debugfs", "-f", "-", image, cwd=root, stdin=commands)
+        for i, (name, size, expected) in enumerate(entries):
+            path = root / f"check-{i}"
+            # debugfs writes relative to its current directory; run it from the scratch dir.
+            if not path.is_file() or path.stat().st_size != size or digest(path) != expected:
+                raise ValueError(f"embedded firmware missing or mismatched: {name}")
+    print(f"Embedded firmware verified: {len(entries)} files")
+
+
 def prepare(kit, vendor, output):
-    if not vendor.is_dir() or output.exists() or output.is_symlink():
-        raise ValueError("supply an extracted vendor directory and an unused output path")
+    if (vendor is not None and not vendor.is_dir()) or output.exists() or output.is_symlink():
+        raise ValueError("vendor must be an extracted directory when supplied; output must be unused")
     verify(kit)
     tools = kit / "flash/arch"
     with tempfile.TemporaryDirectory(prefix=".tb522fu-", dir=output.parent) as tmp:
         stage = Path(tmp).resolve()
-        overlay = stage / "fw"
         image = stage / "root.ext4"
         manifest = tools / "firmware-manifest.tsv"
-        subprocess.run(["bash", tools / "make-firmware-overlay.sh", vendor, overlay],
-                       env={**os.environ, "MANIFEST": str(manifest)}, check=True)
         run("zstd", "-dq", "--sparse", kit / ROOT, "-o", image)
         if image.stat().st_size != SIZE:
             raise ValueError("unexpected expanded image size")
@@ -115,7 +136,13 @@ def prepare(kit, vendor, output):
             raise ValueError("wrong filesystem label")
         run("e2fsck", "-fn", image)
         run("tune2fs", "-U", "random", image)
-        inject(image, overlay, manifest)
+        if vendor is None:
+            verify_image_firmware(image, manifest)
+        else:
+            overlay = stage / "fw"
+            subprocess.run(["bash", tools / "make-firmware-overlay.sh", vendor, overlay],
+                           env={**os.environ, "MANIFEST": str(manifest)}, check=True)
+            inject(image, overlay, manifest)
         run("e2fsck", "-fn", image)
         image.chmod(0o600)
         os.link(image, output)  # same directory: atomic creation, never overwrite an existing image
@@ -125,7 +152,7 @@ def prepare(kit, vendor, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("action", choices=("verify", "prepare", "flash"))
-    parser.add_argument("--vendor", type=Path, help="target's extracted stock vendor/")
+    parser.add_argument("--vendor", type=Path, help="optional extracted stock vendor/ for legacy/custom kits")
     parser.add_argument("--output", type=Path, help="new local ext4 image")
     args, sep, tail = sys.argv[1:], False, []
     if "--" in args:
@@ -138,12 +165,12 @@ def main():
         verify(KIT)
         print("Kit checksums OK")
         return
-    if not opts.vendor or not opts.output:
-        parser.error("--vendor and --output are required")
+    if not opts.output:
+        parser.error("--output is required")
     if opts.action == "flash" and (not tail or any(a.startswith(("--root", "--boot-image")) for a in tail)):
         parser.error("pass flash-full.py options after -- (image arguments are supplied automatically)")
     output = opts.output.absolute()
-    prepare(KIT, opts.vendor.resolve(), output)
+    prepare(KIT, opts.vendor.resolve() if opts.vendor else None, output)
     if opts.action == "flash":
         subprocess.run([sys.executable, HERE / "flash-full.py", *tail,
                         "--root-image", output, "--boot-image", KIT / BOOT], check=True)

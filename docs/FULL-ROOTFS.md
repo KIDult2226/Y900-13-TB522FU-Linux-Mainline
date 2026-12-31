@@ -6,18 +6,18 @@
 
 1. 先确认平板的型号、**原厂 2.5.10.076、活动槽 B、已解锁、电量高于 60%**。另存个人数据、原厂分区和校验值，保留可回退的原厂启动文件。解锁会清空数据且目前没有公开回锁路径；写入 `userdata` 将再次覆盖其内容，恢复启动镜像不能找回用户数据。安装器不会替你解锁、切槽、重启进系统或修改 GPT。
 2. 只使用可信构建的完整安装包。用独立可信渠道核对发布者、源码提交和压缩包摘要后解压到一个空目录；包内同源 `SHA256SUMS` 只校验一致性。Linux 主机需要 Python 3.11+、bash、coreutils、e2fsprogs、util-linux、zstd。仅准备镜像留出 20 GiB 以上可用空间。刷写和回读合计建议预留 40 GiB 以上，个人数据备份另计。请使用普通用户准备镜像。
-3. 备好目标机相应原厂系统的 `vendor/` 目录（应含 `firmware/`、`firmware_mnt/`、`bt_firmware/`）。原厂私有固件、解锁文件、EDL loader、校准数据均不放进安装包。安装器按清单核对全部固件的大小和 SHA-256，任意文件不匹配就停止。
+3. 当前候选 rootfs 已随构建加入并校验机型级 firmware 与 SSC runtime/config 输入；正常 `prepare` 不再需要原厂 `vendor/` 转储。旧版/自定义基础 kit 若仍需从自己的 stock `vendor/` 补注入，才传 `--vendor /path/to/vendor`。任何准备流程都不分发解锁文件、EDL loader、逐机 EEPROM/校准、`sensors/state`、人脸模板或用户数据。
 
 在解压后的目录执行下列命令。`verify` 和 `prepare` 不访问 USB，不写平板：
 
 ```bash
 python3 flash/arch/install-full.py verify
-python3 flash/arch/install-full.py prepare --vendor /path/to/vendor --output "$HOME/y900-new.img"
+python3 flash/arch/install-full.py prepare --output "$HOME/y900-new.img"
 ```
 
-`prepare` 展开压缩的 16 GiB ext4，生成新的文件系统 UUID，注入固件并逐件回读，通过 `e2fsck -fn` 后才创建输出。输出路径必须尚不存在。成品包含本机固件，请不要上传。`boot_b.img` 必须与根镜像使用同一次构建，校验清单包含这两者。
+`prepare` 展开压缩的 16 GiB ext4，生成新的文件系统 UUID，按清单逐件校验镜像内 firmware，再通过 `e2fsck -fn` 后才创建输出。只有显式提供 `--vendor` 时才会覆盖注入该目录中通过清单校验的文件。输出路径必须尚不存在。成品含机型级固件；若使用 `--vendor`，成品也含该设备来源固件，请不要上传。`boot_b.img` 必须与根镜像使用同一次构建，校验清单包含这两者。
 
-**写入前先看 [EDL 前置检查、命令和失败处理](FULL-FLASH.md)**。已有 `prepare` 结果时，把生成的镜像与同包的 `boot_b.img` 传给 `flash-full.py`。也可一次执行 `install-full.py flash --vendor /path/to/vendor --output /path/to/new.img -- ...`，把文档中除 `--root-image` 与 `--boot-image` 外的参数放在 `--` 后；未明确授权写入时只生成镜像和计划。不要把两条路径串起来重复生成同一个输出。首次启动请先接好 [USB ACM 控制台](FULL-FIRSTBOOT.md)，创建自己的管理员并设置密码。没有统一 root 密码。
+**写入前先看 [EDL 前置检查、命令和失败处理](FULL-FLASH.md)**。已有 `prepare` 结果时，把生成的镜像与同包的 `boot_b.img` 传给 `flash-full.py`。也可一次执行 `install-full.py flash --output /path/to/new.img -- ...`，把文档中除 `--root-image` 与 `--boot-image` 外的参数放在 `--` 后；未明确授权写入时只生成镜像和计划。不要把两条路径串起来重复生成同一个输出。首次启动请先接好 [USB ACM 控制台](FULL-FIRSTBOOT.md)，创建自己的管理员并设置密码。没有统一 root 密码。
 
 电源键、音量键和合盖处理用 `dux-lenovo-extras` 公开提交 `7a976af9` 中按 SHA-256 核对的 6 个脚本和服务，随新用户模板安装。不安装写入固定用户目录的旧插件包；截图组合键依赖的 `mark-shot` 未预装。浏览器快捷键使用 Firefox。 相机 broker/前端（`dux-camera`）暂不预装：当前公开设备包仍含固定的个人目录路径，仓库配方已修复，待重新构建并发布后再纳入；桌面其余组件不受影响。
 
@@ -31,7 +31,7 @@ python3 flash/arch/install-full.py prepare --vendor /path/to/vendor --output "$H
 - [采集与比对](FULL-REFERENCE.md)：参考机只读导出包、显式标记和启用的服务。原始记录、候选列表和差异报告仅供本地审阅。不要提交清单、用户目录、系统备份或任何私有源凭据。审核新增应用的许可、架构、依赖和兼容性后，再修改 `scripts/full/desktop-packages.txt`；每行一个官方包名，注释独占一行。`session-packages.txt` 列出首启依赖。选用官方包功能集，不自动复制测试版、远控软件、开发环境或商业应用。
 - [公开软件包](FULL-PACKAGES.md) 与 [内核组件](FULL-KERNEL.md) 分别准备。构建使用 GitHub-hosted 原生 ARM64，经 GPG 验证的 ALARM 容器；`pacman` 在空目录安装 `base`、官方软件和下载后校验的公开包。仅构建时使用临时文件仓库。不会从平板复制 `/etc`、`/var`、`/home` 或已用磁盘块。制作 ext4 前核对账户、首次启动服务、网络连接、主机密钥和随机种子等；规则只覆盖明确检查的路径，不能取代逐项审阅软件与固件的分发许可。
 - Full-rootfs 专用的人工 config delta、sudoers 原子安装检查及模块完整保留测试见 [FULL-CONFIG-DELTA.md](FULL-CONFIG-DELTA.md)。该增量目前保持手动入口，不在 build 脚本中强制应用；目标内核/首启最终验收由 rootfs 组负责。
-- 设备上的常规包走 ALARM 与公开 `[y900]`。该桌面源沿用项目当前的 `Optional TrustAll`，未提供强制签名验证，需信任仓库维护者和下载链。预装的其他设备支持包需要后续按公开 device-support release 核验并更新，内核与模块按同一 Linux release 配套更新，可运行 `y900-kernel-update --plan` 只读预览。未配置私有 `[y900-local]`。没有预装自己的 Android 数据、第三方登录、SSC 私有输入、人脸或蓝牙身份。
+- 设备上的常规包走 ALARM 与公开 `[y900]`。该桌面源沿用项目当前的 `Optional TrustAll`，未提供强制签名验证，需信任仓库维护者和下载链。预装的其他设备支持包需要后续按公开 device-support release 核验并更新，内核与模块按同一 Linux release 配套更新，可运行 `y900-kernel-update --plan` 只读预览。未配置私有 `[y900-local]`。没有预装自己的 Android 数据、第三方登录、逐机 SSC `sensors/state`、人脸或蓝牙身份；机型级静态 SSC runtime/config 已包含。
 - `rootfs-base` 和 `make-rootfs.sh` 仍是原来的基础系统流程。完整镜像使用独立入口，**不要用基础流程重设完整版的口令**。
 
 本地验证：`fakeroot python3 -m pytest -q tests/full`（部分测试用 fakeroot 模拟 root 属主和权限）。发布前还要在真实备用机完成备份、分区核验、首装、断电冷启动、首启账户恢复、桌面触控与软键盘、网络、音频、休眠唤醒、包更新和可回退性验证；记录版本和制品摘要。打包链接与校验值一致、许可和中英发布说明通过审查后才能发布。
