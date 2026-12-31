@@ -83,6 +83,7 @@ class FullImageTests(unittest.TestCase):
         manifest = self.dir / "firmware.tsv"
         manifest.write_text("target\tbytes\tsha256\nfake/board.bin\t10\t" + install.digest(payload) + "\n")
         install.inject(image, self.root, manifest)
+        install.verify_image_firmware(image, manifest)
         self.assertEqual(install.run("debugfs", "-R", "cat /usr/lib/firmware/fake/board.bin", image),
                          "synthetic\n")
         install.run("e2fsck", "-fn", image)
