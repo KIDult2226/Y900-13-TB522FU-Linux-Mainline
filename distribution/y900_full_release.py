@@ -277,29 +277,53 @@ def draft(args) -> None:
     print(f"Draft created and {len(paths)} allowlisted assets uploaded. Run verify-draft, then promote separately.")
 
 
+def find_release(repo: str, tag: str, draft: bool | None = None) -> dict:
+    query = f"repos/{repo}/releases?per_page=100"
+    remote = subprocess.run(["gh", "api", query], check=True, capture_output=True, text=True)
+    try:
+        releases = json.loads(remote.stdout)
+    except json.JSONDecodeError as exc:
+        raise DistError("gh returned invalid release list") from exc
+    matches = [r for r in releases if r.get("tag_name") == tag and (draft is None or r.get("draft") is draft)]
+    if len(matches) != 1:
+        raise DistError(f"expected exactly one release for {tag} (draft={draft}), found {len(matches)}")
+    return matches[0]
+
+
+def gh_download_asset(repo: str, asset: dict, destination: Path) -> None:
+    if destination.exists() or destination.is_symlink():
+        raise DistError(f"download destination already exists: {destination}")
+    with destination.open("xb") as out:
+        subprocess.run(["gh", "api", f"repos/{repo}/releases/assets/{asset['id']}",
+                        "-H", "Accept: application/octet-stream"], stdout=out, check=True)
+
+
 def verify_draft(args) -> None:
     # Authenticated draft check: download only exact expected assets into a private new directory.
     work = args.work.resolve()
     if work.exists():
         raise DistError("work directory must be a new path")
-    api_path = f"repos/{args.repo}/releases/tags/{urllib.parse.quote(args.tag, safe='')}"
-    remote = subprocess.run(["gh", "api", api_path], check=True, capture_output=True, text=True)
-    try:
-        release = json.loads(remote.stdout)
-    except json.JSONDecodeError as exc:
-        raise DistError("gh returned invalid release metadata") from exc
-    if release.get("tag_name") != args.tag or release.get("draft") is not True or release.get("prerelease"):
+    release = find_release(args.repo, args.tag, draft=True)
+    if release.get("draft") is not True or release.get("prerelease"):
         raise DistError("target release is not the requested draft")
     work.mkdir(parents=True)
     try:
-        subprocess.run(["gh", "release", "download", args.tag, "--repo", args.repo,
-                        "--dir", str(work), "--pattern", MANIFEST_NAME,
-                        "--pattern", f"{PART_PREFIX}*"], check=True)
+        assets = {a["name"]: a for a in release.get("assets", [])}
+        if len(assets) != len(release.get("assets", [])):
+            raise DistError("duplicate draft asset names")
+        if MANIFEST_NAME not in assets:
+            raise DistError(f"draft release missing {MANIFEST_NAME}")
+        gh_download_asset(args.repo, assets[MANIFEST_NAME], work / MANIFEST_NAME)
         manifest = read_manifest(work / MANIFEST_NAME)
         expected = {MANIFEST_NAME, *(p["name"] for p in manifest["parts"])}
-        remote_names = {asset["name"] for asset in release.get("assets", [])}
+        remote_names = set(assets)
         if remote_names != expected:
             raise DistError(f"draft release asset set mismatch (extra={sorted(remote_names-expected)}, missing={sorted(expected-remote_names)})")
+        for part in manifest["parts"]:
+            asset = assets[part["name"]]
+            if int(asset.get("size", -1)) != int(part["size"]):
+                raise DistError(f"draft asset size mismatch: {part['name']}")
+            gh_download_asset(args.repo, asset, work / part["name"])
         got = {p.name for p in work.iterdir()}
         if got != expected:
             raise DistError(f"draft asset set mismatch (extra={sorted(got-expected)}, missing={sorted(expected-got)})")
@@ -335,8 +359,9 @@ def promote(args) -> None:
         if (fresh.get("manifest_sha256") != doc.get("manifest_sha256")
                 or fresh.get("kit_sha256sums_sha256") != doc.get("kit_sha256sums_sha256")):
             raise DistError("draft changed since the supplied verification report")
-    subprocess.run(["gh", "release", "edit", args.tag, "--repo", args.repo,
-                    "--draft=false", "--prerelease=false"], check=True)
+    release = find_release(args.repo, args.tag, draft=True)
+    subprocess.run(["gh", "api", f"repos/{args.repo}/releases/{release['id']}",
+                    "-X", "PATCH", "-f", "draft=false", "-f", "prerelease=false"], check=True)
 
 
 def main() -> None:
