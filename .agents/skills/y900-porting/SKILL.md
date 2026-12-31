@@ -152,7 +152,7 @@ sudo reboot
 1. **前置条件**：Y900（TB522FU）当前槽 `_b`、原厂 Android 2.5.10.076；电量 >60%；USB 数据线；主机有 EDL/fastboot/解压/镜像工具。解锁会清空 Android 数据且**无公开回锁路径**；不要尝试 `fastboot flashing lock`。
 2. **9008 备份**：进 EDL，按 `docs/REPRODUCE.md` 2.1 备份 LUN4（boot/a/b/init_boot/vbmeta/pvmfw）和 LUN0 GPT。记录每个分区 SHA-256；把备份目录当只读证据保存。
 3. **UBL 解锁**：按 2.2，只使用当前 `_b` 槽的原厂备份与第三方 UBL 文件；写回后逐项回读核对。不要把 2.0.15.026 的 `gpt_main4` 当本机 2.5.10.076 GPT。
-4. **从自己的设备取固件**：按 2.3 可选 Magisk root 抓 vendor 固件，或从原厂全量包提取。固件属于私有材料，**不提交到公开仓库**；目标清单见 `flash/arch/firmware-manifest.tsv`（107 个文件、大小与 SHA-256，其中 20 个 CDSP 与 `aw88461_acf.bin` 已随公开仓库提供）。
+4. **从自己的设备取固件**：按 2.3 可选 Magisk root 抓 vendor 固件，或从原厂全量包提取。私有原厂转储不提交；目标清单见 `flash/arch/firmware-manifest.tsv`（108 个文件、大小与 SHA-256，其中 20 个 CDSP、ACF 与当前 SKTune 拓扑来自公开仓库）。
 5. **生成本机 rootfs（不编译）**：
    ```bash
    cd "$Y900_PORTING"
@@ -163,7 +163,7 @@ sudo reboot
      <y900-arch-base.tar.gz|ArchLinuxARM-aarch64-latest.tar.gz> ./flash/arch/overlay \
      /tmp/y900-fw-overlay /tmp/arch.img 32G
    ```
-   预期：`firmware manifest verified: 107 files`；rootfs `LABEL=arch`、`/etc/y900-arch-root` 含 board/root 标记。rootfs 初始 32 GiB，首启服务创建本机管理员并将 `resize2fs` 扩满 userdata；root 保持锁定。
+   预期：`firmware manifest verified: 108 files`；rootfs `LABEL=arch`、`/etc/y900-arch-root` 含 board/root 标记。rootfs 初始 32 GiB，首启服务创建本机管理员并将 `resize2fs` 扩满 userdata；root 保持锁定。
 6. **解析本机 GPT 并写入**：用 `flash/arch/gpt-part-info.py` 从**本机** LUN0 GPT 取 `userdata` 的 4K 起始扇区/大小，从 LUN4 取 `boot_b`；严禁照抄 16+512 的 LBA/448GiB。写 `boot_b` 与 `userdata` 前后都做回读 SHA-256；只操作 B 槽与 userdata，不动 `boot_a`/其它分区。
 7. **取 release `boot_b`（优先）**：在板端或主机用 `self-update.sh --plan` 找到最新合适 release 的 `boot_b-*.img` 与 `SHA256SUMS`；严格校验 SHA-256。需要自行拼装时才用 `flash/arch/make-bootimg.sh`（从原厂 `boot_b` 备份保留 AVB 元数据与空 ramdisk）。
 8. **首启**：串口 `115200 8N1`（参考机 `/dev/ttyACM0` / `1d6b:0104`），按服务提示创建本机管理员并设置密码；完成后用该账号登录，确认 `uname -r` 为目标内核、`PARTNAME=userdata` 动态发现、`resize2fs` 扩满。root 保持锁定，不使用 `root/arch`。

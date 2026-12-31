@@ -73,6 +73,7 @@ chmod 644 "$out/$wifi/board.bin"
 acf="$audio_public/aw88461_acf.bin"
 [[ -f $acf ]] || acf="$vendor/firmware/aw882xx_acf.bin"
 install -Dm644 "$acf" "$out/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/aw88461_acf.bin"
+copy "$audio_public/TB522FU-skt-tplg.bin" usr/lib/firmware/qcom/sm8750/TB522FU-skt-tplg.bin
 copy "$vendor/firmware/vpu35_4v.mbn" usr/lib/firmware/qcom/vpu/vpu35_p4.mbn
 
 # CDSP / NPU firmware (20 files, public copies in firmware/npu/; the same

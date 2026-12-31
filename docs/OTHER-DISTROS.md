@@ -33,7 +33,7 @@ root=arch
 
 ### 3. 厂商固件 Overlay（从自己的原厂转储提取）
 
-- 使用 [`flash/arch/make-firmware-overlay.sh`](../flash/arch/make-firmware-overlay.sh) 从自己的 Android `vendor` 转储生成 107 个目标固件文件（其中 20 个 CDSP 固件和 `aw88461_acf.bin` 已在仓库内提供），合并进目标 rootfs 的 `/usr/lib/firmware/`。
+- 使用 [`flash/arch/make-firmware-overlay.sh`](../flash/arch/make-firmware-overlay.sh) 从自己的 Android `vendor` 转储生成 108 个目标固件文件（20 个 CDSP、`aw88461_acf.bin` 与当前 `TB522FU-skt-tplg.bin` 在仓库内提供），合并进目标 rootfs 的 `/usr/lib/firmware/`。
 - 注意确认目标发行版的固件查找路径（部分发行版 `/lib/firmware` 是指向 `/usr/lib/firmware` 的软链；非 usrmerge 布局需自行对齐）。
 
 ### 4. 首启串口、内核模块与音频 / 蓝牙配置

@@ -16,7 +16,7 @@
 | 步 | 目的 | 做什么 | 判据 |
 |---|---|---|---|
 | 1 | 解锁并留回退底牌 | 9008 EDL 备份 LUN4/LUN0，UBL 解锁，恢复原厂 LUN4 GPT 与 `boot_a/boot_b` | `fastboot getvar unlocked` 为 `yes` |
-| 2 | 准备固件 | 从自己的设备/原厂包提取 vendor 固件，生成 firmware overlay | 107 个文件对上 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)（其中 20 个 CDSP 与 1 个 ACF 来自公开仓库） |
+| 2 | 准备固件 | 从自己的设备/原厂包提取 vendor 固件，生成 firmware overlay | 108 个文件对上 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)（其中 20 个 CDSP、ACF 与当前 SKTune 拓扑来自公开仓库） |
 | 3 | 生成 rootfs（不编译） | `make-rootfs.sh` 拼装 Arch base + overlay + 固件；`boot_b` 直接下载 Release 的 universal 镜像 | ext4 标签 `arch`、`/etc/y900-arch-root` 含 board/root 标记 |
 | 4 | 写入并首启 | 从**本机 GPT** 解析 `boot_b` 与 `userdata` 的 LBA，9008 写入并回读核验 | ttyGS0 首启创建本机管理员，`resize2fs` 扩满 |
 | 5 | 桌面与 Y900 配置 | 联网，配 `[y900]` Release 源，装预编译桌面包/插件/模板；安装自适应 ZRAM 与内存策略 | `niri-session` + DMS 进入桌面；`niri validate` 通过；`df -h /` 显示实际 userdata 大小 |
@@ -75,7 +75,7 @@
 | 桌面栈包 | [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) `releases/latest/download`（latest 以 Releases 为准，不写死 tag；含 `y900.db` 与 aarch64/x86_64 各 7 个包）或按 `stacks/desktop.json` 当前 pin 构建 | 配 `[y900]` 后 `pacman -S`，或下载后 `pacman -U` | 最新版已进 release；需要更新栈时手动 `workflow_dispatch` 或本地构建 |
 | 刷机套件 | 本仓库 [`flash/arch/`](../flash/arch/)（overlay/manifest、`make-rootfs.sh`、`gpt-part-info.py`、`board/self-update.sh`）；portable `boot_b` 从 `KIDult2226/linux` 最新合适 release 取（脚本自动选择） | 克隆本仓库；或下载 release | 是；旧 `arch-kit-*` release 已清理废弃，不再使用 |
 | 配置模板 | 本仓库 [`configs/y900/`](../configs/y900/README.md)：niri/DMS/EasyEffects/ambient/system | 同上 | 是 |
-| 固件（107 文件，vendor 转储 + 公开 CDSP/ACF） | 从**自己的**设备 dump（`y900-fw.tar`，提取到 `~/Y900/private/firmware/extracted/vendor`）或官方全量包提取；目标清单与 SHA-256 见 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)；20 个 CDSP 固件在 `firmware/npu/`、`aw88461_acf.bin` 在 `audio/firmware/`，直接由脚本复制 | `~/Y900/private/firmware/`、`~/Y900/private/build/arch-overlay/` | 其余厂商二进制不随仓库分发，按脚本从自己的转储生成；音频拓扑 `TB522FU-skt-tplg.bin`（bc25，`8efa4d5a…`）、`aw88461_acf.bin` 与 UCM 已随公开仓库（`audio/firmware/` + `flash/arch/overlay`）提供，并随 release `y900-device-support-20261230` 发布 |
+| 固件（108 文件，vendor 转储 + 公开 CDSP/ACF/SKTune 拓扑） | 从**自己的**设备 dump（`y900-fw.tar`，提取到 `~/Y900/private/firmware/extracted/vendor`）或官方全量包提取；目标清单与 SHA-256 见 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)；20 个 CDSP、`aw88461_acf.bin` 与当前 `TB522FU-skt-tplg.bin` 由脚本复制 | `~/Y900/private/firmware/`、`~/Y900/private/build/arch-overlay/` | 私有原厂转储不随仓库分发；音频拓扑（bc25，`8efa4d5a…`）、ACF 与 UCM 使用当前公开版本 |
 | Magisk v30.7 APK | [topjohnwu/Magisk](https://github.com/topjohnwu/Magisk/releases/tag/v30.7) | `~/Y900/private/magisk/Magisk-v30.7.apk` | 否（第三方） |
 | `dux-lenovo-extras` | <https://github.com/KIDult2226/dux-lenovo-extras> `main` `7a976af9` | git clone | 是 |
 | 其它应用包 | `dux-gallery` / `mark-shot` / `PiliPlus` / `mpv-dux-y900` / `media-kit` release；Y900 硬件/服务包从公开 `y900-device-support-*` release 直装（2.9.0）；SPlayer、WPS 等按各自来源 | 按第 2.9 节 | Y900 硬件/服务（相机、音频、NPU、PPD、充电旁路）、Gaze/HWKM 与 Dux greeter 已公开 release；SPlayer/WPS 等为应用侧来源 |
@@ -161,7 +161,7 @@ UBL 包内文件哈希（参考机）：`TB522_xbl_s_devprg_ns.melf` `ba48ef98�
 
 ```bash
 cd ~/Y900/repos/y900-porting
-# 1) 固件 overlay（107 个目标；CDSP/ACF 取自公开仓库，其余来自自己的 vendor 转储）
+# 1) 固件 overlay（108 个目标；CDSP/ACF/SKTune 拓扑取自公开仓库，其余来自自己的 vendor 转储）
 ./flash/arch/make-firmware-overlay.sh \
   ~/Y900/private/firmware/extracted/vendor /tmp/y900-fw-overlay
 
@@ -924,7 +924,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 
 - `flash/arch/overlay/`：首启 rootfs 配置（fstab、hostname、modules-load/modprobe、UCM/音频拓扑、systemd wants；含 `tb522fu_sd` 自动加载与 `keep_panel_on=1`）。
 - `flash/arch/make-firmware-overlay.sh`、`make-rootfs.sh`、`make-bootimg.sh`、`make-root-id.sh`。
-- `flash/arch/firmware-manifest.tsv`：107 个固件目标路径、大小、SHA-256 与来源（20 个 `cdsp*` 为公开 `firmware/npu/`，`aw88461_acf.bin` 为公开 `audio/firmware/`，其余来自自有转储）。
+- `flash/arch/firmware-manifest.tsv`：108 个固件目标路径、大小、SHA-256 与来源（20 个 `cdsp*`、`aw88461_acf.bin` 和 `TB522FU-skt-tplg.bin` 来自公开仓库，其余来自自有转储）。
 - `flash/arch/board/`：`self-update.sh`（板端 release 自更新、companion 安装/回退）与 zram 模板；旧 `prepare-boot-loom10.sh`/`select-kernel.loom*` 因绑定个人路径/用户名与缺失脚本已移除。
 - `configs/y900/`：niri、DMS、EasyEffects、ambient daemon、systemd/udev/modprobe、greetd niri 模板（已脱敏）。
 - `packages/gaze-y900/`、`packages/gaze-y900-camera-gui/`、`packages/tb522fu-camera-isp/`：Gaze 0.6.2 Y900 源码/PAM/HWKM/相机 GUI 与 libcamera 软 ISP 配方/预编译包；`packages/dux-greeter/`：上游 v2.2.1 arm64 登录页包。
