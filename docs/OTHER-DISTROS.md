@@ -31,9 +31,9 @@ root=arch
 
 如果目标发行版自带 `fstab` 生成机制，确保 `/` 挂载项与 `LABEL=arch` 一致（参考 [`flash/arch/overlay/etc/fstab`](../flash/arch/overlay/etc/fstab)）。
 
-### 3. 厂商固件 Overlay（从自己的原厂转储提取）
+### 3. 设备固件 Overlay
 
-- 使用 [`flash/arch/make-firmware-overlay.sh`](../flash/arch/make-firmware-overlay.sh) 从自己的 Android `vendor` 转储生成 107 个目标固件文件（其中 20 个 CDSP 固件和 `aw88461_acf.bin` 已在仓库内提供），合并进目标 rootfs 的 `/usr/lib/firmware/`。
+- 使用 [`flash/arch/make-firmware-overlay.sh`](../flash/arch/make-firmware-overlay.sh) 的 `bundled` 输入生成并校验 107 个目标固件文件，合并进目标 rootfs 的 `/usr/lib/firmware/`。同时用 [`flash/arch/make-device-runtime-overlay.sh`](../flash/arch/make-device-runtime-overlay.sh) 落地 SSC daemon/libraries 与静态 sensors config；不复制 `sensors/state` 或任何逐机 EEPROM/calibration state。原厂 vendor dump 参数仍可用于维护者验证来源/更新输入，但新用户不需要提供它。
 - 注意确认目标发行版的固件查找路径（部分发行版 `/lib/firmware` 是指向 `/usr/lib/firmware` 的软链；非 usrmerge 布局需自行对齐）。
 
 ### 4. 首启串口、内核模块与音频 / 蓝牙配置

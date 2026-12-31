@@ -31,7 +31,7 @@ HOST_GID="${HOST_GID:-1000}"
 [[ -f "$INPUT_ARCHIVE" ]] || { echo "missing input archive: $INPUT_ARCHIVE" >&2; exit 1; }
 mkdir -p "$OUT_DIR"
 
-pkgs=(networkmanager wpa_supplicant iwd wireless-regdb)
+pkgs=(networkmanager wpa_supplicant iwd wireless-regdb sudo)
 if [[ -n "$EXTRA_PACKAGES" ]]; then
   read -r -a extra_arr <<< "$EXTRA_PACKAGES"
   for p in "${extra_arr[@]}"; do
@@ -119,11 +119,14 @@ pacman --root "$ROOTFS" --dbpath "$ROOTFS/var/lib/pacman" -Q > "$OUT_DIR/$MANIFE
 
 # Sanity-check required packages and paths before repacking.
 pacman --root "$ROOTFS" --dbpath "$ROOTFS/var/lib/pacman" -Q \
-  networkmanager wpa_supplicant iwd wireless-regdb >/dev/null
+  networkmanager wpa_supplicant iwd wireless-regdb sudo >/dev/null
 
 for req in \
   "$ROOTFS/usr/bin/NetworkManager" \
   "$ROOTFS/usr/bin/wpa_supplicant" \
+  "$ROOTFS/usr/bin/sudo" \
+  "$ROOTFS/etc/sudoers" \
+  "$ROOTFS/etc/sudoers.d" \
   "$ROOTFS/usr/lib/systemd/system/NetworkManager.service" \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/NetworkManager.service" \
   "$ROOTFS/usr/bin/pacman" \

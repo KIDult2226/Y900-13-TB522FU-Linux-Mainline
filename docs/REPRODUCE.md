@@ -10,7 +10,7 @@
 **两条路线，优先使用 Release，不需要编译内核/应用源码：**
 
 - **A. 已经有 Arch 系统的平板升级/修复** → 直接执行 [2.10 板端自更新](#210-板端自更新release-直装与回退)。从 `KIDult2226/linux` 的最新合适 Release 下载 `Image`、`modules.tar.gz`、DTB、portable `boot_b` 与 userspace tar；脚本按资产自动发现 release（可用 `RELEASE_TAG` 固定）并自动校验 SHA-256、备份、安装及回读核验 `boot_b`。
-- **B. 全新安装** → 按 2.1–2.9；内核、`boot_b`、模块、DTB 直接取自 `KIDult2226/linux` 的最新合适 Release（资产名见 [2.10](#210-板端自更新release-直装与回退)；脚本自动选择），桌面栈取自 `[y900]` Release 包；本机只需要从**自己的原厂转储**生成固件 overlay 和拼装 rootfs（`make-rootfs.sh`，不编译），不再需要交叉编译内核或应用。只有维护者改内核/发新 release 时才看 [BUILD.md](BUILD.md)。
+- **B. 全新安装** → 按 2.1–2.9；内核、`boot_b`、模块、DTB 直接取自 `KIDult2226/linux` 的最新合适 Release（资产名见 [2.10](#210-板端自更新release-直装与回退)；脚本自动选择），桌面栈取自 `[y900]` Release 包；本机使用仓库内的固件和 SSC runtime inputs 生成完整 rootfs overlay（`make-rootfs.sh`，不编译）。不需要用户另行提供 stock dump；只有维护者改内核/发新 release 时才看 [BUILD.md](BUILD.md)。
 - **C. 只更新用户态（不换内核）**：Release 的 userspace tar（`y900-*userspace-*.tar.gz`，文件名随 release 变化）与 `configs/y900/` 模板可直接安装；`y900-porting-services` 也可从 `[y900-local]`/模板更新。
 
 | 步 | 目的 | 做什么 | 判据 |
@@ -75,7 +75,7 @@
 | 桌面栈包 | [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) `releases/latest/download`（latest 以 Releases 为准，不写死 tag；含 `y900.db` 与 aarch64/x86_64 各 7 个包）或按 `stacks/desktop.json` 当前 pin 构建 | 配 `[y900]` 后 `pacman -S`，或下载后 `pacman -U` | 最新版已进 release；需要更新栈时手动 `workflow_dispatch` 或本地构建 |
 | 刷机套件 | 本仓库 [`flash/arch/`](../flash/arch/)（overlay/manifest、`make-rootfs.sh`、`gpt-part-info.py`、`board/self-update.sh`）；portable `boot_b` 从 `KIDult2226/linux` 最新合适 release 取（脚本自动选择） | 克隆本仓库；或下载 release | 是；旧 `arch-kit-*` release 已清理废弃，不再使用 |
 | 配置模板 | 本仓库 [`configs/y900/`](../configs/y900/README.md)：niri/DMS/EasyEffects/ambient/system | 同上 | 是 |
-| 固件（107 文件，vendor 转储 + 公开 CDSP/ACF） | 从**自己的**设备 dump（`y900-fw.tar`，提取到 `~/Y900/private/firmware/extracted/vendor`）或官方全量包提取；目标清单与 SHA-256 见 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)；20 个 CDSP 固件在 `firmware/npu/`、`aw88461_acf.bin` 在 `audio/firmware/`，直接由脚本复制 | `~/Y900/private/firmware/`、`~/Y900/private/build/arch-overlay/` | 其余厂商二进制不随仓库分发，按脚本从自己的转储生成；音频拓扑 `TB522FU-skt-tplg.bin`（bc25，`8efa4d5a…`）、`aw88461_acf.bin` 与 UCM 已随公开仓库（`audio/firmware/` + `flash/arch/overlay`）提供，并随 release `y900-device-support-20261230` 发布 |
+| 固件（107 文件）与 SSC runtime | 86 个非公开源固件在 `firmware/device-inputs/tb522fu-firmware-overlay.tar.gz`；20 个 CDSP + ACF 由仓库公开输入补齐；SSC daemon/libraries/config 在 `tb522fu-ssc-runtime.tar.gz`（不含 `sensors/state`） | `firmware/device-inputs/` | `make-firmware-overlay.sh bundled` 与 `make-device-runtime-overlay.sh` 生成并验证输入；逐机 EEPROM/校准 state、MAC、身份、密钥和用户数据不分发 |
 | Magisk v30.7 APK | [topjohnwu/Magisk](https://github.com/topjohnwu/Magisk/releases/tag/v30.7) | `~/Y900/private/magisk/Magisk-v30.7.apk` | 否（第三方） |
 | `dux-lenovo-extras` | <https://github.com/KIDult2226/dux-lenovo-extras> `main` `7a976af9` | git clone | 是 |
 | 其它应用包 | `dux-gallery` / `mark-shot` / `PiliPlus` / `mpv-dux-y900` / `media-kit` release；Y900 硬件/服务包从公开 `y900-device-support-*` release 直装（2.9.0）；SPlayer、WPS 等按各自来源 | 按第 2.9 节 | Y900 硬件/服务（相机、音频、NPU、PPD、充电旁路）、Gaze/HWKM 与 Dux greeter 已公开 release；SPlayer/WPS 等为应用侧来源 |
@@ -161,28 +161,30 @@ UBL 包内文件哈希（参考机）：`TB522_xbl_s_devprg_ns.melf` `ba48ef98�
 
 ```bash
 cd ~/Y900/repos/y900-porting
-# 1) 固件 overlay（107 个目标；CDSP/ACF 取自公开仓库，其余来自自己的 vendor 转储）
-./flash/arch/make-firmware-overlay.sh \
-  ~/Y900/private/firmware/extracted/vendor /tmp/y900-fw-overlay
+# 1) 固件 overlay（107 个目标；均由仓库的机型级 input /公开固件构成）
+./flash/arch/make-firmware-overlay.sh bundled /tmp/y900-fw-overlay
 
-# 2) Arch rootfs 镜像（默认 32GiB 便于先写入，首启后 resize2fs 扩满 userdata）
+# 2) SSC runtime/config overlay；只含静态机型配置，不含 sensors/state
+./flash/arch/make-device-runtime-overlay.sh /tmp/y900-runtime-overlay
+
+# 3) Arch rootfs 镜像（默认 32GiB 便于先写入，首启后 resize2fs 扩满 userdata）
 # 推荐传入 .github/workflows/rootfs-base.yml 产出的 y900-arch-base-*.tar.gz（已预装并启用 NetworkManager/wpa_supplicant/iwd/wireless-regdb）；
 # 离线场景也可继续传入官方 ArchLinuxARM-aarch64-latest.tar.gz（首启需自备离线包才能联网）。
-./flash/arch/make-rootfs.sh \
+DEVICE_OVERLAY_DIR=/tmp/y900-runtime-overlay ./flash/arch/make-rootfs.sh \
   ~/Y900/private/build/y900-arch-base.tar.gz \
   ./flash/arch/overlay /tmp/y900-fw-overlay /tmp/arch.img 32G
 ```
 
 > **想换用 Debian / Ubuntu / Fedora 等其它发行版 rootfs？** 本项目预编译包仅提供 Arch Linux 格式（`.pkg.tar.zst`）；拉取其它 rootfs 需要自己用本仓库及子仓库源码解决依赖与编译打包，详见 [OTHER-DISTROS.md](OTHER-DISTROS.md)（只提供更换发行版所需的底层对齐指南）。
 
-`make-rootfs.sh` 在 fakeroot 内完成解压、叠加与 `mke2fs -L arch`，校验 `LABEL=arch`、`/etc/y900-arch-root`；root 临时口令 `arch`。写入标记为：
+`make-rootfs.sh` 在 fakeroot 内完成解压、叠加与 `mke2fs -L arch`，校验 `LABEL=arch`、`/etc/y900-arch-root`、`sudo` 与 `%wheel` sudoers drop-in；底包预装 `sudo`，`/etc/sudoers.d/10-y900-wheel` 以标准密码校验方式授权 wheel（不启用 NOPASSWD）。root 临时口令 `arch`。写入标记为：
 
 ```text
 board=lenovo-tb522fu
 root=arch
 ```
 
-（如果你的 GPT 已知 `userdata` 起点，可额外 `USERDATA_START=… USERDATA_START_4K=…` 让脚本写进诊断行；initramfs 只核对前两行。）`rootfs.tar.gz` 是临时文件，不会留在当前目录。**Release 的 portable `boot_b` 不再要求预先计算 root-id**；只有维护者显式做严格绑定构建时才使用 `Y900_ROOT_ID_FILE`（见 [BUILD.md](BUILD.md)）。参考机原始工件在 `~/Y900/private/build/arch-rootfs.tar.gz`、`arch.img`；仓库不分发含厂商固件的 rootfs。
+（如果你的 GPT 已知 `userdata` 起点，可额外 `USERDATA_START=… USERDATA_START_4K=…` 让脚本写进诊断行；initramfs 只核对前两行。）`rootfs.tar.gz` 是临时文件，不会留在当前目录。**Release 的 portable `boot_b` 不再要求预先计算 root-id**；只有维护者显式做严格绑定构建时才使用 `Y900_ROOT_ID_FILE`（见 [BUILD.md](BUILD.md)）。参考机原始工件在 `~/Y900/private/build/arch-rootfs.tar.gz`、`arch.img`；仓库不分发带个人 state/逐机校准的 rootfs。
 
 ### 2.5 获取 `boot_b`（优先直接下载 Release）
 
@@ -521,7 +523,7 @@ niri-session        # 从 tty1 普通用户会话启动 niri + DMS（或 greetd 
 | `configs/y900/system/etc/systemd/system/greetd.service.d/{80-tb522fu-upower,85-tb522fu-drm,90-y900-handoff}.conf` | greeter 等 UPower/DRM；`90-y900-handoff` 配合 `usr/local/lib/y900-handoff/guard` 和 pacman `95-y900-handoff.hook` |
 | `configs/y900/system/etc/systemd/system/y900-greeter-access.{service,path}`、`usr/local/libexec/y900-greeter-access` | Dux 原子保存后恢复 `greeter` 只读 ACL（把单元里的 `USER` 改成实际用户名） |
 | `configs/y900/system/etc/systemd/system/tb522fu-bluetooth-address@.service`、`usr/local/libexec/tb522fu-bluetooth-address` | 用 `/etc/tb522fu/bluetooth-address`（root 0600，自己的原厂 MAC）配置 WCN7861 |
-| `configs/y900/system/etc/systemd/system/tb522fu-hexagonrpcd.service`、`usr/local/libexec/tb522fu-wait-ssc` | SSC 服务单元与等待助手；`tb522fu-hexagonrpcd` 二进制与 `sns_reg.conf` 仍需自己的私有组件 |
+| `configs/y900/system/etc/systemd/system/tb522fu-hexagonrpcd.service`、`usr/local/libexec/tb522fu-wait-ssc` | SSC 服务单元与等待助手；daemon、SSC libraries、`sns_reg.conf` 与机型级 sensors config 已在 `firmware/device-inputs/tb522fu-ssc-runtime.tar.gz`，由 runtime overlay 脚本落到 rootfs |
 | `configs/y900/system/etc/systemd/system/tb522fu-module-index.service` + `...service.d/30-coldplug.conf`、`tb522fu-thp-madvise.service`、`y900-pm3-pon.service` + `usr/local/libexec/y900-pm3-read-pon` | 模块索引/QRTR/SMMU 冷插顺序、THP=madvise、诊断用 PM3 reset history（默认未 armed） |
 | `configs/y900/system/etc/modprobe.d/{90-y900-cam-icp.conf,tb522fu-panel-retained.conf,v4l2loopback.conf}` | 参考机实际 modprobe 参数（IPE/面板保电/v4l2loopback） |
 | `configs/y900/niri/config.kdl`、`configs/y900/dms/settings.json`、`configs/y900/dms/plugins/powerUsagePlugin/get-power-usage` | `wait-for-frame-completion-before-queueing`、Adwaita 图标主题、按所有 `type=Battery` 节点统计功耗 |
@@ -645,9 +647,9 @@ ls /dev/video* 2>/dev/null | head
 > `flash/arch/board/zram-swap.service` 的 `Before=swap.target` ordering cycle（曾导致 NetworkManager
 > 开机不自启）也已移除；与 `configs/y900/.../zram-swap.service` 和 `[y900-local]` 包保持一致。
 
-> 参考机另有 `y900-npu` / `y900-npu-ready@` 用户 helper 和私有 SSC 服务（见 [Y900.md](Y900.md) 边界）；`y900-npu`/`y900-npu-app` 与 runtime 现已公开在 `npu/` 与 release `y900-device-support-20261230`，`y900-npu-ready@` 仅作可选自动登录便利，不是公开 release 的必要条件。
+> 参考机另有 `y900-npu` / `y900-npu-ready@` 用户 helper；`y900-npu`/`y900-npu-app` 与 runtime 现已公开在 `npu/` 与 release `y900-device-support-20261230`，`y900-npu-ready@` 仅作可选自动登录便利，不是公开 release 的必要条件。SSC runtime/config 的公开输入见 `firmware/device-inputs/README.md`，逐机 state 不随包分发。
 
-> **边界**：AON 注视依赖参考机私有的 SSC `tb522fu-hexagonrpcd` 与传感器配置（未随公开仓库分发）；仅按公开仓库/本教程无法保证 AON 验收通过。装好这些私有组件后，`dux-lenovo-extras` 的 `install.sh --system` 安装 AON daemon 与 user unit；在 Dux 设置页或命令行启用注视不息屏（1/2/3/5/10 秒延迟；与 `[y900-local]` 的 `y900-porting-services` 的 `tb522fu-gaze-awake` 为同一文件，安装后用 `pacman -Qo /usr/local/libexec/tb522fu-gaze-awake` 核对归属，避免版本漂移）：
+> **边界**：AON 注视使用仓库提供的机型级 SSC `tb522fu-hexagonrpcd` 与静态传感器配置；rootfs overlay 不包含 `/sensors/state` 下的逐机校准 state。装好公开包后，`dux-lenovo-extras` 的 `install.sh --system` 安装 AON daemon 与 user unit；在 Dux 设置页或命令行启用注视不息屏（1/2/3/5/10 秒延迟；与 `[y900-local]` 的 `y900-porting-services` 的 `tb522fu-gaze-awake` 为同一文件，安装后用 `pacman -Qo /usr/local/libexec/tb522fu-gaze-awake` 核对归属，避免版本漂移）：
 
 ```bash
 lenovo-extras-ctl status
@@ -924,11 +926,11 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 12. **DroidLoom 渲染后端**。不要设置 `debug.renderengine.backend=skiavkthreaded`；在 Turnip 上会导致 `GaneshVkRenderEngine` 析构崩溃、framework 反复重启。保持默认 SkiaGL。
 13. **DroidLoom 内存/进程策略（8+128/12+256 等注意）**。`droidloomd.service` 不设 `MemoryMax/MemoryHigh`；宿主压力用 `droidloom-memory-pressure.service` 调 `am kill-all`；脚本阈值按 `MemTotal` 自动缩放（16GB 参考值约 1536/1024/512MB，12GB 相应降低），也可用 `DROIDLOOM_MP_*` 覆盖；THP 由 `tb522fu-thp-madvise.service` 持久设为 `madvise`。ZRAM 与 `vm.min_free_kbytes` 由 `y900-zram-setup` 按内存计算（ZRAM 50%，上限 8GiB，下限 1GiB；不再固定 4G/64MB）。
 14. **音频边界**。日用六路硬件上限 1023，monitor 超时/异常回 767 并 ramp；不要裸写 1023 或提高增益绕过 Awinic 监测。DAP（`y900-dolby.service`）与 StockDAX/Studio2 只保留一个音频路由；当前参考机 DAP 启用、StockDAX 保留回退，切换前停流并备份 `~/.local/state/y900-stockdax/`，DAP 回退见 `audio/dolby-dap/README.md`。
-15. **配置模板占位符与本机日常模板**。`configs/y900/` 中 `/home/USER`、`USER`、蓝牙 MAC（`XX_XX_XX_XX_XX_XX`）必须替换；`dms/plugin_settings.json` 不含个人设备 ID/局域网主机；逐机 ICC/3D LUT、原厂固件、私有 SSC/hexagonrpcd 二进制与传感器转储不公开分发；Gaze/HWKM、`tb522fu-camera-isp` 与 `dux-greeter` 已公开在 `packages/` 与 `y900-device-support-*` release。2.8.2 与 `configs/y900/system/README.md` 列出的 UPower/logind/s2idle/greeter/handoff/bluetooth/module-index/PM3/scx_lavd 等本机日常模板已公开，但需按自己的设备/用户选择启用。
+15. **配置模板占位符与本机日常模板**。`configs/y900/` 中 `/home/USER`、`USER`、蓝牙 MAC（`XX_XX_XX_XX_XX_XX`）必须替换；`dms/plugin_settings.json` 不含个人设备 ID/局域网主机；逐机 ICC/3D LUT、EEPROM/state 与个人 face template 不公开分发；机型级 firmware/SSC 与静态 sensors config 已在仓库 inputs 中提供。Gaze/HWKM、`tb522fu-camera-isp` 与 `dux-greeter` 已公开在 `packages/` 与 `y900-device-support-*` release。2.8.2 与 `configs/y900/system/README.md` 列出的 UPower/logind/s2idle/greeter/handoff/bluetooth/module-index/PM3/scx_lavd 等本机日常模板已公开，但需按自己的设备/用户选择启用。
 16. **AON 注视不息屏**。模块按需上电，daemon 仅在解锁+亮屏时打开 `/dev/tb522fu-aon-cam`；停止/锁屏/关屏会下电。`lenovo-extras-ctl attention status` 可查状态；后台模块常驻约 20 KB 但不持电。
 17. **SPlayer/WPS 等应用已知坑**。WPS 崩溃与 `lastSkin=2018white_dark`/`kconfigcenter` 缓存有关，清理 `~/.config/Kingsoft/Office.conf` 里的皮肤键及配置中心缓存（参考机备份 `~/.local/state/wps-fix-20261220/`）；SPlayer-Next 是 ARM64 包，首次启动依赖 Dux 重启后可见。
 18. **128G f2fs 方案不要用**。那是 f2fs-tools 的 WIP partial-shrink；本路径直接把整个 userdata 给 ext4。
-19. **私有材料不外传**。厂商固件、原厂 ACF/XML、UBL 第三方镜像、个人数据不进公开仓库；需要时从自己的设备或原厂全量包提取并核对 SHA-256。
+19. **逐机材料不外传**。公开仓库提供经清单校验的机型级 firmware/SSC inputs；不收录 UBL 第三方镜像、/sensors/state、EEPROM dump、逐机校准、MAC/序列号、密钥、人脸模板或用户数据。
 20. **SKU 排查（8+128 / 12+256 卡顿）**：先看 `free -h`、`zramctl`、`sysctl vm.min_free_kbytes vm.swappiness vm.page-cluster`、`systemctl status zram-swap.service droidloom-memory-pressure.service`、`df -hT /` 与 `/proc/pressure/memory`；确认已装自适应 zram/memory-pressure（2.8/2.10）、rootfs 已扩满、未使用 16+512 的固定阈值。
 
 ## 5. 本机文件与这次推入 repo 的内容
@@ -948,7 +950,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 
 最新合适内核 release 由 [Releases](https://github.com/KIDult2226/linux/releases) 按资产发现（见 2.10；portable `boot_b`、Image/modules/DTB、userspace tar 与 `SHA256SUMS`）；板端自更新见 2.10。旧 `arch-kit-*` 已清理废弃。当前板端冻结内核为 `7.4.0-rc7-tb522fu-loom10 #190`（`y900/loom10` `917c0a45`，release `y900-loom10-20261230-ipa4`）；PPD `0.30-15` 与 `v4l2loopback-y900 0.15.4-4` 已并入公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)，见 [RELEASES.md](RELEASES.md)。
 
-留在本机、未上传的文件：原厂全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（13 GB）、UBL 包（第三方）、`y900-fw.tar` 与其余 vendor 固件（公开仓库已直接提供音频固件/驱动输入与 CDSP 20 文件）、`arch.img`/`arch-rootfs.tar.gz`（含固件）、SPlayer/WPS 等本地包、逐机 calibration、原厂 DAX/IR/3D LUT、私有 SSC `tb522fu-hexagonrpcd` 二进制/sns_reg.conf 与人脸模板。Gaze/dux-greeter 等已公开的包不再属于未上传项；复现时按脚本从自己的设备或官方包生成。
+留在本机、未上传的文件：原厂全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（13 GB）、UBL 包（第三方）、旧 `y900-fw.tar` 原始 dump、`arch.img`/`arch-rootfs.tar.gz`（含设备系列固件）、SPlayer/WPS 等本地包、逐机 calibration/EEPROM/sensors state、原厂 DAX/IR/3D LUT、Gaze face template。机型级 firmware、SSC runtime/config、相机 IQ/HWL 与 ACF/CDSP 输入已随仓库和 `packages/` 配方提供。
 
 ## 6. 过程时间线
 

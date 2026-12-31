@@ -13,6 +13,34 @@
 
 ## 资产清单
 
+### Rootfs 首启固件输入
+
+公开仓库 `firmware/device-inputs/tb522fu-firmware-overlay.tar.gz` 现提供
+`firmware-manifest.tsv` 中原先要求从本机 stock dump 导出的 86 个非公开源
+文件。新 rootfs 可以直接生成完整固件 overlay，无需用户再注入这些输入：
+
+```bash
+./flash/arch/make-firmware-overlay.sh bundled /tmp/y900-fw-overlay
+```
+
+此归档只含机型级固件，包括 ath12k `board.bin`（驱动选择的板型 BDF），不
+含序列号、MAC、逐机 EEPROM/校准、密钥、人脸模板或用户数据。公开 ACF 与
+CDSP/NPU 文件继续来自仓库内的 `audio/firmware/`、`firmware/npu/`；最终
+overlay 由 `firmware-manifest.tsv` 按大小和 SHA-256 完整校验。官方
+`y900-arch-base` CI 仍只生成干净的联网基础包，不塞厂商固件；本仓库的
+`make-rootfs.sh` smoke test 也维持这一层边界。整机 rootfs 在 CI/维护者
+构建阶段将 base、配置 overlay 和上述 firmware overlay 合并，不需要改写
+rootfs-base workflow。
+
+SSC 注视路径也不再要求单独注入：`firmware/device-inputs/tb522fu-ssc-runtime.tar.gz`
+含机型级 `tb522fu-hexagonrpcd`、SSC libraries、`sns_reg.conf`、静态传感器
+配置与 DSP 插件。它不含 `sensors/state/`（其中是逐机陀螺仪校准/持久状态）。
+通过 `make-device-runtime-overlay.sh` 生成第二个 overlay，再以
+`DEVICE_OVERLAY_DIR=... make-rootfs.sh ...` 合入 rootfs。相机硬件调校与
+IQ/HWL 数据仍由已跟踪的 `packages/y900-ipe-3a/y900-ipe-assets.tar.zst` 和
+`packages/tb522fu-camera-isp/tb522fu-cc14.tar.gz` 包配方提供，不复制设备
+EEPROM 值。
+
 | 资产 | 公开位置 | SHA-256 / 说明 |
 |---|---|---|
 | 音频拓扑 `TB522FU-skt-tplg.bin`（28,280 B） | 仓库 [`audio/firmware/`](../audio/firmware/README.md)；release `y900-audio-firmware.tar.zst` 与 `y900-audio-firmware-1.0.0-10` | `8efa4d5add7b8e9f616320d116f0c7ffa68f3ed1ec786946736674d449541e08`（SKTune bc25341d，subgraphs `0xb00001bb`/`0xb00001c1`，SAL `0x4012` + SP_RX + SPLITTER `0x418e` + vol_ctrl `0x4057`） |

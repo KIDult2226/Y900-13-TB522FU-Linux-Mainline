@@ -64,7 +64,7 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/y900-s2idle.conf
 | `duxcamera` 报 `FD route setup failed` / 无相机 | FD 配置缺失（或回退 Braun 后残留配置） | `packages/y900-fd-3a/README.md` 已列出：确认 `/etc/modprobe.d/90-y900-camera-fd.conf` 和 `/etc/systemd/system/y900-camera-broker.service.d/10-fd.conf` 存在；当前公开 `y900-fd-3a` 包含 FD 默认 drop-in，安装/升级后检查 `pacman -Q y900-fd-3a` 与 `systemctl status y900-camera-broker`。回退 Braun 时删除这两个文件并 `systemctl daemon-reload`、重启；不要把 FD 和 Braun 的 drop-in 混用。 |
 | NPU verify 失败、无 `/dev/fastrpc-cdsp` | 重启后 NPU 未自动激活，或未装匹配内核的 NPU bundle | `npu/README.md` 已有完整步骤：先按匹配 `uname -r` 的 `linux` release 安装 companion/NPU bundle；手动 `sudo systemctl start y900-npu-activate@<user>`（或 `y900-npu enable`），再 `y900-npu status`/`ls -l /dev/fastrpc-cdsp`。`/etc/tb522fu/board` 必须为 `lenovo-tb522fu`。`y900-npu-ready@<user>` 只是可选登录便利。 |
 | 自动亮度不变 / 手调后不再自动 | 锁屏或面板熄灭时安全门不写入；手动改亮度会按设计 latch 到 `paused` | 这是 `configs/y900/ambient/tb522fu-ambient` 的设计（`docs`/`configs/y900/README.md` 已写）。解锁后运行 `tb522fu-ambient resume`（或 `systemctl --user restart tb522fu-ambient.service` 后确认 `status`）；锁屏/关屏时不改亮度是预期。 |
-| 挂起唤醒后 `tb522fu-hexagonrpcd` 为 inactive | 原 unit 只有 `Conflicts=suspend.target`，没有 resume 恢复钩子；SSC 传感器依赖私有 hexagonrpcd | 已补**可选模板** `configs/y900/system/etc/systemd/system/tb522fu-hexagonrpcd-resume.service`（`After=suspend.target`、`WantedBy=suspend.target`，`try-restart tb522fu-hexagonrpcd.service`）。它依赖私有 `tb522fu-hexagonrpcd.service`/SSC 配置，公开仓库不安装也不启用；有该私有组件的机器可复制并 `systemctl daemon-reload && systemctl enable tb522fu-hexagonrpcd-resume.service`。 |
+| 挂起唤醒后 `tb522fu-hexagonrpcd` 为 inactive | 原 unit 只有 `Conflicts=suspend.target`，没有 resume 恢复钩子；SSC 传感器依赖机型级 SSC runtime/config | 已补**可选模板** `configs/y900/system/etc/systemd/system/tb522fu-hexagonrpcd-resume.service`（`After=suspend.target`、`WantedBy=suspend.target`，`try-restart tb522fu-hexagonrpcd.service`）。模板是否启用仍由目标 rootfs 的 suspend/resume 验证决定；runtime/config 输入见 `firmware/device-inputs/`。 |
 | `ssccli no light sensor` / 改 sensor 配置后不生效 | ADSP 只在启动时读取 sensors PD，运行中不热读 | 必须**整机重启**，不能只 `systemctl restart` 某项服务；并确认你使用的是自己的设备转储的 SSC 配置（公开仓库不包含逐机传感器转储）。 |
 
 ## 4. 桌面、输入法与外观
@@ -104,5 +104,5 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/y900-s2idle.conf
 - SD 卡热插、USB OTG/DP 外屏：未实测。
 - s2idle 整晚续航、麦克风增益/多麦标定、s2idle 后音频：待验收。
 - 满电 PPS 重新协商：固件根因待查；新候选给已验收的 Y900 提供到达所设上限后进入旁路的策略。
-- `tb522fu-hexagonrpcd-resume`：模板已补，真实挂起/恢复仍需在带私有 SSC 组件的机器上验证。
+- `tb522fu-hexagonrpcd-resume`：模板已补，真实挂起/恢复仍需在目标设备上验证。
 - `dux-shell-touch` 与上游 2.2.2 的差异：由 Dux fork 的本地补丁保持，待上游 rebase；公开 `y900-porting` 不复制 Dux QML 源码。

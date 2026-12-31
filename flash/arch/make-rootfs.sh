@@ -22,6 +22,7 @@ overlay=${2:?usage: $0 BASE_TARBALL OVERLAY_DIR FIRMWARE_OVERLAY_DIR OUTPUT_IMG 
 fw=${3:?usage: $0 BASE_TARBALL OVERLAY_DIR FIRMWARE_OVERLAY_DIR OUTPUT_IMG [SIZE]}
 out=${4:?usage: $0 BASE_TARBALL OVERLAY_DIR FIRMWARE_OVERLAY_DIR OUTPUT_IMG [SIZE]}
 size=${5:-32G}
+device_overlay=${DEVICE_OVERLAY_DIR:-}
 
 for c in fakeroot mke2fs debugfs openssl blkid sha256sum; do
     command -v "$c" >/dev/null || { echo "missing host tool: $c" >&2; exit 1; }
@@ -32,6 +33,9 @@ if [[ $fw != - ]]; then
     [[ -d $fw ]] || { echo "missing firmware overlay: $fw" >&2; exit 1; }
 else
     echo "warning: no firmware overlay; hardware blocks will not load" >&2
+fi
+if [[ -n $device_overlay ]]; then
+    [[ -d $device_overlay ]] || { echo "missing device runtime overlay: $device_overlay" >&2; exit 1; }
 fi
 
 marker=$'board=lenovo-tb522fu\nroot=arch'
@@ -48,12 +52,13 @@ mkdir -p "$work/merged"
 rm -f "$out"
 truncate -s "$size" "$out"
 
-export base overlay fw work marker out
+export base overlay fw work marker out device_overlay
 fakeroot bash -c '
 set -euo pipefail
 tar -xzf "$base" -C "$work/merged" --numeric-owner --same-owner
 cp -a --remove-destination "$overlay"/. "$work/merged"/
 if [[ $fw != - ]]; then cp -a --remove-destination "$fw"/. "$work/merged"/; fi
+if [[ -n $device_overlay ]]; then cp -a --remove-destination "$device_overlay"/. "$work/merged"/; fi
 mkdir -p "$work/merged/usr/lib/modules" "$work/merged/etc"
 # First-boot root password is "arch"; change it right after login.
 hash=$(openssl passwd -6 -salt y900 arch)
@@ -70,9 +75,15 @@ mke2fs -q -t ext4 -L arch -d "$work/merged" "$out"
 [[ $(blkid -p -o value -s LABEL "$out") == arch ]] || { echo "ext4 label is not arch" >&2; exit 1; }
 [[ $(debugfs -R 'cat /etc/y900-arch-root' "$out" 2>/dev/null) == "$marker" ]] \
     || { echo "root marker mismatch" >&2; exit 1; }
-for p in /etc/shadow /etc/fstab /usr/bin/pacman /etc/y900-arch-root; do
+for p in /etc/shadow /etc/fstab /usr/bin/pacman /usr/bin/sudo \
+    /etc/sudoers /etc/sudoers.d/10-y900-wheel /etc/y900-arch-root; do
     debugfs -R "stat $p" "$out" >/dev/null 2>&1 || { echo "missing rootfs path: $p" >&2; exit 1; }
 done
+wheel_rule=$(debugfs -R 'cat /etc/sudoers.d/10-y900-wheel' "$out" 2>/dev/null)
+[[ $wheel_rule == '%wheel ALL=(ALL:ALL) ALL' ]] || {
+    echo "Y900 wheel sudoers rule missing or unexpected" >&2
+    exit 1
+}
 
 echo "rootfs image: $out ($(stat -c %s "$out") bytes, label arch)"
 sha256sum "$out"

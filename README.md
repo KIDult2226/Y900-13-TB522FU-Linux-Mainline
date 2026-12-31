@@ -14,7 +14,7 @@
 - **先读入口 skill**：[`.agents/skills/y900-porting/SKILL.md`](.agents/skills/y900-porting/SKILL.md)（主机/板端边界、路线 A/B、校验、SKU 约束、验收与回退）。
 - **已有 Arch 平板升级内核**：看 [REPRODUCE.md 2.10](docs/REPRODUCE.md#210-板端自更新release-直装与回退)。联网后跑 `flash/arch/board/self-update.sh --plan`，脚本会从 `KIDult2226/linux` 自动挑选最新完整 release（含 portable `boot_b`、userspace、companion 与 `SHA256SUMS`），支持 `RELEASE_TAG=<tag>` 固定。也可复制 [BOARD-SELF-UPDATE-REQUEST.md](docs/BOARD-SELF-UPDATE-REQUEST.md) 给板端会话。
 - **安装或更新 Y900 硬件与服务包**：下载 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)，校验 `SHA256SUMS` 后跑 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services`（见 [REPRODUCE.md 2.9.0](docs/REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）。**不需要私有 `[y900-local]` 源，Y900 平板绝不编译。**
-- **全新安装**：按 [REPRODUCE.md](docs/REPRODUCE.md) 2.1–2.9。内核、`boot_b`、桌面栈与硬件包全走预编译 release；首启无 `usb0` 网卡（仅 ACM 串口 `1d6b:0104`），可用 [`.github/workflows/rootfs-base.yml`](.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包构建预装 `NetworkManager` / `wpa_supplicant` / `iwd` / `wireless-regdb` 的 Arch 底包，再从自己的原厂转储生成固件 overlay 并拼装 rootfs。若拉取其它发行版 rootfs，需自用本仓库源码编译打包，详见 [docs/OTHER-DISTROS.md](docs/OTHER-DISTROS.md)。
+- **全新安装**：按 [REPRODUCE.md](docs/REPRODUCE.md) 2.1–2.9。内核、`boot_b`、桌面栈与硬件包全走预编译 release；首启无 `usb0` 网卡（仅 ACM 串口 `1d6b:0104`），可用 [`.github/workflows/rootfs-base.yml`](.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包构建预装 `NetworkManager` / `wpa_supplicant` / `iwd` / `wireless-regdb` 的 Arch 底包，再用仓库内固件与 SSC runtime inputs 拼装完整 rootfs（不要求用户注入厂商数据）。逐机身份、EEPROM 与传感器 state 不分发。若拉取其它发行版 rootfs，需自用本仓库源码编译打包，详见 [docs/OTHER-DISTROS.md](docs/OTHER-DISTROS.md)。
 - **8+128 / 12+256 / 16+512 通用**：`y900/check-root` 动态发现 `PARTNAME=userdata`，不写死 `sda16`/起始扇区/PARTUUID；ZRAM、`vm.min_free_kbytes` 与 DroidLoom memory-pressure 阈值按 `MemTotal` 缩放。不同容量 SKU 必须用 `flash/arch/gpt-part-info.py` 解析自己的 GPT。
 
 ## 两条线
@@ -63,7 +63,7 @@
 | 硬件与服务包 | 23 个预编译包已收齐到 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)（含 `y900-porting-services 1.0.0-26`、`y900-plymouth-theme 1.0.2`、PPD `0.30-15`、`v4l2loopback-y900 0.15.4-4`、`dux-camera r47`、`y900-plymouth-theme`、`scx-scheds-y900`、5 个 `droidloom-*`、`dux-handwriting`、`gaze-*`、`dux-greeter-git 2.2.0.r19.gba31180c-1`；独立 `dux-imefocus` 已由 `dux-plugin-virtualkeyboard` 内置新版取代） |
 | 音频 | 六路 AW88461 + SKTune bc25 拓扑（`y900-audio-firmware 1.0.0-10`，`8efa4d5a…`）；`y900-dolby-dap 1.0.0-7`（13 份 profile、`loud` 后处理链、空闲 SIGHUP 热切，板端默认 `loud-landscape` + `post=loud`）；StockDAX 保留回退 |
 | Android 应用 | [DroidLoom](https://github.com/KIDult2226/droidloom) `main` `5e7ffa9`（Monet `.path`/`.service` 防限频修复；`v0.1.0-69` 构建提交 `8eb992e3`，Mesa 26.3.3 IR3 FP32 MAD 延迟修复）；5 个扩展包已公开并实装 |
-| 锁屏与 AON | Gaze 前摄刷脸（仅 Dux 锁屏，UID 1001，HWKM 封存）；AON 注视不息屏依赖私有 SSC `hexagonrpcd` |
+| 锁屏与 AON | Gaze 前摄刷脸（仅 Dux 锁屏，UID 1001，HWKM 封存）；AON 注视用仓库提供的机型级 SSC runtime（逐机 state 不分发） |
 | 已知差异 / 待办 | TPM（SEC1）、满电 PPS 重协商根因（S7）未闭合；参考机已升 `dux-camera r47`、`gaze-y900 0.6.2-6`、`y900-porting-services 1.0.0-26`（含 `usb_input_limit()`、供电稳定性旁路与 Dux 充电上限）、`dux-greeter-git 2.2.0.r19.gba31180c-1`（上游 `master`）并修复 `droidloom-monet-overlay.path`（`0 failed units`）；独立 `dux-imefocus` 已改为 `manual` + 冲突声明，见 [RELEASES.md](docs/RELEASES.md) |
 
 ## 仓库结构
