@@ -89,6 +89,8 @@ jobs:
             -v "$ALARM_ARCHIVE:/input/ArchLinuxARM-aarch64-latest.tar.gz:ro" \
             -v "$out_dir:/out" \
             -v "$GITHUB_WORKSPACE/scripts/build-rootfs-base.sh:/build-rootfs-base.sh:ro" \
+            -v "$GITHUB_WORKSPACE/scripts/sanitize-rootfs-base.sh:/sanitize-rootfs-base.sh:ro" \
+            -v "$GITHUB_WORKSPACE/flash/arch/firstboot-overlay:/firstboot-overlay:ro" \
             archlinuxarm:latest \
             bash /build-rootfs-base.sh
 
@@ -155,17 +157,13 @@ jobs:
               "",
               "## First-boot note / 首启说明",
               "",
-              "- 首启 USB gadget 仅提供 ACM 串口（`1d6b:0104`），不提供 `usb0` 网卡；使用本底包配合 `flash/arch/make-rootfs.sh` 与本机 `make-firmware-overlay.sh` 即可在首启后直接使用 `nmcli device wifi connect` 联网。",
-              "- 底包不含共享 `pacman-key` 私钥；首启后安装其他包前，请先执行：",
-              "",
-              "```bash",
-              "pacman-key --init",
-              "pacman-key --populate archlinuxarm",
-              "```",
+              "- 首启 USB gadget 仅提供 ACM 串口（`1d6b:0104`），不提供 `usb0` 网卡。通过 ttyGS0 交互创建本机管理员并设置密码，root 保持锁定；不含默认共享登录口令或 ALARM `alarm` 账号。",
+              "- 首启服务在本机初始化 pacman keyring。完成账号创建后，精简 base 保持 `multi-user.target`，可在串口用新账号登录。",
+              "- 先使用本地清洁固件 overlay 组装：`flash/arch/make-firmware-overlay.sh` 从用户自己的、对应设备的 stock 转储提取所需固件；这些私有固件和逐机校准不得上传或塞入通用构件。",
               "",
               "- 若换用 Debian/Ubuntu/Fedora 等其他发行版 rootfs，本项目不提供对应二进制包，需自行使用本仓库及子仓库源码编译打包，详见 `docs/OTHER-DISTROS.md`。",
               "",
-              "- This archive omits vendor firmware; merge your own stock dump via `flash/arch/make-firmware-overlay.sh` before flashing. For non-Arch rootfs/distros, build userspace packages from source per `docs/OTHER-DISTROS.md`.",
+              "- This archive omits vendor firmware. Extract your own matching stock firmware locally with `flash/arch/make-firmware-overlay.sh` before assembly. For non-Arch rootfs/distros, build userspace packages from source per `docs/OTHER-DISTROS.md`.",
               "",
           ]
           Path("notes.md").write_text("\n".join(lines), encoding="utf-8")

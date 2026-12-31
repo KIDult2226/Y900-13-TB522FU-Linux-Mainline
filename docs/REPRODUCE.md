@@ -18,7 +18,7 @@
 | 1 | 解锁并留回退底牌 | 9008 EDL 备份 LUN4/LUN0，UBL 解锁，恢复原厂 LUN4 GPT 与 `boot_a/boot_b` | `fastboot getvar unlocked` 为 `yes` |
 | 2 | 准备固件 | 从自己的设备/原厂包提取 vendor 固件，生成 firmware overlay | 107 个文件对上 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)（其中 20 个 CDSP 与 1 个 ACF 来自公开仓库） |
 | 3 | 生成 rootfs（不编译） | `make-rootfs.sh` 拼装 Arch base + overlay + 固件；`boot_b` 直接下载 Release 的 universal 镜像 | ext4 标签 `arch`、`/etc/y900-arch-root` 含 board/root 标记 |
-| 4 | 写入并首启 | 从**本机 GPT** 解析 `boot_b` 与 `userdata` 的 LBA，9008 写入并回读核验 | 串口 `1d6b:0104`，`root/arch` 登录，`resize2fs` 扩满 |
+| 4 | 写入并首启 | 从**本机 GPT** 解析 `boot_b` 与 `userdata` 的 LBA，9008 写入并回读核验 | ttyGS0 首启创建本机管理员，`resize2fs` 扩满 |
 | 5 | 桌面与 Y900 配置 | 联网，配 `[y900]` Release 源，装预编译桌面包/插件/模板；安装自适应 ZRAM 与内存策略 | `niri-session` + DMS 进入桌面；`niri validate` 通过；`df -h /` 显示实际 userdata 大小 |
 | 6 | 后续更新/验收 | 之后用 2.10 的板端自更新脚本/请求；无需再编译 | `uname -r` 为 loom10；模块/服务/UPower/输入设备正常 |
 
@@ -68,7 +68,7 @@
 
 | 文件 | 来源 | 参考机路径（换成自己的目录即可） | 是否已推到 repo |
 |---|---|---|---|
-| `y900-arch-base-*.tar.gz`（推荐）或 `ArchLinuxARM-aarch64-latest.tar.gz` + `.sig` | 推荐用 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包生成的预置联网底包（预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`，不含厂商固件与共享 `pacman-key`）；离线场景仍可用 [Arch Linux ARM 官方](https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz) + `archlinuxarm.gpg` 验签 | `~/Y900/private/build/y900-arch-base.tar.gz`（或 `ArchLinuxARM-aarch64-latest.tar.gz`） | workflow 已入库（`workflow_dispatch` 手动触发，未随仓库存大文件）；若换用其它发行版 rootfs，需自用本仓库源码编译用户态包，见 [OTHER-DISTROS.md](OTHER-DISTROS.md) |
+| secure `y900-arch-base-*.tar.gz` | 仅使用 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml) 在 GitHub-hosted `ubuntu-24.04-arm` 构建并验签的底包；包含联网依赖、锁定 root、移除 ALARM `alarm` 账号及 ttyGS0 本机首启账号服务。原始 ALARM 归档只作为验签构建输入，不能直接传给安装器。底包不含厂商固件。 | 从 Actions artifact 获取 | 首启连接 USB ACM 控制台，按提示创建本机管理员和密码；root 始终锁定。若换用其它发行版 rootfs，见 [OTHER-DISTROS.md](OTHER-DISTROS.md) |
 | UBL 解锁包（`TB522_xbl_s_devprg_ns.melf`、`B_GPT_main4.bin`、`Unlock_8E_UEFI.img` 等） | 酷安 [74842401](https://www.coolapk.com/feed/74842401)（作者 `@啊对对对6`）；哈希见 `~/Y900/private/ubl-restore/README.md` | `~/Y900/TB522_UBL_酷安@啊对对对6/` | 否（第三方文件，按哈希核对） |
 | 原厂固件包 | ZUI 全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（仅作恢复/参考，别拿它的 GPT 当 2.5.10.076）；设备实际运行 2.5.10.076 | `~/Y900/TB522_ZUXOS_2.0.15.026_Tool.7z` | 否（13 GB，超过 GitHub 限制） |
 | 内核 Image / 模块 / 脚本 / boot_b | [linux](https://github.com/KIDult2226/linux) 默认分支 `y900/loom10`（head 随提交更新）；最新合适 release 从 [Releases](https://github.com/KIDult2226/linux/releases) 按资产自动选择（选最新含 `Image`、`modules.tar.gz`、`sm8750-lenovo-y900-acm.dtb`、`boot_b-*.img`、`y900-*userspace-*.tar.gz` 与 `SHA256SUMS` 的非草稿 release；具体 tag/资产名会变） | 板端联网用 `flash/arch/board/self-update.sh` 直接拉取并选择（见 2.10），或维护者本机 `y900/build-kernel.sh` 编译后用 `flash/arch/board/publish-host-kernel-release.sh` 发布 | 板端安装/更新不需要编译；发版优先 GitHub-hosted `loom10-build.yml`，GitHub 无法编译时主机编译通过后直接发布完整 release |
@@ -166,8 +166,8 @@ cd ~/Y900/repos/y900-porting
   ~/Y900/private/firmware/extracted/vendor /tmp/y900-fw-overlay
 
 # 2) Arch rootfs 镜像（默认 32GiB 便于先写入，首启后 resize2fs 扩满 userdata）
-# 推荐传入 .github/workflows/rootfs-base.yml 产出的 y900-arch-base-*.tar.gz（已预装并启用 NetworkManager/wpa_supplicant/iwd/wireless-regdb）；
-# 离线场景也可继续传入官方 ArchLinuxARM-aarch64-latest.tar.gz（首启需自备离线包才能联网）。
+# 传入 .github/workflows/rootfs-base.yml 产出的 secure y900-arch-base-*.tar.gz；
+# 原始 ALARM 归档只可作为 workflow 的验签输入，不能直接用于安装器。
 ./flash/arch/make-rootfs.sh \
   ~/Y900/private/build/y900-arch-base.tar.gz \
   ./flash/arch/overlay /tmp/y900-fw-overlay /tmp/arch.img 32G
@@ -175,7 +175,7 @@ cd ~/Y900/repos/y900-porting
 
 > **想换用 Debian / Ubuntu / Fedora 等其它发行版 rootfs？** 本项目预编译包仅提供 Arch Linux 格式（`.pkg.tar.zst`）；拉取其它 rootfs 需要自己用本仓库及子仓库源码解决依赖与编译打包，详见 [OTHER-DISTROS.md](OTHER-DISTROS.md)（只提供更换发行版所需的底层对齐指南）。
 
-`make-rootfs.sh` 在 fakeroot 内完成解压、叠加与 `mke2fs -L arch`，校验 `LABEL=arch`、`/etc/y900-arch-root`；root 临时口令 `arch`。写入标记为：
+`make-rootfs.sh` 在 fakeroot 内完成解压、叠加与 `mke2fs -L arch`，校验 `LABEL=arch`、`/etc/y900-arch-root`，并拒绝缺少 secure first-boot 服务或 root 未锁定的 base。首次启动经 ttyGS0 创建本机管理员；镜像没有共享 root 口令。写入标记为：
 
 ```text
 board=lenovo-tb522fu
@@ -239,14 +239,14 @@ $Q --backend usb -l "$L" -s ufs reset system
 
 ### 2.7 首启、串口登录、扩满 userdata
 
-**目的**：确认设备动态找到 `userdata` 并挂载 Arch，拿到 root shell 后把 32 GiB 根扩到整个分区。**不写死 `/dev/sda16`/起始扇区**；用 `PARTNAME=userdata` 查实际设备（8+128、12+256、16+512 等起点/大小可能不同）。
+**目的**：确认设备动态找到 `userdata` 并挂载 Arch，由首启服务安全设置本机管理员后把 32 GiB 根扩到整个分区。**不写死 `/dev/sda16`/起始扇区**；用 `PARTNAME=userdata` 查实际设备（8+128、12+256、16+512 等起点/大小可能不同）。
 
-首次启动约 30 秒内出现 USB gadget `1d6b:0104`，115200 8N1。登录后先改密码：
+首次启动后 USB gadget 提供 ACM `1d6b:0104`，115200 8N1。首启服务通过 ttyGS0 提示创建本机管理员并隐藏输入密码；root 仍锁定。服务完成后可用新账号登录串口：
 
 ```text
-y900-arch login: root
-Password: arch
-[root@y900-arch ~]# passwd
+y900-arch login: <本机管理员名>
+Password: <首启时设置的密码>
+[$USER@y900-arch ~]$ id
 ```
 
 ```bash
@@ -270,35 +270,22 @@ df -hT /                                  # 应显示本机 userdata 大小：51
 
 首启 USB gadget 只提供 ACM 串口（`1d6b:0104`，`/dev/ttyACM0`），**不提供 `usb0` 网卡**。
 
-- **如果使用了 `.github/workflows/rootfs-base.yml` 产出的 `y900-arch-base-*.tar.gz`**：`NetworkManager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 已预装且 `NetworkManager.service` 已启用；因底包刻意剔除了共享 `pacman-key` 私钥，首启后先初始化本机 keyring，再直接连 Wi-Fi：
+- **如果使用了 secure `.github/workflows/rootfs-base.yml` artifact**：`NetworkManager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 已预装并启用。首启服务先初始化本机 keyring；本机账号设置完成后登录串口，直接连 Wi-Fi：
 
 ```bash
-pacman-key --init
-pacman-key --populate archlinuxarm
 nmcli device wifi list
 nmcli device wifi connect "<SSID>" password "<密码>"
 pacman -Syu
 ```
 
-- **如果使用原始 `ArchLinuxARM-aarch64-latest.tar.gz`**：Wi-Fi 固件已装，但用户态 supplicant 需要自行离线放进 rootfs 或装包后才能连网：
+- 原始 `ArchLinuxARM-aarch64-latest.tar.gz` 只用于受验签的 rootfs-base 构建，不是安装器输入。若没有 secure artifact，不要临时恢复共享 root 口令；等 workflow 产物可用后再继续。
+
+首启服务已经创建了唯一的本机管理员（wheel 组）并设置密码；不要再创建第二个固定 UID/用户名账号。该账号可直接用于日常登录和 sudo：
 
 ```bash
-pacman-key --init
-pacman-key --populate archlinuxarm
-pacman -Syu
-pacman -S --needed networkmanager wpa_supplicant iwd wireless-regdb
-systemctl enable --now NetworkManager
-nmcli device wifi list
-nmcli device wifi connect "<SSID>" password "<密码>"
-```
-
-建日常用户（与 greetd/服务门禁兼容，示例用户名 `y900`，自己换成需要的名字）：
-
-```bash
-useradd -m -u 1001 -G wheel,video,render,input,audio -s /bin/bash y900
-# Gaze 密码会话当前按 UID 1001 绑定本地单用户；如 1001 已占用，跳过 Gaze 或改源码重建
-passwd y900
-# 需要 sudo 时编辑 visudo 给 wheel 组；串口仍可用 root 恢复
+id
+sudo -v
+# Gaze 密码会话当前按 UID 1001 绑定单用户；若首启分配的 UID 不是 1001，跳过 Gaze，不要为迎合它改写账号或固定 UID。
 ```
 
 `/etc/pacman.conf` 在 `[core]` 前加公共桌面栈源（全新公共安装只需要这一段）：
@@ -916,7 +903,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 4. **解锁不可逆**。没有公开回锁路径；写回原厂分区只恢复 Android 系统，不恢复数据，也不会把 `unlocked` 变回 `no`。
 5. **AVB 元数据只是保留**。`make-bootimg.sh` 取原厂 `boot_b` 的 `original.avb` 附在 96 MiB 镜像尾部，unlocked/orange 下接受；不是厂商签名。
 6. **userdata 按本机 GPT 写入**。32 GiB ext4 写到自己 GPT 解析出的 `userdata` 起点后，首启动态查找 `PARTNAME=userdata`，核对 `LABEL=arch` 与 `/etc/y900-arch-root` 的 `board=lenovo-tb522fu` / `root=arch` 两行，再 `resize2fs` 扩满；8+128 / 12+256 / 16+512 的起点/大小可能不同，不能照抄 16+512 的 LBA/441GiB。
-7. **首启口令是临时的**。镜像 root 口令 `arch`，登录后立刻 `passwd`；只在串口/控制台可见。
+7. **首启账号为逐机创建**。ttyGS0 首启服务交互创建本机管理员并设置密码；root 锁定，ALARM `alarm` 共享账号已移除。不要使用旧 `root/arch` 口令流程。
 8. **initramfs 与内核版本必须配对**。官方 Release 使用 `portable` root-id：不再绑定某台机器的 `userdata` 起点/大小/PARTUUID，但仍校验 `PARTNAME=userdata`、ext4 标签 `arch`、`/etc/y900-arch-root` 标记与文件系统健康，因此 8+128、12+256 与 16+512 都能直接用同一个 portable `boot_b` 首启/更新。维护者若需要严格绑定某台 rootfs，可用 `Y900_ROOT_ID_FILE`/workflow `root_id` 并设 `Y900_PORTABLE_ROOT_ID=0` 构建（见 BUILD.md）；`check-root` 检查失败会停在维护 shell。
 9. **每次内核更新必须重建/安装 NPU、IRIS、Gaze、AON 模块与 bundle**；vermagic/DT/固件校验不过 NPU 不激活、IRIS 失效或相机模块加载失败。不要把全部模块塞进 initramfs：只提前内建 SMMU 依赖的 `gpucc_sm8750`，其余由 systemd/udev 加载。
 10. **面板保电是 s2idle 的前提**。`panel-novatek-nt36536` 的 `keep_panel_on=1` 持久模块不能丢；`flash/arch/overlay/etc/modprobe.d/tb522fu-panel-retained.conf` 会写入 `options panel_novatek_nt36536 keep_panel_on=1`，换面板模块后也要保留该参数；撤回或换面板模块后，真实挂起会黑屏/掉 PPS。不要在用户会话活跃时热卸显示链或音频模块。

@@ -12,7 +12,7 @@
 # Deliberately EXCLUDES:
 #   - vendor firmware (users generate it locally via make-firmware-overlay.sh)
 #   - board markers (/etc/tb522fu/board, /etc/y900-arch-root)
-#   - a shared pacman-key master key (run pacman-key --init on each tablet)
+#   - a shared pacman-key master key (the first-boot service initializes it locally)
 set -euo pipefail
 
 if [[ -f /etc/tb522fu/board ]]; then
@@ -31,7 +31,7 @@ HOST_GID="${HOST_GID:-1000}"
 [[ -f "$INPUT_ARCHIVE" ]] || { echo "missing input archive: $INPUT_ARCHIVE" >&2; exit 1; }
 mkdir -p "$OUT_DIR"
 
-pkgs=(networkmanager wpa_supplicant iwd wireless-regdb)
+pkgs=(networkmanager wpa_supplicant iwd wireless-regdb sudo)
 if [[ -n "$EXTRA_PACKAGES" ]]; then
   read -r -a extra_arr <<< "$EXTRA_PACKAGES"
   for p in "${extra_arr[@]}"; do
@@ -115,6 +115,52 @@ pacman \
 
 chroot "$ROOTFS" systemctl enable NetworkManager.service
 
+# Strip ALARM's shared demo account and build-host identity. First boot creates
+# one local administrator via the re-openable USB ACM console; root stays locked.
+bash /sanitize-rootfs-base.sh "$ROOTFS"
+install -D -o 0 -g 0 -m 0755 \
+  /firstboot-overlay/usr/local/libexec/y900-rootfs-firstboot \
+  "$ROOTFS/usr/local/libexec/y900-rootfs-firstboot"
+install -D -o 0 -g 0 -m 0644 \
+  /firstboot-overlay/usr/lib/systemd/system/y900-rootfs-firstboot.service \
+  "$ROOTFS/usr/lib/systemd/system/y900-rootfs-firstboot.service"
+install -D -o 0 -g 0 -m 0644 \
+  /firstboot-overlay/usr/lib/systemd/system/serial-getty@ttyGS0.service.d/10-y900-firstboot.conf \
+  "$ROOTFS/usr/lib/systemd/system/serial-getty@ttyGS0.service.d/10-y900-firstboot.conf"
+install -d -o 0 -g 0 "$ROOTFS/etc/systemd/system/multi-user.target.wants"
+ln -sfn /usr/lib/systemd/system/y900-rootfs-firstboot.service \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/y900-rootfs-firstboot.service"
+
+# Generate both locales only on-device during the first-boot account flow.
+locale_gen="$ROOTFS/etc/locale.gen"
+[[ -f $locale_gen && ! -L $locale_gen ]] || { echo 'missing/unsafe /etc/locale.gen' >&2; exit 1; }
+for locale in 'en_US.UTF-8 UTF-8' 'zh_CN.UTF-8 UTF-8'; do
+  if ! grep -qxF "$locale" "$locale_gen"; then
+    escaped=${locale//./\\.}
+    sed -i -E "s/^#[[:space:]]*($escaped)$/\\1/" "$locale_gen"
+    grep -qxF "$locale" "$locale_gen" || printf '%s\n' "$locale" >> "$locale_gen"
+  fi
+done
+printf 'LANG=en_US.UTF-8\n' > "$ROOTFS/etc/locale.conf"
+
+# Install a real root-owned wheel rule for the one local first-boot admin.
+# This build is not under fakeroot: assert the actual mode and parse the target.
+sudoers_dir="$ROOTFS/etc/sudoers.d"
+[[ -d $sudoers_dir && ! -L $sudoers_dir ]] || { echo 'missing/unsafe /etc/sudoers.d' >&2; exit 1; }
+sudoers="$sudoers_dir/10-y900-wheel"
+tmp="$sudoers.y900-new.$$"
+installed="$sudoers.y900-install.$$"
+[[ ! -e $tmp && ! -L $tmp && ! -e $installed && ! -L $installed ]] \
+  || { echo 'sudoers temporary destination already exists' >&2; exit 1; }
+printf '%s\n' '%wheel ALL=(ALL:ALL) ALL' > "$tmp"
+install -o 0 -g 0 -m 0440 -- "$tmp" "$installed"
+rm -f -- "$tmp"
+mv -Tf -- "$installed" "$sudoers"
+[[ $(stat -c '%u:%g:%a' -- "$sudoers") == 0:0:440 ]] \
+  || { echo 'installed sudoers file is not root:root mode 0440' >&2; exit 1; }
+chroot "$ROOTFS" visudo -c -f /etc/sudoers.d/10-y900-wheel >/dev/null \
+  || { echo 'visudo rejected the installed wheel rule' >&2; exit 1; }
+
 pacman --root "$ROOTFS" --dbpath "$ROOTFS/var/lib/pacman" -Q > "$OUT_DIR/$MANIFEST_NAME"
 
 # Sanity-check required packages and paths before repacking.
@@ -127,8 +173,13 @@ for req in \
   "$ROOTFS/usr/lib/systemd/system/NetworkManager.service" \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/NetworkManager.service" \
   "$ROOTFS/usr/bin/pacman" \
+  "$ROOTFS/usr/bin/visudo" \
+  "$ROOTFS/etc/sudoers.d/10-y900-wheel" \
   "$ROOTFS/etc/shadow" \
-  "$ROOTFS/etc/fstab"; do
+  "$ROOTFS/etc/fstab" \
+  "$ROOTFS/usr/local/libexec/y900-rootfs-firstboot" \
+  "$ROOTFS/usr/lib/systemd/system/y900-rootfs-firstboot.service" \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/y900-rootfs-firstboot.service"; do
   [[ -e "$req" || -L "$req" ]] || { echo "missing required path in rootfs: $req" >&2; exit 1; }
 done
 
@@ -136,12 +187,37 @@ for forbidden in \
   "$ROOTFS/etc/tb522fu/board" \
   "$ROOTFS/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu" \
   "$ROOTFS/etc/pacman.d/gnupg/private-keys-v1.d" \
-  "$ROOTFS/.dockerenv"; do
+  "$ROOTFS/.dockerenv" \
+  "$ROOTFS/home/alarm" \
+  "$ROOTFS/root/.ssh" \
+  "$ROOTFS/root/.gnupg" \
+  "$ROOTFS/var/lib/systemd/random-seed" \
+  "$ROOTFS/var/lib/systemd/credential.secret" \
+  "$ROOTFS/var/lib/iwd" \
+  "$ROOTFS/var/lib/bluetooth" \
+  "$ROOTFS/var/lib/NetworkManager"; do
   if [[ -e "$forbidden" || -L "$forbidden" ]]; then
     echo "forbidden path present in rootfs: $forbidden" >&2
     exit 1
   fi
 done
+if grep -qE '^alarm:' "$ROOTFS/etc/passwd" "$ROOTFS/etc/shadow" "$ROOTFS/etc/group" "$ROOTFS/etc/gshadow"; then
+  echo "stock ALARM account remains in rootfs" >&2
+  exit 1
+fi
+if ! grep -qE '^root:!:' "$ROOTFS/etc/shadow"; then
+  echo "root password must remain locked until local first boot" >&2
+  exit 1
+fi
+[[ $(stat -c '%u:%g:%a' "$ROOTFS/etc/sudoers.d/10-y900-wheel") == 0:0:440 ]] \
+  || { echo 'sudoers root:root mode 0440 check failed' >&2; exit 1; }
+if [[ -s $ROOTFS/etc/machine-id ]] ||
+   find "$ROOTFS/home" -mindepth 1 -maxdepth 1 -print -quit | grep -q . ||
+   find "$ROOTFS/etc/NetworkManager/system-connections" -mindepth 1 -print -quit 2>/dev/null | grep -q . ||
+   find "$ROOTFS/etc/wpa_supplicant" -mindepth 1 -print -quit | grep -q .; then
+  echo "per-device identity or connection state remains in rootfs" >&2
+  exit 1
+fi
 
 # Unmount virtual filesystems and verify nothing remains mounted under /rootfs.
 cleanup

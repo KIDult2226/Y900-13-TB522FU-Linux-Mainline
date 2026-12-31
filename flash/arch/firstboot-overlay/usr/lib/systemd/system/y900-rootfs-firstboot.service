@@ -1,0 +1,21 @@
+[Unit]
+Description=Y900 per-device secure first-boot account setup
+Documentation=man:systemd.service(5)
+After=local-fs.target systemd-udev-trigger.service systemd-tmpfiles-setup.service
+Wants=systemd-udev-trigger.service
+Before=network-pre.target NetworkManager.service serial-getty@ttyGS0.service getty@tty1.service greetd.service
+ConditionPathExists=!/var/lib/y900-firstboot/complete
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/y900-rootfs-firstboot
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

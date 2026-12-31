@@ -55,12 +55,19 @@ tar -xzf "$base" -C "$work/merged" --numeric-owner --same-owner
 cp -a --remove-destination "$overlay"/. "$work/merged"/
 if [[ $fw != - ]]; then cp -a --remove-destination "$fw"/. "$work/merged"/; fi
 mkdir -p "$work/merged/usr/lib/modules" "$work/merged/etc"
-# First-boot root password is "arch"; change it right after login.
-hash=$(openssl passwd -6 -salt y900 arch)
-awk -F: -v h="$hash" "BEGIN{OFS=\":\"} \$1==\"root\"{\$2=h} {print}" \
-    "$work/merged/etc/shadow" > "$work/shadow.new"
-chmod 600 "$work/shadow.new"
-mv "$work/shadow.new" "$work/merged/etc/shadow"
+# Require a sanitized base and secure first-boot account service. Never bake a
+# shared root password into the install image.
+firstboot="$work/merged/usr/local/libexec/y900-rootfs-firstboot"
+firstboot_unit="$work/merged/usr/lib/systemd/system/y900-rootfs-firstboot.service"
+firstboot_want="$work/merged/etc/systemd/system/multi-user.target.wants/y900-rootfs-firstboot.service"
+if [[ ! -x $firstboot || ! -f $firstboot_unit ||
+      ! -L $firstboot_want ||
+      $(readlink "$firstboot_want") != /usr/lib/systemd/system/y900-rootfs-firstboot.service ||
+      $(grep -c "^root:" "$work/merged/etc/shadow") != 1 ]] ||
+   ! grep -qE "^root:[!*]+:" "$work/merged/etc/shadow"; then
+    echo "refusing base archive without a locked root and secure first-boot service" >&2
+    exit 1
+fi
 printf "%s\n" "$marker" > "$work/merged/etc/y900-arch-root"
 # Pass the directory directly inside fakeroot so older e2fsprogs (e.g. 1.47.0
 # on Ubuntu 24.04) works without needing mke2fs -d tarball support (1.47.1+).
