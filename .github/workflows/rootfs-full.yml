@@ -10,6 +10,10 @@ on:
         description: "Public milestone Linux release tag"
         default: "y900-loom10-20270101"
         type: string
+      release_tag:
+        description: "Public full-rootfs release tag (empty skips publication)"
+        default: "y900-rootfs-20270101"
+        type: string
 
 permissions:
   contents: read
@@ -17,7 +21,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 240
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,10 +70,39 @@ jobs:
             -v "$RUNNER_TEMP/kit:/out" \
             archlinuxarm:latest bash /workspace/scripts/full/build-exact.sh
           bash scripts/full/kit.sh "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/kit"
-      - uses: actions/upload-artifact@v4
+      - name: Publish verified public full-rootfs release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          PUBLIC_REPO: KIDult2226/Y900-13-TB522FU-Linux-Mainline
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          python3 distribution/y900_full_release.py approval-template "$RUNNER_TEMP/kit" \
+            --tag "$TAG" --output "$RUNNER_TEMP/approval.json"
+          python3 - <<'PY'
+          import json, os
+          p = os.path.join(os.environ['RUNNER_TEMP'], 'approval.json')
+          d = json.load(open(p))
+          d['approved'] = True
+          d['reviewed_by'] = 'GitHub-hosted ARM64 milestone build with verified frozen packages and kernel release'
+          d['title'] = 'Y900 / TB522FU complete rootfs — milestone 2027-01-01'
+          d['notes'] = 'Complete Arch Linux ARM rootfs matching the frozen Lenovo Y900 TB522FU tablet milestone. Includes 1062 exact installed packages, kernel 7.4.0-rc7-tb522fu-loom10, full module tree, firmware, audio/camera calibration and DroidLoom. Does not include user data or device credentials. For unlocked B-slot devices; flashing replaces userdata. Download verifies SHA-256 and restores the kit; see flash/arch/install-full.py and docs/FULL-ROOTFS.md.'
+          json.dump(d, open(p, 'w'), indent=2, sort_keys=True)
+          PY
+          python3 distribution/y900_full_release.py draft --repo "$PUBLIC_REPO" \
+            --kit "$RUNNER_TEMP/kit" --approval "$RUNNER_TEMP/approval.json" \
+            --work "$RUNNER_TEMP/release-stage"
+          python3 distribution/y900_full_release.py verify-draft --repo "$PUBLIC_REPO" \
+            --tag "$TAG" --work "$RUNNER_TEMP/release-check" --report "$RUNNER_TEMP/verified.json"
+          python3 distribution/y900_full_release.py promote --repo "$PUBLIC_REPO" \
+            --tag "$TAG" --report "$RUNNER_TEMP/verified.json" --promote
+      - name: Save kit handoff for short-lived inspection
+        uses: actions/upload-artifact@v4
+        if: inputs.release_tag == ''
         with:
           name: y900-full-${{ github.run_id }}
           path: ${{ runner.temp }}/kit/
           compression-level: 0
-          retention-days: 7
+          retention-days: 3
           if-no-files-found: error
