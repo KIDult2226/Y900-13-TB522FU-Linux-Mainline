@@ -5,7 +5,7 @@
 ## 拿到安装包后
 
 1. 先确认平板的型号、**原厂 2.5.10.076、活动槽 B、已解锁、电量高于 60%**。另存个人数据、原厂分区和校验值，保留可回退的原厂启动文件。解锁会清空数据且目前没有公开回锁路径；写入 `userdata` 将再次覆盖其内容，恢复启动镜像不能找回用户数据。安装器不会替你解锁、切槽、重启进系统或修改 GPT。
-2. 只使用可信构建的完整安装包。用独立可信渠道核对发布者、源码提交和压缩包摘要后解压到一个空目录；包内同源 `SHA256SUMS` 只校验一致性。Linux 主机需要 Python 3.11+、bash、coreutils、e2fsprogs、util-linux、zstd。仅准备镜像留出 20 GiB 以上可用空间。刷写和回读合计建议预留 40 GiB 以上，个人数据备份另计。请使用普通用户准备镜像。
+2. 只使用可信构建的完整安装包。用独立可信渠道核对发布者、源码提交和压缩包摘要后解压到一个空目录；包内同源 `SHA256SUMS` 只校验一致性。Linux 主机需要 Python 3.11+、bash、coreutils、e2fsprogs、util-linux、zstd。仅准备镜像留出 40 GiB 以上可用空间。刷写和回读合计建议预留 40 GiB 以上，个人数据备份另计。请使用普通用户准备镜像。
 3. 当前候选 rootfs 已随构建加入并校验机型级 firmware、SSC runtime/config、31 项实机 factory sensor-calibration records，以及清除已知 OV13B10 serial 字段的 camera EEPROM/OTP 快照；正常 `prepare` 不再需要原厂 `vendor/` 转储。旧版/自定义基础 kit 若仍需从自己的 stock `vendor/` 补注入，才传 `--vendor /path/to/vendor`。相机运行时仍读板上 NVMEM；运行期 gyro 学习表、日志、人脸模板与用户数据不随 rootfs。
 
 在解压后的目录执行下列命令。`verify` 和 `prepare` 不访问 USB，不写平板：
@@ -15,7 +15,7 @@ python3 flash/arch/install-full.py verify
 python3 flash/arch/install-full.py prepare --output "$HOME/y900-new.img"
 ```
 
-`prepare` 展开压缩的 16 GiB ext4，生成新的文件系统 UUID，按清单逐件校验镜像内 firmware，再通过 `e2fsck -fn` 后才创建输出。只有显式提供 `--vendor` 时才会覆盖注入该目录中通过清单校验的文件。输出路径必须尚不存在。成品含机型级固件；若使用 `--vendor`，成品也含该设备来源固件，请不要上传。`boot_b.img` 必须与根镜像使用同一次构建，校验清单包含这两者。
+`prepare` 展开压缩的 32 GiB ext4，生成新的文件系统 UUID，按清单逐件校验镜像内 firmware，再通过 `e2fsck -fn` 后才创建输出。只有显式提供 `--vendor` 时才会覆盖注入该目录中通过清单校验的文件。输出路径必须尚不存在。成品含机型级固件；若使用 `--vendor`，成品也含该设备来源固件，请不要上传。`boot_b.img` 必须与根镜像使用同一次构建，校验清单包含这两者。
 
 **写入前先看 [EDL 前置检查、命令和失败处理](FULL-FLASH.md)**。已有 `prepare` 结果时，把生成的镜像与同包的 `boot_b.img` 传给 `flash-full.py`。也可一次执行 `install-full.py flash --output /path/to/new.img -- ...`，把文档中除 `--root-image` 与 `--boot-image` 外的参数放在 `--` 后；未明确授权写入时只生成镜像和计划。不要把两条路径串起来重复生成同一个输出。首次启动请先接好 [USB ACM 控制台](FULL-FIRSTBOOT.md)，创建自己的管理员并设置密码。没有统一 root 密码。
 

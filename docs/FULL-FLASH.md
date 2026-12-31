@@ -44,7 +44,7 @@ EDL Sahara/USB serial 只能用于选择当前连接的唯一设备，不能自�
 /etc/y900-arch-root      contains board=lenovo-tb522fu and root=arch
 ```
 
-不限制镜像最小容量；16 GiB ext4 镜像可用，设备间随机 UUID 不绑定脚本。
+不限制镜像最小容量；32 GiB ext4 镜像可用，设备间随机 UUID 不绑定脚本。
 
 ## 最终调用接口
 
@@ -83,7 +83,7 @@ python3 flash/arch/flash-full.py \
   --authorize WRITE-TB522FU-USERDATA-AND-BOOT_B
 ```
 
-事务顺序：再读 GPT 并核验与计划一致 → 备份并校验 GPT 两端与 boot_b → 写 userdata → 只读回 16 GiB 镜像对应长度并校验 SHA-256 → 仅在成功后写 boot_b → 只读回 boot 镜像长度并校验 SHA-256。userdata 读回失败时 boot_b 绝不写；任一失败均不重启并保留备份。所有 qdl 子调用显式传同一 serial 和 UFS LUN，patched qdl-rs 会拒绝重复匹配设备。
+事务顺序：再读 GPT 并核验与计划一致 → 备份并校验 GPT 两端与 boot_b → 写 userdata → 只读回 32 GiB 镜像对应长度并校验 SHA-256 → 仅在成功后写 boot_b → 只读回 boot 镜像长度并校验 SHA-256。userdata 读回失败时 boot_b 绝不写；任一失败均不重启并保留备份。所有 qdl 子调用显式传同一 serial 和 UFS LUN，patched qdl-rs 会拒绝重复匹配设备。
 
 ## 离线测试
 
@@ -91,4 +91,4 @@ python3 flash/arch/flash-full.py \
 python3 -m pytest -q tests/full/test_flash.py
 ```
 
-Python mock 测试覆盖只计划、16 GiB root 成功事务次序、只读回镜像长度、写前 GPT 变化、身份/授权错误和 userdata 读回失败门禁。qdl-rs 自带合成 GPT 测试覆盖 reciprocal primary/backup header、CRC、LBA 绑定、usable range 和重叠分区。测试不探测 USB，不读写真实设备，也不使用真实备份。
+Python mock 测试覆盖只计划、32 GiB root 成功事务次序、只读回镜像长度、写前 GPT 变化、身份/授权错误和 userdata 读回失败门禁。qdl-rs 自带合成 GPT 测试覆盖 reciprocal primary/backup header、CRC、LBA 绑定、usable range 和重叠分区。测试不探测 USB，不读写真实设备，也不使用真实备份。
