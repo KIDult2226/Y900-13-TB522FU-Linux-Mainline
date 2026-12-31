@@ -62,7 +62,7 @@ pacman "${db[@]}" -Q > /out/packages.txt
 pacman "${db[@]}" -Q "${targets[@]}" >/dev/null
 ppd_sha=$(sha256sum "/inputs/packages/power-profiles-daemon-0.30-18-aarch64.pkg.tar.zst" | awk '{print $1}')
 # Package archives are no longer needed once libalpm has installed them.
-rm -rf /inputs/packages
+rm -f /inputs/packages/*.pkg.tar.*
 rm -f "$root"/var/lib/pacman/sync/* "$root"/var/lib/pacman/lock
 # Remove any post-install runtime state created by package hooks.
 rm -rf "$root"/var/lib/droidloom "$root"/home/* "$root"/root/.cache
