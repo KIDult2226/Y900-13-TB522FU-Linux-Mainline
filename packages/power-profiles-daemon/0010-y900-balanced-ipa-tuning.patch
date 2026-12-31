@@ -1,0 +1,189 @@
+diff -ruN a/src/ppd-driver-cpufreq.c b/src/ppd-driver-cpufreq.c
+--- a/src/ppd-driver-cpufreq.c	2026-12-31 13:52:39.798492731 +0800
++++ b/src/ppd-driver-cpufreq.c	2026-12-31 13:53:50.799307386 +0800
+@@ -112,6 +112,9 @@
+   "PowerSaverThermalTripMilliC",
+   "BalancedThermalTripMilliC",
+   "PerformanceThermalTripMilliC",
++  "PowerSaverSwitchOnMilliC",
++  "BalancedSwitchOnMilliC",
++  "PerformanceSwitchOnMilliC",
+   "PowerSaverXoThermTripMilliC",
+   "BalancedXoThermTripMilliC",
+   "PerformanceXoThermTripMilliC",
+@@ -191,8 +194,10 @@
+   char *policy_path;
+   char *sustainable_path;
+   char *trip_path;
++  char *switch_on_path;
+   char *orig_policy;
+   char *orig_trip;
++  char *orig_switch_on;
+   gboolean is_ipa;
+   gboolean is_xo;
+   gboolean is_core_cap;
+@@ -275,6 +280,9 @@
+   guint power_saver_thermal_trip_mc;
+   guint balanced_thermal_trip_mc;
+   guint performance_thermal_trip_mc;
++  guint power_saver_switch_on_mc;
++  guint balanced_switch_on_mc;
++  guint performance_switch_on_mc;
+   guint power_saver_xo_trip_mc;
+   guint balanced_xo_trip_mc;
+   guint performance_xo_trip_mc;
+@@ -488,7 +496,7 @@
+   cpufreq->power_saver_sustainable_uw = read_uint (driver, settings,
+                                                    "PowerSaverSustainablePowerUw", 1000000, 1, G_MAXUINT);
+   cpufreq->balanced_sustainable_uw = read_uint (driver, settings,
+-                                                "BalancedSustainablePowerUw", 250000, 1, G_MAXUINT);
++                                                "BalancedSustainablePowerUw", 2000000, 1, G_MAXUINT);
+   cpufreq->performance_sustainable_uw = read_uint (driver, settings,
+                                                    "PerformanceSustainablePowerUw", 1000000, 1, G_MAXUINT);
+   cpufreq->core_cap_sustainable_uw = read_uint (driver, settings,
+@@ -499,6 +507,12 @@
+                                                  "BalancedThermalTripMilliC", 60000, 1000, 150000);
+   cpufreq->performance_thermal_trip_mc = read_uint (driver, settings,
+                                                     "PerformanceThermalTripMilliC", 80000, 1000, 150000);
++  cpufreq->power_saver_switch_on_mc = read_uint (driver, settings,
++                                                 "PowerSaverSwitchOnMilliC", 45000, 1000, 150000);
++  cpufreq->balanced_switch_on_mc = read_uint (driver, settings,
++                                              "BalancedSwitchOnMilliC", 55000, 1000, 150000);
++  cpufreq->performance_switch_on_mc = read_uint (driver, settings,
++                                                 "PerformanceSwitchOnMilliC", 45000, 1000, 150000);
+   cpufreq->power_saver_xo_trip_mc = read_uint (driver, settings,
+                                                "PowerSaverXoThermTripMilliC", 48000, 1000, 120000);
+   cpufreq->balanced_xo_trip_mc = read_uint (driver, settings,
+@@ -808,15 +822,18 @@
+   g_free (zone->policy_path);
+   g_free (zone->sustainable_path);
+   g_free (zone->trip_path);
++  g_free (zone->switch_on_path);
+   g_free (zone->orig_policy);
+   g_free (zone->orig_trip);
++  g_free (zone->orig_switch_on);
+   g_free (zone);
+ }
+ 
+ static char *
+-y900_passive_trip_path (const char *zone_dir)
++y900_passive_trip_path (const char *zone_dir, gboolean first)
+ {
+-  for (gint i = 31; i >= 0; i--) {
++  for (gint n = 0; n < 32; n++) {
++    gint i = first ? n : 31 - n;
+     g_autofree char *type_name = g_strdup_printf ("trip_point_%d_type", i);
+     g_autofree char *temp_name = g_strdup_printf ("trip_point_%d_temp", i);
+     g_autofree char *type_path = g_build_filename (zone_dir, type_name, NULL);
+@@ -870,9 +887,12 @@
+     zone = g_new0 (Y900Zone, 1);
+     zone->dir = g_strdup (dir_path);
+     zone->type = g_strdup (type);
+-    zone->trip_path = y900_passive_trip_path (dir_path);
++    zone->trip_path = y900_passive_trip_path (dir_path, FALSE);
++    zone->switch_on_path = y900_passive_trip_path (dir_path, TRUE);
+     if (zone->trip_path)
+       zone->orig_trip = read_control (zone->trip_path, NULL);
++    if (zone->switch_on_path)
++      zone->orig_switch_on = read_control (zone->switch_on_path, NULL);
+     if (is_ipa || is_core_cap) {
+       zone->policy_path = g_build_filename (dir_path, "policy", NULL);
+       zone->sustainable_path = g_build_filename (dir_path, "sustainable_power", NULL);
+@@ -1160,6 +1180,7 @@
+   Y900Thermal *t = cpufreq->thermal;
+   guint sustainable;
+   guint trip;
++  guint switch_on;
+   guint xo_trip;
+ 
+   if (!t || !t->ipa)
+@@ -1168,16 +1189,19 @@
+   case PPD_PROFILE_POWER_SAVER:
+     sustainable = cpufreq->power_saver_sustainable_uw;
+     trip = cpufreq->power_saver_thermal_trip_mc;
++    switch_on = cpufreq->power_saver_switch_on_mc;
+     xo_trip = cpufreq->power_saver_xo_trip_mc;
+     break;
+   case PPD_PROFILE_BALANCED:
+     sustainable = cpufreq->balanced_sustainable_uw;
+     trip = cpufreq->balanced_thermal_trip_mc;
++    switch_on = cpufreq->balanced_switch_on_mc;
+     xo_trip = cpufreq->balanced_xo_trip_mc;
+     break;
+   case PPD_PROFILE_PERFORMANCE:
+     sustainable = cpufreq->performance_sustainable_uw;
+     trip = cpufreq->performance_thermal_trip_mc;
++    switch_on = cpufreq->performance_switch_on_mc;
+     xo_trip = cpufreq->performance_xo_trip_mc;
+     break;
+   default:
+@@ -1195,6 +1219,12 @@
+       if (!y900_write_if_changed (z->sustainable_path, val, &local_error))
+         goto fail;
+       g_clear_pointer (&val, g_free);
++      if (z->switch_on_path) {
++        val = g_strdup_printf ("%u\n", switch_on);
++        if (!y900_write_if_changed (z->switch_on_path, val, &local_error))
++          goto fail;
++        g_clear_pointer (&val, g_free);
++      }
+       val = g_strdup_printf ("%u\n", trip);
+       if (!y900_write_if_changed (z->trip_path, val, &local_error))
+         goto fail;
+@@ -1239,6 +1269,8 @@
+       y900_write_if_changed (z->policy_path, z->orig_policy, NULL);
+     if (z->orig_trip)
+       y900_write_if_changed (z->trip_path, z->orig_trip, NULL);
++    if (z->orig_switch_on && z->switch_on_path)
++      y900_write_if_changed (z->switch_on_path, z->orig_switch_on, NULL);
+   }
+ }
+ 
+diff -ruN a/tests/integration_test.py b/tests/integration_test.py
+--- a/tests/integration_test.py	2026-12-31 13:52:39.798890715 +0800
++++ b/tests/integration_test.py	2026-12-31 13:53:50.799922185 +0800
+@@ -2406,7 +2406,9 @@
+         self.write_file_contents(os.path.join(tz, "policy"), "step_wise\n")
+         self.write_file_contents(os.path.join(tz, "sustainable_power"), "0\n")
+         self.write_file_contents(os.path.join(tz, "trip_point_0_type"), "passive\n")
+-        self.write_file_contents(os.path.join(tz, "trip_point_0_temp"), "75000\n")
++        self.write_file_contents(os.path.join(tz, "trip_point_0_temp"), "45000\n")
++        self.write_file_contents(os.path.join(tz, "trip_point_1_type"), "passive\n")
++        self.write_file_contents(os.path.join(tz, "trip_point_1_temp"), "60000\n")
+         tz2 = os.path.join(root, "sys/class/thermal/thermal_zone4")
+         os.makedirs(tz2, exist_ok=True)
+         self.write_file_contents(os.path.join(tz2, "type"), "xo-therm\n")
+@@ -2417,7 +2419,9 @@
+         self.assert_file_eventually_contains(os.path.join(gpu_dir, "polling_interval"), "20")
+         self.assert_file_eventually_contains(os.path.join(bw, "threshold_scale_pct"), "100")
+         self.assert_file_eventually_contains(os.path.join(tz, "policy"), "power_allocator")
+-        self.assert_file_eventually_contains(os.path.join(tz, "sustainable_power"), "250")
++        self.assert_file_eventually_contains(os.path.join(tz, "sustainable_power"), "2000")
++        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_0_temp"), "55000")
++        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_1_temp"), "60000")
+         self.assert_file_eventually_contains(os.path.join(tz2, "trip_point_0_temp"), "55000")
+ 
+         self.set_dbus_property("ActiveProfile", GLib.Variant.new_string("power-saver"))
+@@ -2428,16 +2432,21 @@
+         self.assert_file_eventually_contains(os.path.join(bw, "zone1_thres_count"), "24")
+         self.assert_file_eventually_contains(os.path.join(bw, "sample_ms"), "8")
+         self.assert_file_eventually_contains(os.path.join(tz, "sustainable_power"), "1000")
++        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_0_temp"), "45000")
++        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_1_temp"), "65000")
+         self.assert_file_eventually_contains(os.path.join(tz2, "trip_point_0_temp"), "48000")
+ 
+         self.set_dbus_property("ActiveProfile", GLib.Variant.new_string("performance"))
+         self.assert_file_eventually_contains(os.path.join(tz, "sustainable_power"), "1000")
++        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_0_temp"), "45000")
++        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_1_temp"), "80000")
+         self.assert_file_eventually_contains(os.path.join(tz2, "trip_point_0_temp"), "75000")
+ 
+         self.set_dbus_property("ActiveProfile", GLib.Variant.new_string("balanced"))
+         self.stop_daemon()
+         self.assert_file_eventually_contains(os.path.join(tz, "policy"), "step_wise")
+-        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_0_temp"), "75000")
++        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_0_temp"), "45000")
++        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_1_temp"), "60000")
+         self.assert_file_eventually_contains(os.path.join(tz2, "trip_point_0_temp"), "52000")
+ 
+     def test_y900_parking_cgroup_and_cpu_online(self):

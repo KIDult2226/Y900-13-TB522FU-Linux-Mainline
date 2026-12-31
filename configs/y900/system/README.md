@@ -15,7 +15,7 @@
 - `etc/modprobe.d/{90-y900-cam-icp.conf,tb522fu-panel-retained.conf,v4l2loopback.conf}`：IPE、面板保电（`keep_panel_on=1`）和 v4l2loopback 参数。
 - `etc/udev/rules.d/90-tb522fu-stylus-notify.rules`、`usr/local/libexec/tb522fu-stylus-notify`、`usr/local/bin/pen-charge-status`：磁吸手写笔插拔与充电通知，直接读 `/sys/class/power_supply/tb522fu_stylus` 与模块参数。
 - `usr/local/libexec/y900-zram-setup`、`etc/systemd/system/zram-swap.service`、`etc/sysctl.d/90-y900-zram.conf`：按 `MemTotal` 自适应设置 ZRAM（50%，1 GiB–8 GiB）和 `vm.min_free_kbytes`（32 MiB–64 MiB），8+128、12+256、16+512 通用。以上脚本与 unit 均由公开包 `y900-porting-services 1.0.0-26` 安装（升级时自动清掉旧 `61-y900-nvt-pen.hwdb`）。
-- `etc/power-profiles-daemon.conf.d/90-y900-power.conf.example`：PPD 0.30-15 实机参数示例（放 `/etc/power-profiles-daemon.conf.d/90-y900-power.conf` 后重启 `power-profiles-daemon`）。包源码在 `packages/power-profiles-daemon/`，预编译包在公开 `y900-device-support-20261230` release。
+- `etc/power-profiles-daemon.conf.d/90-y900-power.conf.example`：Y900 PPD ≥ 0.30-16 的参考配置（均衡档 2 W、55°C 启动、60°C 目标）。优先使用包内配置。旧版 0.30-15 不支持新启动阈值。
 - `etc/greetd/config.toml.example`、`etc/greetd/niri/{config.kdl,dms.kdl}`、`etc/greetd/niri_overrides.kdl`：Dux greeter 配置；配合公开包 `dux-greeter-git`（或上游 `dux-greeter`）和 [REPRODUCE.md 2.8.1](../../../docs/REPRODUCE.md) 安装。
 - `etc/systemd/system/greetd.service.d/{80-tb522fu-upower,85-tb522fu-drm,90-y900-handoff}.conf`：greeter 等待 UPower 与 MSM DRM，并在启动前校验 handoff（需配套 `usr/local/lib/y900-handoff/guard` 和 `etc/pacman.d/hooks/95-y900-handoff.hook`）。
 - `etc/systemd/system/y900-greeter-access.{service,path}`、`usr/local/libexec/y900-greeter-access`、`50-profile-bursts.conf`：Dux 原子保存配置后恢复 `greeter` 的只读 ACL，把 unit 里的 `USER` 改成实际用户名。

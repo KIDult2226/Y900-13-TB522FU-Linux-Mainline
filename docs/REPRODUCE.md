@@ -443,10 +443,8 @@ sudo systemctl enable --now y900-bypass-bar.socket 2>/dev/null || true
 sudo install -Dm755 configs/y900/system/usr/local/libexec/y900-zram-setup /usr/local/libexec/y900-zram-setup
 sudo install -Dm644 configs/y900/system/etc/systemd/system/zram-swap.service /etc/systemd/system/zram-swap.service
 sudo install -Dm644 configs/y900/system/etc/sysctl.d/90-y900-zram.conf /etc/sysctl.d/90-y900-zram.conf
-# Y900 PPD 0.30-15 配置（power-profiles-daemon 0.30-15 已随公开 y900-device-support-20261230 发布，2.9.0 安装后写入）
-if pacman -Q power-profiles-daemon >/dev/null 2>&1; then
-  sudo install -Dm644 configs/y900/system/etc/power-profiles-daemon.conf.d/90-y900-power.conf.example /etc/power-profiles-daemon.conf.d/90-y900-power.conf
-  sudo systemctl restart power-profiles-daemon
+# 以 Y900 PPD ≥ 0.30-16 自带的配置为准，不覆盖已有设置；旧版不支持新版示例中的启动阈值。
+if pacman -Qo /etc/power-profiles-daemon.conf.d/90-y900-power.conf 2>/dev/null | grep -q power-profiles-daemon; then
   powerprofilesctl list   # 三档应显示 CpuDriver: cpufreq / PlatformDriver: y900-adreno
 fi
 sudo systemctl daemon-reload

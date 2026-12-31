@@ -1,6 +1,6 @@
 # power-profiles-daemon (Y900 / TB522FU)
 
-Local aarch64 recipe for `power-profiles-daemon 0.30-15` with the SCMI cpufreq
+Local aarch64 recipe for `power-profiles-daemon 0.30-16` with the SCMI cpufreq
 caps/governor support, TB522FU Adreno limits, balanced/power-saver thermal
 control, profile schedutil/GPU/bwmon/cgroup/IPA tuning, optional sched_ext mode
 file, and disabled-by-default interactive boost.
@@ -33,5 +33,17 @@ Y900 calibration (cpuss ~59C, hotspot ~74C with 8 busy cores) and puts the
 target trips and CoreCapSustainablePowerUw=300000 as their hard cap.
 Adjust the path to the `y900-porting` checkout.
 
-Status: `0.30-15` is installed on the frozen Y900 board (with `/etc/power-profiles-daemon.conf.d/90-y900-power.conf` matching `90-y900-power.conf.example`) and published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230). It contains the pkgrel-14 core-zone fix and calibrated balanced `sustainable_power` default (250 mW).
-Do not replace it with the stock `power-profiles-daemon` package unless you intentionally drop the Y900 cpufreq/thermal/boost patches; install it directly from the public release (never build on Y900).
+pkgrel 16 raises the balanced IPA switch-on trip to 55 C (normal idle SoC
+temperature is ~48-50 C, so the old 45 C switch-on kept the CPU throttled at
+minimum frequencies even while idle) and raises the balanced sustainable power
+budget from 250 mW to 2000 mW, while keeping the 60 C target, 16 core-zone
+80/85 C hard caps and GPU/step_wise limits. The package now ships
+/etc/power-profiles-daemon.conf.d/90-y900-power.conf as an owned file; the
+package upgrade adopts the unowned board config via safe_pacman_install.py.
+
+Release history: `0.30-15` was published in `y900-device-support-20261230` with balanced 250 mW / 45 C switch-on and is superseded by 0.30-16. Status: `0.30-16`; host build and Y900 board installation verified (balanced IPA 2 W, 55 C switch-on, 60 C target). Upgrades from 0.30-15 without a reboot may retain a stale cpufreq cooling cur_state; reboot once or reset cooling_device0/1 cur_state=0 if throttling persists.
+Do not replace it with the stock
+`power-profiles-daemon` package unless you intentionally drop the Y900
+cpufreq/thermal/boost patches; keep `IgnorePkg` in `/etc/pacman.d/tb522fu.conf`
+as documented in `docs/REPRODUCE.md` when using an upstream repo that ships the
+same package name (or prefer `[y900-local]` priority).

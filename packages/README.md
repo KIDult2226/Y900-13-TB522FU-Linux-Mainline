@@ -11,7 +11,7 @@
 | `y900-ipe-3a/` | Qualcomm IPE 常驻预览与全分辨率 still（`0.3.8-1`：动态预览 `VBLANK`、拍照长曝光降增益、高 ISO IQ、`P2_TUNING=1`/`EEPROM=1` 默认开启、opt-in `DYN_ANR142=0`、`TF241=0`、`STOCK_3A=0`）；安装后启用 Mode1，`disable-preview` 回退 FD 并记住 opt-out | `y900-ipe-3a-0.3.8-1-aarch64.pkg.tar.zst` |
 | `dux-camera/` | Dux 原生相机、异步 broker、Iris 录像、qcom-jenc 拍照；源码已公开于 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e`）；r47 增加 Meishe NV21 4 字节对齐防御（参考机已装并实拍验证） | `dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst` |
 | `braun/` | TB522FU 相机管线服务（GPU demosaic/降噪/对焦/多帧；附 `tb522fu-braun-r26.tar.gz`） | `braun-2026.12.25.r26-1-aarch64.pkg.tar.zst` |
-| `power-profiles-daemon/` | Y900 SCMI cpufreq、Adreno/thermal 与 IPA 三档调校（`0.30-15`：balanced 250 mW，16 个单核热区走 `power_allocator` 80/85°C、`CoreCapSustainablePowerUw=300000`） | `power-profiles-daemon-0.30-15-aarch64.pkg.tar.zst` |
+| `power-profiles-daemon/` | Y900 SCMI cpufreq、Adreno/thermal 与 IPA 三档调校（`0.30-16`：balanced 2 W、55°C 启动/60°C 目标、16 个单核热区 80/85°C `power_allocator`、`CoreCapSustainablePowerUw=300000`） | `power-profiles-daemon-0.30-16-aarch64.pkg.tar.zst` |
 | `y900-dolby-dap/` | 原厂 Dolby DAP3 用户态桥接（`1.0.0-7`：10 个动态 profile/方向文件 + 3 个 legacy alias 共 13 份、`loud` 后处理链、空闲 SIGHUP 热切、PipeWire `pregain` 同步；源码在 [`audio/dolby-dap/`](../audio/dolby-dap/README.md)） | `y900-dolby-dap-1.0.0-7-aarch64.pkg.tar.zst` |
 | `y900-audio-firmware/` | SKTune bc25 全 companion 音频拓扑（28,280 B，`8efa4d5a…`）与 `aw88461_acf.bin`；源文件在 [`audio/firmware/`](../audio/firmware/README.md) | `y900-audio-firmware-1.0.0-10-aarch64.pkg.tar.zst` |
 | `v4l2loopback-y900/` | Y900 sysfs/WeMeet 修补 `v4l2loopback 0.15.4`（`manual`，`this_module=0x500`，绑定 `7.4.0-rc7-tb522fu-loom10` #190 ABI；换内核须同树重建） | `v4l2loopback-y900-0.15.4-4-aarch64.pkg.tar.zst` |

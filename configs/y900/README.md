@@ -95,6 +95,6 @@ sudo install -Dm644 configs/y900/system/etc/greetd/niri_overrides.kdl /etc/greet
 - `system/etc/sysctl.d/90-y900-sched.conf`：`kernel.sched_util_clamp_min_rt_default=0`。
 - `system/etc/systemd/user/{niri,dms}.service.d/90-y900-foreground-latency.conf`：前台 `TimerSlackNSec=1` 与 uclamp 触发。
 - `system/etc/systemd/system/y900-{irq-affinity,lpm-bias,uclamp-apply}.service`、`y900-uclamp-trigger.path`、`system/etc/udev/rules.d/90-y900-irq-affinity.rules` 和 `system/etc/y900-power-tuning.conf`。
-- `system/etc/power-profiles-daemon.conf.d/90-y900-power.conf.example`：Y900 PPD 0.30-15 实机参数示例（`balanced` 250 mW、`performance` 1.0 W / 80 °C、`CoreCapSustainablePowerUw=300000`、`ScxLavd=false`）。
+- `system/etc/power-profiles-daemon.conf.d/90-y900-power.conf.example`：Y900 PPD ≥ 0.30-16 参考配置（均衡档 2 W、55°C 启动、60°C 目标，`CoreCapSustainablePowerUw=300000`、`ScxLavd=false`）。优先使用包内自带配置；旧版 0.30-15 不支持新启动阈值。
 
 AON 注视还需内核 `tb522fu_aon_cam.ko`（随 `linux` release companion 分发）与 `dux-lenovo-extras` 里的 `tb522fu-gaze-awake`；在插件设置页打开，或执行 `lenovo-extras-ctl attention apply 1 3`。

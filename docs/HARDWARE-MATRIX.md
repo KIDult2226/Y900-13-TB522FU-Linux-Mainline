@@ -109,8 +109,8 @@
 | SN3 | 实际步数 | 在机 | ⏳ | 等待 | 已有计数接口，静止 0；尚未做实走测试。 | 补实走、静止对照。 | CP78 |
 | SN4 | 机身音量键随横竖屏换向 | 在机 | ✅ | — | 四向短/长按已验，外接键盘不反转。 | 改输入路径后复验。 | CP205 |
 | PF1 | niri 内存长稳 | 在机 | 🟡 | P2 | 同一进程 41.5 分钟两段空桌面 PSS `176613→175470 KiB`；旧 Mesa 27 devel（2026-12-13）及 `26.3.2` 受 A8xx autotune fence 堆泄漏影响（`ISSUE-4`），参考机已装 `mesa 1:26.3.3-1`。 | 注销/重启后在 `mesa 1:26.3.3-1` 下补持续亮屏交互长稳复验。 | CP158; CP662 |
-| PF2 | 异构容量和能效调度 | 在机 | 🟡 | P2 | `#190` 实载 TEO、RT clamp、EM、PPD `0.30-15` IPA；`scx-scheds-y900 1.1.5-2` 无 ordering cycle（默认仍 EEVDF）；保留原厂 1792/1894 capacity 权重。 | 后续补 EAS 选核与功耗对照。 | CP623; CP626; CP653 |
-| PF3 | 平衡档 SoC 热点温控 | 在机 | 🟡 | P1 | 撤回与 ADSP 冲突的 `xo-therm` ADC 方案后，`#190` + `PPD 0.30-15`（balanced 250 mW、16 单核 80/85 °C `power_allocator`、GPU EM）8 核满载 balanced `59.1/58.1 °C`（hot `73.6 °C`），performance hot max `84.9 °C`，glmark 150 s GPU max `73.8 °C`（消除旧 102–105 °C）。 | 补跨启动与充电长烤稳态对比。 | CP622; CP653 |
+| PF2 | 异构容量和能效调度 | 在机 | 🟡 | P2 | `#190` 实载 TEO、RT clamp、EM、PPD `0.30-16` IPA（balanced 2 W、55°C 启动/60°C 目标）；`scx-scheds-y900 1.1.5-2` 无 ordering cycle（默认仍 EEVDF）；保留原厂 1792/1894 capacity 权重。 | 后续补 EAS 选核与功耗对照。 | CP623; CP626; CP653 |
+| PF3 | 平衡档 SoC 热点温控 | 在机 | 🟡 | P1 | 撤回与 ADSP 冲突的 `xo-therm` ADC 方案后，`#190` + PPD `0.30-16`（balanced 2 W、55°C 启动/60°C 目标、16 单核 80/85°C `power_allocator`、GPU EM）。旧 `0.30-15` 的 250 mW/45°C 启动在常态 48–50°C 会持续限频，已弃用；`0.30-15` 历史 8 核满载 balanced `59.1/58.1°C`（hot `73.6°C`）、performance hot max `84.9°C`、glmark 150s GPU max `73.8°C`（消除旧 102–105°C）保留为校准记录。 | 补跨启动与充电长烤稳态对比。 | CP622; CP653 |
 | IRQ1 | GPU SMMU 中断表 0292 | 在机 | ✅ | — | GPUCC 前整表修正，GIC 706/710/711 分组正常，GLES 通过。 | 变更内核/时钟顺序后重验。 | CP180 |
 | IRQ2 | SoundWire 核心触发类型 0280 | 在机 | ✅ | — | GIC 187/793 Edge、817 Level，六路与双麦释放后总线休眠。 | 不代表深睡/起录/保护。 | CP179 |
 | DSI1 | 双 DSI 首次上电：PLL 路由上游备查 | 在机 | ⏸️ | P2 | 上游 Y700 Gen4 修复首次启用 PHY 有背光无图像；非 Y900 实测。 | 更新显示内核时对照 `lumag/msm ad98aa1f1119`。 | CP106 |
