@@ -1,0 +1,72 @@
+diff -ruN a/src/ppd-driver-cpufreq.c b/src/ppd-driver-cpufreq.c
+--- a/src/ppd-driver-cpufreq.c	2026-12-31 13:53:50.799307386 +0800
++++ b/src/ppd-driver-cpufreq.c	2026-12-31 14:54:06.649504307 +0800
+@@ -498,7 +498,7 @@
+   cpufreq->balanced_sustainable_uw = read_uint (driver, settings,
+                                                 "BalancedSustainablePowerUw", 2000000, 1, G_MAXUINT);
+   cpufreq->performance_sustainable_uw = read_uint (driver, settings,
+-                                                   "PerformanceSustainablePowerUw", 1000000, 1, G_MAXUINT);
++                                                   "PerformanceSustainablePowerUw", 5000000, 1, G_MAXUINT);
+   cpufreq->core_cap_sustainable_uw = read_uint (driver, settings,
+                                                 "CoreCapSustainablePowerUw", 300000, 1, G_MAXUINT);
+   cpufreq->power_saver_thermal_trip_mc = read_uint (driver, settings,
+@@ -512,7 +512,7 @@
+   cpufreq->balanced_switch_on_mc = read_uint (driver, settings,
+                                               "BalancedSwitchOnMilliC", 55000, 1000, 150000);
+   cpufreq->performance_switch_on_mc = read_uint (driver, settings,
+-                                                 "PerformanceSwitchOnMilliC", 45000, 1000, 150000);
++                                                 "PerformanceSwitchOnMilliC", 65000, 1000, 150000);
+   cpufreq->power_saver_xo_trip_mc = read_uint (driver, settings,
+                                                "PowerSaverXoThermTripMilliC", 48000, 1000, 120000);
+   cpufreq->balanced_xo_trip_mc = read_uint (driver, settings,
+@@ -973,6 +973,25 @@
+   return bwmons;
+ }
+ 
++static guint
++y900_gpu_available_max (void)
++{
++  g_autofree char *path = ppd_utils_get_sysfs_path ("/sys/class/devfreq/3d00000.gpu/available_frequencies");
++  g_autofree char *text = NULL;
++  guint max_hz = 0;
++
++  if (!path || !g_file_get_contents (path, &text, NULL, NULL))
++    return 0;
++  g_auto(GStrv) tokens = g_strsplit_set (text, " \t\r\n", -1);
++  for (guint i = 0; tokens && tokens[i]; i++) {
++    guint64 hz = 0;
++    if (g_ascii_string_to_unsigned (tokens[i], 10, 1, G_MAXUINT, &hz, NULL) &&
++        hz > max_hz)
++      max_hz = (guint) hz;
++  }
++  return max_hz;
++}
++
+ static Y900Thermal *
+ y900_probe_thermal (PpdDriverCpufreq *cpufreq)
+ {
+@@ -1018,8 +1037,9 @@
+   gpu = ppd_utils_get_sysfs_path ("/sys/class/devfreq/3d00000.gpu/max_freq");
+   max = read_control (gpu, NULL);
+   if (max && g_ascii_string_to_unsigned (max, 10, 1, G_MAXUINT, &hz, NULL)) {
++    guint avail_max = y900_gpu_available_max ();
+     t->gpu_path = g_steal_pointer (&gpu);
+-    t->gpu_max = hz;
++    t->gpu_max = avail_max > hz ? avail_max : hz;
+   }
+   g_message ("Y900 thermal: mode=%s ipa_zones=%u xo_zones=%u sensors=%u bwmons=%u GPU ceiling %u Hz",
+              t->ipa ? "ipa" : "ladder", ipa_zones, xo_zones, t->sensors->len,
+diff -ruN a/tests/integration_test.py b/tests/integration_test.py
+--- a/tests/integration_test.py	2026-12-31 13:53:50.799922185 +0800
++++ b/tests/integration_test.py	2026-12-31 14:50:39.443172998 +0800
+@@ -2437,8 +2437,8 @@
+         self.assert_file_eventually_contains(os.path.join(tz2, "trip_point_0_temp"), "48000")
+ 
+         self.set_dbus_property("ActiveProfile", GLib.Variant.new_string("performance"))
+-        self.assert_file_eventually_contains(os.path.join(tz, "sustainable_power"), "1000")
+-        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_0_temp"), "45000")
++        self.assert_file_eventually_contains(os.path.join(tz, "sustainable_power"), "5000")
++        self.assert_file_eventually_contains(os.path.join(tz, "trip_point_0_temp"), "65000")
+         self.assert_file_eventually_contains(os.path.join(tz, "trip_point_1_temp"), "80000")
+         self.assert_file_eventually_contains(os.path.join(tz2, "trip_point_0_temp"), "75000")
+ 

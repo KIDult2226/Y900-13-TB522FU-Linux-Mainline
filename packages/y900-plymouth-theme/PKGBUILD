@@ -1,7 +1,7 @@
 # Maintainer: KIDult2226
 # Y900 Connect-Arch Plymouth theme (3840x2560, DeviceScale=2) with original Lenovo banner.
 pkgname=y900-plymouth-theme
-pkgver=1.0.2
+pkgver=1.4.0
 pkgrel=1
 pkgdesc='Connect-Arch Plymouth boot theme adapted to Y900 3840x2560 with original Lenovo red/white banner'
 arch=('aarch64')
@@ -11,7 +11,7 @@ depends=('plymouth' 'python')
 install=y900-plymouth-theme.install
 options=('!strip' '!debug')
 source=('connect-arch-y900.tar.zst')
-sha256sums=('b9b651ff4fc05c5618c35f44a8b1abda3994cac1c15d40d4bfadc38d7900af20')
+sha256sums=('f6e852328228c5db64b0d640a1406937aedd2778ad1f7ff1da7d10fb9405de26')
 
 package() {
   install -d "$pkgdir"

@@ -1,0 +1,21 @@
+diff -ruN a/src/ppd-driver-cpufreq.c b/src/ppd-driver-cpufreq.c
+--- a/src/ppd-driver-cpufreq.c	2026-12-31 14:54:06.649504307 +0800
++++ b/src/ppd-driver-cpufreq.c	2026-12-31 15:05:37.762103504 +0800
+@@ -1608,6 +1608,8 @@
+       return Y900_DEFAULT_BAL_RATE_LIMIT_US;
+     return cpufreq->balanced_rate_limit_us;
+   case PPD_PROFILE_PERFORMANCE:
++    if (cpufreq->thermal != NULL)
++      return Y900_DEFAULT_BAL_RATE_LIMIT_US;
+     return 0;
+   }
+ 
+@@ -1625,7 +1627,7 @@
+                     GError           **error)
+ {
+   const guint percent = profile_to_percent (cpufreq, profile);
+-  const char *governor = profile == PPD_PROFILE_PERFORMANCE ? "performance" : "schedutil";
++  const char *governor = (profile == PPD_PROFILE_PERFORMANCE && cpufreq->thermal == NULL) ? "performance" : "schedutil";
+   const guint64 rate_limit_override = profile_to_rate_limit_us (cpufreq, profile);
+   g_autoptr(GPtrArray) dirs = NULL;
+   g_autoptr(GError) first_error = NULL;

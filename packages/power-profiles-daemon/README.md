@@ -1,6 +1,6 @@
 # power-profiles-daemon (Y900 / TB522FU)
 
-Local aarch64 recipe for `power-profiles-daemon 0.30-16` with the SCMI cpufreq
+Local aarch64 recipe for `power-profiles-daemon 0.30-18` with the SCMI cpufreq
 caps/governor support, TB522FU Adreno limits, balanced/power-saver thermal
 control, profile schedutil/GPU/bwmon/cgroup/IPA tuning, optional sched_ext mode
 file, and disabled-by-default interactive boost.
@@ -41,7 +41,7 @@ budget from 250 mW to 2000 mW, while keeping the 60 C target, 16 core-zone
 /etc/power-profiles-daemon.conf.d/90-y900-power.conf as an owned file; the
 package upgrade adopts the unowned board config via safe_pacman_install.py.
 
-Release history: `0.30-15` was published in `y900-device-support-20261230` with balanced 250 mW / 45 C switch-on and is superseded by 0.30-16. Status: `0.30-16`; host build and Y900 board installation verified (balanced IPA 2 W, 55 C switch-on, 60 C target). Upgrades from 0.30-15 without a reboot may retain a stale cpufreq cooling cur_state; reboot once or reset cooling_device0/1 cur_state=0 if throttling persists.
+pkgrel 17 raises the performance profile IPA budget to 5000 mW with a 65 C switch-on trip (80 C target, 16-core 80/85 C hard caps unchanged), and reads the GPU maximum from available_frequencies so a previous thermal/profile cap cannot lock the performance GPU ceiling. pkgrel 18 uses schedutil (max 100%, 100 us rate limit) for the Y900 performance profile instead of pinning every core to the maximum frequency; keeps the 5 W IPA budget, 65 C switch-on / 80 C target and full CPU/GPU ceilings. Status: `0.30-18`; built and board-verified.
 Do not replace it with the stock
 `power-profiles-daemon` package unless you intentionally drop the Y900
 cpufreq/thermal/boost patches; keep `IgnorePkg` in `/etc/pacman.d/tb522fu.conf`

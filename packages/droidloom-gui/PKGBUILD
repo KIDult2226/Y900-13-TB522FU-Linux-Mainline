@@ -1,19 +1,28 @@
 # Maintainer: KIDult2226
-# Repackage upstream Droidloom's host management window for [y900-local].
+# Fork-built Droidloom host management window for [y900-local].
+# Built from KIDult2226/droidloom y900/rebase-v75 (gui/) for release 0.1.0-75,
+# including the fail-fast Vulkan ICD check (commit fa101c9). The package payload
+# is hosted on the private build-inputs release so the GH-hosted builder only
+# repacks the verified fork artifact and never compiles on Y900.
 pkgname=droidloom-gui
 pkgver=0.1.0
-pkgrel=71
+pkgrel=75
 pkgdesc="Droidloom's window: whether Android runs, its apps, and how each runs"
 arch=('aarch64')
-url='https://github.com/denialwm/droidloom'
+url='https://github.com/KIDult2226/droidloom'
 license=('GPL-3.0-or-later')
 depends=('glibc' 'gcc-libs' 'wayland' 'libxkbcommon' 'fontconfig' 'vulkan-icd-loader')
+optdepends=('vulkan-radeon: AMD Vulkan ICD'
+  'vulkan-intel: Intel Vulkan ICD'
+  'vulkan-nouveau: Nouveau Vulkan ICD'
+  'nvidia-utils: NVIDIA Vulkan ICD'
+  'vulkan-swrast: software Vulkan ICD')
 options=('!strip' '!debug' '!lto' '!purge')
-source=("droidloom-gui.tar.zst::https://github.com/denialwm/droidloom/releases/download/packages/${pkgname}-${pkgver}-${pkgrel}-aarch64.pkg.tar.zst")
-noextract=('droidloom-gui.tar.zst')
-sha256sums=('95a0c33cce54269606f3fbb7eea1585f9e924e57113ce766987c1cdc0de6fa04')
+source=('droidloom-gui-0.1.0-75-aarch64.pkg.tar.zst')
+noextract=('droidloom-gui-0.1.0-75-aarch64.pkg.tar.zst')
+sha256sums=('f19b5b0a0308cbf31306fbc877a993ee1593387d7e85df24d5bf5c053bb68aaf')
 
 package() {
   install -d "$pkgdir"
-  bsdtar -xf "$srcdir/droidloom-gui.tar.zst" -C "$pkgdir" usr
+  bsdtar -xf "$srcdir/droidloom-gui-0.1.0-75-aarch64.pkg.tar.zst" -C "$pkgdir" usr
 }

@@ -1,5 +1,12 @@
-# `droidloom-gui`
+# droidloom-gui
 
-重新打包自上游 DroidLoom `0.1.0-71` release，方便没有配置上游 `[droidloom]` pacman 源的 Y900 直接安装管理窗口；预编译包已随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 分发。
+Repackaged fork build of Droidloom's host management window (0.1.0-75) for
+`[y900-local]`. The payload is built from `KIDult2226/droidloom`
+`y900/rebase-v75` (`gui/`) with the GPUI dependencies pinned by
+`gui/SOURCE_LOCK.json`, then hosted as a verified artifact on the private
+`build-inputs` release; the GitHub-hosted builder only repacks it.
 
-功能包含启停/重启 Android、运行状态、窗口尺寸与游戏驱动控制、应用列表和单应用设置页。参考机当前已实装 `droidloom-gui 0.1.0-71` 与 `droidloom-runtime 0.1.0-69`。
+Includes the Vulkan ICD startup check: without a working GPU Vulkan ICD the
+window exits with a clear error instead of silently falling back to GPUI's
+broken OpenGL renderer. Runtime package metadata also lists the common Arch
+Vulkan ICD packages as optional dependencies.
