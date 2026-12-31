@@ -41,6 +41,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libarchive-tools zstd e2fsprogs python3-pytest fakeroot
           fakeroot /usr/bin/python3 -m pytest -q tests/full
+      - name: Free unused runner disk
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
+            /usr/local/share/boost /usr/local/.ghcup /opt/az /opt/microsoft \
+            /usr/local/share/chromium /usr/local/share/powershell /opt/google \
+            /var/lib/apt/lists/* /usr/local/lib/node_modules 2>/dev/null || true
+          df -h /
       - id: alarm
         uses: ./.github/actions/archlinuxarm
       - name: Stage frozen packages and matched kernel
@@ -56,7 +64,9 @@ jobs:
           (cd "$RUNNER_TEMP/packages-archive" && sha256sum -c packages.sha256)
           cat "$RUNNER_TEMP/packages-archive"/packages.tar.part* > "$RUNNER_TEMP/packages.tar"
           tar -xf "$RUNNER_TEMP/packages.tar" -C "$RUNNER_TEMP/inputs"
+          rm -rf "$RUNNER_TEMP/packages.tar" "$RUNNER_TEMP/packages-archive"
           test -s "$RUNNER_TEMP/inputs/packages/packages.txt"
+          df -h /
           python3 scripts/full/stage_kernel.py --repo KIDult2226/linux \
             --kernel-tag "$KERNEL_TAG" --output "$RUNNER_TEMP/inputs/kernel" \
             --allow-build-identity
@@ -66,7 +76,7 @@ jobs:
           docker run --rm --privileged \
             -e GITHUB_SHA="$GITHUB_SHA" \
             -v "$GITHUB_WORKSPACE:/workspace:ro" \
-            -v "$RUNNER_TEMP/inputs:/inputs:ro" \
+            -v "$RUNNER_TEMP/inputs:/inputs" \
             -v "$RUNNER_TEMP/kit:/out" \
             archlinuxarm:latest bash /workspace/scripts/full/build-exact.sh
           bash scripts/full/kit.sh "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/kit"

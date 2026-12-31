@@ -60,6 +60,9 @@ pacman "${db[@]}" --config /stage/build.conf --gpgdir /etc/pacman.d/gnupg \
     -Sy --noconfirm --needed "${targets[@]}"
 pacman "${db[@]}" -Q > /out/packages.txt
 pacman "${db[@]}" -Q "${targets[@]}" >/dev/null
+ppd_sha=$(sha256sum "/inputs/packages/power-profiles-daemon-0.30-18-aarch64.pkg.tar.zst" | awk '{print $1}')
+# Package archives are no longer needed once libalpm has installed them.
+rm -rf /inputs/packages
 rm -f "$root"/var/lib/pacman/sync/* "$root"/var/lib/pacman/lock
 # Remove any post-install runtime state created by package hooks.
 rm -rf "$root"/var/lib/droidloom "$root"/home/* "$root"/root/.cache
@@ -104,7 +107,6 @@ systemctl --root="$root" disable sshd.service sshd.socket 2>/dev/null || :
 python3 scripts/full/power.py "$root"
 # Milestone metadata for the installer kit and package archive.
 ppd_ver=$(pacman "${db[@]}" -Q power-profiles-daemon | awk '{print $2}')
-ppd_sha=$(sha256sum "/inputs/packages/power-profiles-daemon-0.30-18-aarch64.pkg.tar.zst" | awk '{print $1}')
 printf '{"schema":1,"package":"power-profiles-daemon","version":"%s","sha256":"%s","recipe":"frozen-milestone","source_revision":"%s"}\n' \
     "$ppd_ver" "$ppd_sha" "${GITHUB_SHA:-unknown}" > /out/ppd.json
 printf 'y900\n' > /out/power-mode.txt
@@ -120,4 +122,7 @@ python3 scripts/full/audit.py "$root"
 truncate -s 32G /stage/rootfs.ext4
 mke2fs -q -t ext4 -b 4096 -L arch -m 1 -d "$root" /stage/rootfs.ext4
 e2fsck -fn /stage/rootfs.ext4
-zstd -T0 -3 /stage/rootfs.ext4 -o /out/rootfs.ext4.zst
+# Free the source tree before compressing so the runner keeps ample disk headroom.
+rm -rf "$root"
+zstd -T2 -3 /stage/rootfs.ext4 -o /out/rootfs.ext4.zst
+rm -f /stage/rootfs.ext4
