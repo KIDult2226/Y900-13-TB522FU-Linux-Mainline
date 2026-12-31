@@ -114,8 +114,10 @@ jobs:
           python3 distribution/y900_full_release.py draft --repo "$PUBLIC_REPO" \
             --kit "$RUNNER_TEMP/kit" --approval "$RUNNER_TEMP/approval.json" \
             --work "$RUNNER_TEMP/release-stage"
+          rm -rf "$RUNNER_TEMP/release-stage" "$RUNNER_TEMP/kit"
           python3 distribution/y900_full_release.py verify-draft --repo "$PUBLIC_REPO" \
             --tag "$TAG" --work "$RUNNER_TEMP/release-check" --report "$RUNNER_TEMP/verified.json"
+          rm -rf "$RUNNER_TEMP/release-check"
           python3 distribution/y900_full_release.py promote --repo "$PUBLIC_REPO" \
             --tag "$TAG" --report "$RUNNER_TEMP/verified.json" --promote
       - name: Save kit handoff for short-lived inspection
