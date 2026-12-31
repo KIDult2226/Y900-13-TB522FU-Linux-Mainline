@@ -37,6 +37,14 @@ if [[ -x "$ROOT/usr/bin/bash" && -x "$ROOT/usr/bin/sha256sum" ]]; then
   src="/var/lib/tb522fu/kernel-stage/${tag}"
   [[ -d "$ROOT$src" ]] || { echo "missing staged NPU inputs: $src" >&2; exit 1; }
   install -d -o 0 -g 0 -m 755 "$ROOT/usr/local/lib/y900-npu" "$ROOT/var/lib/tb522fu"
+  # install-npu-bundle reads the full bundle from one directory; stage the two
+  # shared dispatcher scripts beside the per-kernel companion files.
+  for name in activate activate.template; do
+    if [[ ! -f "$ROOT$src/$name" ]]; then
+      [[ -f "$ROOT/usr/local/libexec/y900-npu/$name" ]] || { echo "missing NPU input: $name" >&2; exit 1; }
+      install -o 0 -g 0 -m 700 "$ROOT/usr/local/libexec/y900-npu/$name" "$ROOT$src/$name"
+    fi
+  done
   chroot "$ROOT" /usr/bin/bash /usr/local/libexec/y900-npu/install-npu-bundle.sh --release "$KREL" --dir "$src"
 else
   echo "NPU finalization deferred: target /usr/bin/bash or sha256sum is not installed yet"

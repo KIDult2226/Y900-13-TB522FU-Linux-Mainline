@@ -533,14 +533,15 @@ def stage(args: argparse.Namespace) -> None:
     cdsp_assets = copy_public_cdsp(
         cdsp_dir, paths["fw.sha256"], cdsp_target,
     )
+    stage_tag = krel.split("-tb522fu-", 1)[1] if "-tb522fu-" in krel else tag
     companion_map = {
         "activate": "usr/local/libexec/y900-npu/activate",
         "activate.template": "usr/local/libexec/y900-npu/activate.template",
         "install-npu-bundle.sh": "usr/local/libexec/y900-npu/install-npu-bundle.sh",
-        "cdsp-session.sh": f"var/lib/tb522fu/kernel-stage/{tag}/cdsp-session.sh",
-        "fw.sha256": f"var/lib/tb522fu/kernel-stage/{tag}/fw.sha256",
-        "tb522fu-cdsp-enable.ko": f"var/lib/tb522fu/kernel-stage/{tag}/tb522fu-cdsp-enable.ko",
-        "tb522fu-cdsp-enable.note": f"var/lib/tb522fu/kernel-stage/{tag}/tb522fu-cdsp-enable.note",
+        "cdsp-session.sh": f"var/lib/tb522fu/kernel-stage/{stage_tag}/cdsp-session.sh",
+        "fw.sha256": f"var/lib/tb522fu/kernel-stage/{stage_tag}/fw.sha256",
+        "tb522fu-cdsp-enable.ko": f"var/lib/tb522fu/kernel-stage/{stage_tag}/tb522fu-cdsp-enable.ko",
+        "tb522fu-cdsp-enable.note": f"var/lib/tb522fu/kernel-stage/{stage_tag}/tb522fu-cdsp-enable.note",
         "activate-iris.sh": "usr/local/libexec/tb522fu-iris-activate",
         "tb522fu-iris-loom10.service": "etc/systemd/system/tb522fu-iris-loom10.service",
         "tb522fu-camera-loom10.service": "etc/systemd/system/tb522fu-camera-loom10.service",
