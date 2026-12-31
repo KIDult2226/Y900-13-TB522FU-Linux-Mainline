@@ -1,0 +1,75 @@
+name: rootfs-full
+on:
+  workflow_dispatch:
+    inputs:
+      desktop_tag:
+        description: "Optional desktop-env-forks release tag"
+        type: string
+      support_tag:
+        description: "Optional public Y900 device support release tag"
+        type: string
+      kernel_tag:
+        description: "Optional complete portable Linux release tag"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: KIDult2226/dux-lenovo-extras
+          ref: 7a976af9369c4adff8d5c430839bef7cff48140b
+          path: helper-source
+          sparse-checkout: power
+          persist-credentials: false
+      - name: Check host and tools
+        run: |
+          set -euo pipefail
+          test "${{ runner.environment }}" = github-hosted
+          test "$(uname -m)" = aarch64
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libarchive-tools zstd e2fsprogs python3-pytest fakeroot
+          fakeroot /usr/bin/python3 -m pytest -q tests/full
+      - id: alarm
+        uses: ./.github/actions/archlinuxarm
+      - name: Stage checked public releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP: ${{ inputs.desktop_tag }}
+          SUPPORT: ${{ inputs.support_tag }}
+          KERNEL: ${{ inputs.kernel_tag }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/kit"
+          args=()
+          if [[ -n $DESKTOP ]]; then args+=(--desktop-tag "$DESKTOP"); fi
+          if [[ -n $SUPPORT ]]; then args+=(--support-tag "$SUPPORT"); fi
+          python3 scripts/full/stage_packages.py --output "$RUNNER_TEMP/inputs/packages" "${args[@]}"
+          args=()
+          if [[ -n $KERNEL ]]; then args+=(--kernel-tag "$KERNEL"); fi
+          python3 scripts/full/stage_kernel.py --output "$RUNNER_TEMP/inputs/kernel" "${args[@]}"
+      - name: Install from scratch and check the image
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged \
+            -e GITHUB_SHA="$GITHUB_SHA" \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -v "$RUNNER_TEMP/inputs:/inputs:ro" \
+            -v "$RUNNER_TEMP/kit:/out" \
+            archlinuxarm:latest bash /workspace/scripts/full/build.sh
+          bash scripts/full/kit.sh "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/kit"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: y900-full-${{ github.run_id }}
+          path: ${{ runner.temp }}/kit/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error

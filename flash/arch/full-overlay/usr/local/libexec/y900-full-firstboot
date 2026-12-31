@@ -1,0 +1,307 @@
+#!/usr/bin/bash
+# Retryable Y900 first boot. All interaction uses the re-openable USB ACM TTY;
+# no password or account is ever sent to a shell, command line, or shared image.
+set -euo pipefail
+PATH=/usr/bin:/usr/sbin
+export PATH
+export LC_ALL=C.UTF-8
+
+say_log() { printf 'Y900 first boot: %s\n' "$*"; }
+tty=/dev/ttyGS0
+tty_fd=''
+console_close() {
+  stty -F "$tty" echo 2>/dev/null || true
+  if [[ -n $tty_fd ]]; then
+    exec {tty_fd}>&- || true
+    tty_fd=''
+  fi
+}
+console_open() {
+  [[ -n $tty_fd ]] && return 0
+  while :; do
+    if [[ -c $tty ]]; then
+      if exec {tty_fd}<>"$tty"; then
+        stty -F "$tty" 115200 cs8 -cstopb -parenb echo -onlcr 2>/dev/null || true
+        return 0
+      fi
+      tty_fd=''
+    fi
+    sleep 1
+  done
+}
+console_write() {
+  local text=$1
+  while :; do
+    console_open
+    if printf '%s' "$text" >&"$tty_fd" 2>/dev/null; then return 0; fi
+    console_close
+    say_log 'USB serial disconnected while writing; waiting for reconnect.'
+    sleep 1
+  done
+}
+console_msg() {
+  console_write $'\r\nY900 首次启动：'
+  console_write "$*"
+  console_write $'\r\n'
+}
+read_console() {
+  local prompt=$1 outvar=$2 hidden=${3:-no} reply
+  while :; do
+    if [[ $hidden == yes ]] && ! stty -F "$tty" -echo 2>/dev/null; then
+      console_close; sleep 1; continue
+    fi
+    console_write $'\r\n'
+    console_write "$prompt"
+    if IFS= read -r -u "$tty_fd" reply; then
+      if [[ $hidden == yes ]]; then
+        stty -F "$tty" echo 2>/dev/null || true
+        console_write $'\r\n'
+      fi
+      printf -v "$outvar" '%s' "$reply"
+      return 0
+    fi
+    stty -F "$tty" echo 2>/dev/null || true
+    console_close
+    say_log 'USB serial disconnected; waiting for it to reconnect and then repeating the prompt.'
+    sleep 1
+  done
+}
+
+if [[ ${1:-} == --console-test ]]; then
+  [[ $# == 1 && -n ${Y900_FIRSTBOOT_TTY:-} ]] || {
+    printf '%s\n' 'console test requires Y900_FIRSTBOOT_TTY=/dev/pts/N' >&2
+    exit 2
+  }
+  tty=$Y900_FIRSTBOOT_TTY
+  trap 'console_close' EXIT
+  trap 'console_close; exit 1' HUP INT TERM
+  console_msg 'PTY console test ready.'
+  read_console 'Username: ' test_name
+  read_console 'Password (hidden): ' test_password yes
+  console_msg "PTY test complete; received ${#test_password} password characters, value withheld."
+  unset test_name test_password
+  exit 0
+fi
+[[ $# == 0 ]] || { printf 'usage: %s [--console-test]\n' "$0" >&2; exit 2; }
+
+state=/var/lib/y900-firstboot
+[[ ! -L $state ]] || exit 1
+mkdir -p -m 0700 "$state" /run/lock
+chown root:root "$state"; chmod 0700 "$state"
+exec 9>/run/lock/y900-full-firstboot.lock
+flock -n 9 || exit 0
+[[ -e "$state/complete" ]] && exit 0
+trap 'console_close' EXIT
+trap 'console_close; exit 1' HUP INT TERM
+
+say_log 'Waiting for the local USB ACM console (ttyGS0). No desktop login is enabled yet.'
+console_msg '串口控制台已连接。此设备将进行独立初始化。'
+
+# Root may only expand the already-mounted, validated Y900 userdata ext4.
+rootdev=$(findmnt -nro SOURCE /) || { console_msg '无法识别根设备；保持未完成状态。'; exit 1; }
+rootdev=${rootdev%%\[*}
+if [[ $rootdev != /dev/* || ! -b $rootdev ]] ||
+   [[ $(findmnt -nro FSTYPE /) != ext4 ]] ||
+   [[ $(blkid -s LABEL -o value "$rootdev") != arch ]]; then
+  console_msg '根设备不是直接挂载的 arch ext4；拒绝扩容。'
+  exit 1
+fi
+partlabel=$(lsblk -dnro PARTLABEL "$rootdev" | tr -d '\n')
+if [[ $partlabel != userdata ]] || ! grep -qx 'board=lenovo-tb522fu' /etc/y900-arch-root ||
+   ! grep -qx 'root=arch' /etc/y900-arch-root; then
+  console_msg '根分区或 Y900 标记校验失败；拒绝扩容。'
+  exit 1
+fi
+
+console_msg '正在扩展已验证的 userdata ext4 根文件系统……'
+resize2fs "$rootdev" || { console_msg '扩容失败；重启后会重试。'; exit 1; }
+
+console_msg '正在生成本机 UTF-8 locale……'
+locale-gen || { console_msg 'locale-gen 失败；重启后会重试。'; exit 1; }
+console_msg '正在初始化本机 pacman keyring……'
+pacman-key --init || { console_msg 'pacman-key --init 失败；重启后会重试。'; exit 1; }
+pacman-key --populate archlinuxarm || { console_msg 'pacman-key --populate 失败；重启后会重试。'; exit 1; }
+
+valid_name() { [[ $1 =~ ^[a-z][a-z0-9_-]{0,31}$ && $1 != alarm && $1 != root ]]; }
+pending="$state/pending-user"
+name=''
+if [[ -L $pending ]]; then
+  console_msg '首启 pending 状态异常（符号链接）；拒绝继续。'
+  exit 1
+elif [[ -f $pending ]]; then
+  IFS= read -r name < "$pending" || true
+  valid_name "$name" || { console_msg '首启 pending 用户名无效；拒绝继续。'; exit 1; }
+  console_msg "检测到未完成的本地账号设置，将继续处理 $name，不会创建第二个账号。"
+else
+  while :; do
+    read_console '输入新的本地管理员用户名（小写字母开头，允许数字、_、-）：' name
+    if ! valid_name "$name"; then
+      console_msg '用户名格式不符合要求，请重试。'; continue
+    fi
+    if getent passwd "$name" >/dev/null; then
+      console_msg '该用户名已存在；为避免重复管理员账号，请选择其他用户名。'; continue
+    fi
+    if [[ ! -d /home || -L /home || $(stat -c %u /home) != 0 || -e "/home/$name" || -L "/home/$name" ]]; then
+      console_msg '目标 home 已存在或 /home 不安全；请选另一个用户名。'; continue
+    fi
+    tmp="$pending.tmp"
+    (umask 077; printf '%s\n' "$name" > "$tmp") || exit 1
+    chown root:root "$tmp"; chmod 0600 "$tmp"; mv -Tf "$tmp" "$pending"
+    if ! useradd -m -k /etc/skel -U -G wheel -p '!' -s /bin/bash -- "$name"; then
+      if getent passwd "$name" >/dev/null; then
+        console_msg 'useradd 已部分创建账号；保留 pending 状态，下次启动将恢复，不会创建第二个账号。'
+        exit 1
+      fi
+      rm -f "$pending"
+      console_msg '创建失败，请重试。'
+      name=''
+      continue
+    fi
+    break
+  done
+fi
+
+# Resume a crash between writing the pending marker and creating the account.
+if ! getent passwd "$name" >/dev/null; then
+  if [[ -L /home || ! -d /home || $(stat -c %u /home) != 0 || -e "/home/$name" || -L "/home/$name" ]]; then
+    console_msg '不能安全创建待处理用户 home；保留 pending 状态。'; exit 1
+  fi
+  useradd -m -k /etc/skel -U -G wheel -p '!' -s /bin/bash -- "$name" || {
+    console_msg '待处理账号创建失败；保留 pending 状态，重启后可重试。'; exit 1;
+  }
+fi
+
+# Safely substitute the skeleton placeholder using directory file descriptors
+# and O_NOFOLLOW. No root-side sed/chown follows a user-created home symlink.
+python3 - "$name" <<'PY'
+import os, pwd, stat, sys
+name = sys.argv[1]
+pw = pwd.getpwnam(name)
+home = f'/home/{name}'
+if pw.pw_dir != home or pw.pw_uid <= 0:
+    raise SystemExit('unexpected user home or uid')
+O_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+rootfd = os.open('/home', O_DIR)
+try:
+    hfd = os.open(name, O_DIR, dir_fd=rootfd)
+    try:
+        if os.fstat(hfd).st_uid != pw.pw_uid:
+            raise SystemExit('home owner mismatch')
+        cfd = os.open('.config', O_DIR, dir_fd=hfd)
+        try:
+            if os.fstat(cfd).st_uid != pw.pw_uid:
+                raise SystemExit('config directory owner mismatch')
+            nfd = os.open('niri', O_DIR, dir_fd=cfd)
+            try:
+                if os.fstat(nfd).st_uid != pw.pw_uid:
+                    raise SystemExit('Niri directory owner mismatch')
+                fd = os.open('config.kdl', os.O_RDONLY | os.O_NOFOLLOW, dir_fd=nfd)
+                try:
+                    st = os.fstat(fd)
+                    if not stat.S_ISREG(st.st_mode) or st.st_uid != pw.pw_uid:
+                        raise SystemExit('unsafe Niri config owner/type')
+                    content = b''
+                    while True:
+                        chunk = os.read(fd, 65536)
+                        if not chunk: break
+                        content += chunk
+                finally:
+                    os.close(fd)
+                content = content.replace(b'/home/USER', home.encode())
+                tmp = f'.config.kdl.y900-firstboot.{os.getpid()}'
+                outfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                stat.S_IMODE(st.st_mode), dir_fd=nfd)
+                try:
+                    os.fchown(outfd, pw.pw_uid, pw.pw_gid)
+                    os.fchmod(outfd, stat.S_IMODE(st.st_mode))
+                    view = memoryview(content)
+                    while view:
+                        written = os.write(outfd, view)
+                        view = view[written:]
+                    os.fsync(outfd)
+                finally:
+                    os.close(outfd)
+                os.rename(tmp, 'config.kdl', src_dir_fd=nfd, dst_dir_fd=nfd)
+            finally:
+                os.close(nfd)
+        finally:
+            os.close(cfd)
+    finally:
+        os.close(hfd)
+finally:
+    os.close(rootfd)
+PY
+
+# Validate personal helper presence without traversing a user-created link.
+# Missing helpers do not block desktop entry; report precisely which optional
+# key/lid integration still needs the public dux-lenovo-extras user install.
+helper_report=$(python3 - "$name" <<'PY'
+import os, pwd, stat, sys
+pw = pwd.getpwnam(sys.argv[1]); rootfd = os.open('/home', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+def executable(parts):
+    fd = os.dup(rootfd)
+    try:
+        for part in parts[:-1]:
+            fd2 = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd); fd = fd2
+        f = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+        try:
+            st = os.fstat(f)
+            return stat.S_ISREG(st.st_mode) and st.st_uid == pw.pw_uid and bool(st.st_mode & 0o111)
+        finally: os.close(f)
+    except OSError:
+        return False
+    finally: os.close(fd)
+home_name = pw.pw_dir.removeprefix('/home/')
+media = executable([home_name, '.local', 'libexec', 'tb522fu-media-key'])
+power = executable([home_name, '.local', 'libexec', 'tb522fu-power'])
+os.close(rootfd)
+print(f'侧键 helper tb522fu-media-key：{"已就绪" if media else "未安装"}；'
+      f'电源/lid helper tb522fu-power：{"已就绪" if power else "未安装"}。')
+if not (media and power):
+    print('可在登录后按 dux-lenovo-extras 说明安装用户级 power helper；桌面登录仍可继续。')
+PY
+)
+console_msg "$helper_report"
+
+# Enforce the explicit first-boot password rule before chpasswd reaches PAM.
+# Account stays the same across retries; a root-owned pending marker prevents a
+# crash/disconnect from creating a second administrator.
+while :; do
+  read_console '设置新密码（至少 12 个 UTF-8 字符；输入隐藏）：' password yes
+  if (( ${#password} < 12 )) || [[ $password == *:* ]]; then
+    unset password
+    console_msg '密码不足 12 个字符或包含不允许的冒号，请重试。'; continue
+  fi
+  read_console '再次输入相同密码：' confirm yes
+  if [[ $password != "$confirm" ]]; then
+    unset password confirm
+    console_msg '两次输入不一致，请重试。'; continue
+  fi
+  if printf '%s:%s\n' "$name" "$password" | chpasswd; then
+    unset password confirm
+    break
+  fi
+  unset password confirm
+  console_msg '密码被系统 PAM 策略拒绝；请按策略重试。账号保持同一个且首启未完成。'
+done
+
+if [[ ! -x /usr/bin/dms-greeter || ! -x /usr/bin/greetd ||
+      ! -x /usr/bin/niri || ! -x /usr/bin/niri-session || ! -x /usr/bin/dms ]]; then
+  console_msg '桌面可执行文件校验失败；保留 pending 状态，不启用 greetd。'
+  exit 1
+fi
+if [[ ! -f /usr/lib/systemd/user/dms.service || ! -f /usr/lib/systemd/user/niri-rotate.service ]]; then
+  console_msg 'Dux 或 niri-rotate 用户 unit 缺失；保留 pending 状态，不启用 greeter。'
+  exit 1
+fi
+
+systemctl disable serial-getty@ttyGS0.service getty@tty1.service >/dev/null 2>&1 || true
+systemctl enable greetd.service || { console_msg '无法启用 greetd；账号 pending 状态保留。'; exit 1; }
+systemctl set-default graphical.target || { console_msg '无法选择 graphical.target；账号 pending 状态保留。'; exit 1; }
+
+date -u +%FT%TZ > "$state/complete.tmp"
+chown root:root "$state/complete.tmp"; chmod 0600 "$state/complete.tmp"
+mv -Tf "$state/complete.tmp" "$state/complete"
+rm -f "$pending"
+console_msg '首启完成。root 仍锁定；新账号已配置。重启后进入 Dux 登录桌面。'

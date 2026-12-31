@@ -1,0 +1,12 @@
+bash
+coreutils
+e2fsprogs
+gawk
+greetd
+grep
+pacman
+sed
+shadow
+systemd
+upower
+util-linux

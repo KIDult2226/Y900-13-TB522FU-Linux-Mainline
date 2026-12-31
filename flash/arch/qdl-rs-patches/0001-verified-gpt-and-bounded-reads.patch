@@ -1,0 +1,771 @@
+diff --git a/cli/src/gpt_verify.rs b/cli/src/gpt_verify.rs
+new file mode 100644
+index 0000000..f170e42
+--- /dev/null
++++ b/cli/src/gpt_verify.rs
+@@ -0,0 +1,539 @@
++// SPDX-License-Identifier: BSD-3-Clause
++// Read-only GPT verifier. Reads both GPT copies and validates CRC32/geometry.
++use anyhow::{Context, Result, ensure};
++use qdl::{firehose_read_storage, types::QdlChan};
++use std::io::{Cursor, Write};
++
++const GPT_SIGNATURE: &[u8; 8] = b"EFI PART";
++const HEADER_MIN: usize = 92;
++const MAX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Partition {
++    pub index: u32,
++    pub name: String,
++    pub first_lba: u64,
++    pub last_lba: u64,
++}
++
++#[derive(Clone, Debug)]
++struct Header {
++    revision: u32,
++    header_size: usize,
++    current_lba: u64,
++    backup_lba: u64,
++    first_usable: u64,
++    last_usable: u64,
++    disk_guid: [u8; 16],
++    entries_lba: u64,
++    entries_count: u32,
++    entry_size: u32,
++    entries_crc: u32,
++    header_crc: u32,
++    sector: Vec<u8>,
++}
++
++#[derive(Clone, Debug)]
++pub struct VerifiedGpt {
++    pub sector_size: usize,
++    pub primary_lba: u64,
++    pub backup_lba: u64,
++    pub first_usable: u64,
++    pub last_usable: u64,
++    pub disk_guid: [u8; 16],
++    pub primary_header_crc: u32,
++    pub backup_header_crc: u32,
++    pub entries_crc: u32,
++    pub primary_header: Vec<u8>,
++    pub primary_entries: Vec<u8>,
++    pub backup_entries: Vec<u8>,
++    pub backup_header: Vec<u8>,
++    pub protective_mbr: Vec<u8>,
++    pub primary_entries_lba: u64,
++    pub backup_entries_lba: u64,
++    pub partitions: Vec<Partition>,
++}
++
++fn le_u32(b: &[u8], off: usize) -> Result<u32> {
++    Ok(u32::from_le_bytes(
++        b.get(off..off + 4).context("short GPT field")?.try_into()?,
++    ))
++}
++fn le_u64(b: &[u8], off: usize) -> Result<u64> {
++    Ok(u64::from_le_bytes(
++        b.get(off..off + 8).context("short GPT field")?.try_into()?,
++    ))
++}
++fn crc32(bytes: &[u8]) -> u32 {
++    let mut crc = !0u32;
++    for byte in bytes {
++        crc ^= u32::from(*byte);
++        for _ in 0..8 {
++            crc = (crc >> 1) ^ (0xedb8_8320 & (0u32.wrapping_sub(crc & 1)));
++        }
++    }
++    !crc
++}
++
++fn read_sectors<T: QdlChan>(
++    channel: &mut T,
++    count: u64,
++    slot: u8,
++    lun: u8,
++    lba: u64,
++) -> Result<Vec<u8>> {
++    ensure!(count > 0, "refusing a zero-sector read");
++    let size = channel.fh_config().storage_sector_size;
++    let bytes = count
++        .checked_mul(size as u64)
++        .context("read byte count overflow")?;
++    ensure!(
++        bytes <= MAX_ENTRY_BYTES.max(64 * 1024 * 1024),
++        "read exceeds bounded 64 MiB limit"
++    );
++    let mut cursor = Cursor::new(Vec::<u8>::with_capacity(bytes as usize));
++    firehose_read_storage(channel, &mut cursor, count as usize, slot, lun, lba)?;
++    let out = cursor.into_inner();
++    ensure!(
++        out.len() == bytes as usize,
++        "short raw read: {} != {}",
++        out.len(),
++        bytes
++    );
++    Ok(out)
++}
++
++fn parse_header(sector: Vec<u8>, sector_size: usize, expected_lba: u64) -> Result<Header> {
++    ensure!(
++        sector.len() == sector_size,
++        "GPT header read has wrong sector length"
++    );
++    ensure!(
++        sector.get(..8) == Some(GPT_SIGNATURE.as_slice()),
++        "GPT signature missing at LBA {expected_lba}"
++    );
++    let revision = le_u32(&sector, 8)?;
++    let header_size = le_u32(&sector, 12)? as usize;
++    ensure!(
++        (HEADER_MIN..=sector_size).contains(&header_size),
++        "invalid GPT header size {header_size}"
++    );
++    let header_crc = le_u32(&sector, 16)?;
++    let mut check = sector[..header_size].to_vec();
++    check[16..20].fill(0);
++    ensure!(
++        crc32(&check) == header_crc,
++        "GPT header CRC mismatch at LBA {expected_lba}"
++    );
++    let current_lba = le_u64(&sector, 24)?;
++    ensure!(
++        current_lba == expected_lba,
++        "GPT header current_lba mismatch"
++    );
++    let entries_count = le_u32(&sector, 80)?;
++    let entry_size = le_u32(&sector, 84)?;
++    ensure!(
++        entries_count > 0 && entry_size >= 128 && entry_size % 8 == 0,
++        "invalid GPT entry geometry"
++    );
++    let entries_bytes = u64::from(entries_count)
++        .checked_mul(u64::from(entry_size))
++        .context("GPT array size overflow")?;
++    ensure!(
++        entries_bytes <= MAX_ENTRY_BYTES,
++        "GPT entry array exceeds 16 MiB cap"
++    );
++    Ok(Header {
++        revision,
++        header_size,
++        current_lba,
++        backup_lba: le_u64(&sector, 32)?,
++        first_usable: le_u64(&sector, 40)?,
++        last_usable: le_u64(&sector, 48)?,
++        disk_guid: sector[56..72].try_into()?,
++        entries_lba: le_u64(&sector, 72)?,
++        entries_count,
++        entry_size,
++        entries_crc: le_u32(&sector, 88)?,
++        header_crc,
++        sector,
++    })
++}
++
++fn read_array<T: QdlChan>(
++    channel: &mut T,
++    h: &Header,
++    slot: u8,
++    lun: u8,
++    sector_size: usize,
++) -> Result<Vec<u8>> {
++    let n = u64::from(h.entries_count) * u64::from(h.entry_size);
++    let sectors = n.div_ceil(sector_size as u64);
++    let padded = read_sectors(channel, sectors, slot, lun, h.entries_lba)?;
++    let data = padded[..n as usize].to_vec();
++    ensure!(
++        crc32(&data) == h.entries_crc,
++        "GPT entry-array CRC mismatch at LBA {}",
++        h.current_lba
++    );
++    Ok(padded)
++}
++
++fn decode_partitions(array: &[u8], h: &Header) -> Result<Vec<Partition>> {
++    let mut out = Vec::new();
++    let mut unique_guids = std::collections::HashSet::new();
++    for idx in 0..h.entries_count as usize {
++        let off = idx * h.entry_size as usize;
++        let e = &array[off..off + h.entry_size as usize];
++        if e[..16].iter().all(|b| *b == 0) {
++            continue;
++        }
++        ensure!(
++            e[16..32].iter().any(|b| *b != 0),
++            "partition {} has a null unique GUID",
++            idx + 1
++        );
++        ensure!(
++            unique_guids.insert(e[16..32].to_vec()),
++            "duplicate partition unique GUID"
++        );
++        let first_lba = le_u64(e, 32)?;
++        let last_lba = le_u64(e, 40)?;
++        ensure!(
++            first_lba <= last_lba,
++            "partition {} has reversed LBA range",
++            idx + 1
++        );
++        ensure!(
++            first_lba >= h.first_usable && last_lba <= h.last_usable,
++            "partition {} exceeds GPT usable LBA range",
++            idx + 1
++        );
++        let name_bytes = &e[56..e.len().min(128)];
++        let units = name_bytes
++            .chunks_exact(2)
++            .map(|x| u16::from_le_bytes([x[0], x[1]]))
++            .take_while(|u| *u != 0);
++        let name =
++            String::from_utf16(&units.collect::<Vec<_>>()).context("invalid UTF-16 GPT name")?;
++        out.push(Partition {
++            index: idx as u32 + 1,
++            name,
++            first_lba,
++            last_lba,
++        });
++    }
++    let mut ranges = out.clone();
++    ranges.sort_by_key(|p| p.first_lba);
++    for pair in ranges.windows(2) {
++        ensure!(
++            pair[0].last_lba < pair[1].first_lba,
++            "overlapping GPT partitions {} and {}",
++            pair[0].name,
++            pair[1].name
++        );
++    }
++    Ok(out)
++}
++
++fn validate_copies(
++    primary: &Header,
++    backup: &Header,
++    primary_entries: &[u8],
++    backup_entries: &[u8],
++    sector_size: usize,
++) -> Result<Vec<Partition>> {
++    ensure!(primary.current_lba == 1, "primary GPT is not at LBA 1");
++    ensure!(
++        primary.backup_lba == backup.current_lba && backup.backup_lba == primary.current_lba,
++        "GPT headers do not point to one another"
++    );
++    ensure!(
++        primary.revision == backup.revision
++            && primary.header_size == backup.header_size
++            && primary.first_usable == backup.first_usable
++            && primary.last_usable == backup.last_usable
++            && primary.disk_guid == backup.disk_guid
++            && primary.entries_count == backup.entries_count
++            && primary.entry_size == backup.entry_size
++            && primary.entries_crc == backup.entries_crc,
++        "primary and backup GPT metadata disagree"
++    );
++    ensure!(
++        primary.first_usable <= primary.last_usable && primary.last_usable < backup.current_lba,
++        "GPT usable LBA range crosses backup header"
++    );
++    let entries_len = (u64::from(primary.entries_count) * u64::from(primary.entry_size)) as usize;
++    ensure!(
++        primary_entries.len() >= entries_len && backup_entries.len() >= entries_len,
++        "truncated GPT entry array"
++    );
++    ensure!(
++        crc32(&primary_entries[..entries_len]) == primary.entries_crc,
++        "primary GPT entry-array CRC mismatch"
++    );
++    ensure!(
++        crc32(&backup_entries[..entries_len]) == backup.entries_crc,
++        "backup GPT entry-array CRC mismatch"
++    );
++    ensure!(
++        primary_entries[..entries_len] == backup_entries[..entries_len],
++        "primary and backup GPT entry arrays differ"
++    );
++    let array_sectors = (entries_len as u64).div_ceil(sector_size as u64);
++    ensure!(
++        primary.entries_lba > primary.current_lba
++            && primary
++                .entries_lba
++                .checked_add(array_sectors)
++                .is_some_and(|e| e <= primary.first_usable),
++        "primary GPT entry-array range is invalid"
++    );
++    ensure!(
++        backup.entries_lba > primary.last_usable
++            && backup
++                .entries_lba
++                .checked_add(array_sectors)
++                .is_some_and(|e| e <= backup.current_lba),
++        "backup GPT entry-array range is invalid"
++    );
++    decode_partitions(&primary_entries[..entries_len], primary)
++}
++
++pub fn read_verified<T: QdlChan>(channel: &mut T, slot: u8, lun: u8) -> Result<VerifiedGpt> {
++    let sector_size = channel.fh_config().storage_sector_size;
++    ensure!(
++        sector_size >= HEADER_MIN && sector_size.is_power_of_two(),
++        "unsupported GPT sector size"
++    );
++    let protective_mbr = read_sectors(channel, 1, slot, lun, 0)?;
++    ensure!(
++        protective_mbr.len() >= 512 && protective_mbr[510..512] == [0x55, 0xaa],
++        "protective MBR signature missing"
++    );
++    ensure!(
++        (0..4).any(|i| protective_mbr[446 + i * 16 + 4] == 0xee),
++        "protective MBR entry missing"
++    );
++    let primary_sector = read_sectors(channel, 1, slot, lun, 1)?;
++    let primary = parse_header(primary_sector, sector_size, 1)?;
++    ensure!(
++        primary.backup_lba > 1 && primary.first_usable <= primary.last_usable,
++        "invalid GPT primary geometry"
++    );
++    let primary_array_sectors = (u64::from(primary.entries_count) * u64::from(primary.entry_size))
++        .div_ceil(sector_size as u64);
++    ensure!(
++        primary.entries_lba > primary.current_lba
++            && primary
++                .entries_lba
++                .checked_add(primary_array_sectors)
++                .is_some_and(|e| e <= primary.first_usable),
++        "primary GPT entry-array range is invalid"
++    );
++    let primary_entries = read_array(channel, &primary, slot, lun, sector_size)?;
++
++    // Do not trust an end-of-device API: the primary header names the backup LBA,
++    // and a real read there must validate as the reciprocal, matching GPT copy.
++    let backup_sector = read_sectors(channel, 1, slot, lun, primary.backup_lba)?;
++    let backup = parse_header(backup_sector, sector_size, primary.backup_lba)?;
++    ensure!(
++        backup.backup_lba == primary.current_lba,
++        "backup GPT does not point back to primary"
++    );
++    ensure!(
++        backup.revision == primary.revision
++            && backup.header_size == primary.header_size
++            && backup.first_usable == primary.first_usable
++            && backup.last_usable == primary.last_usable
++            && backup.disk_guid == primary.disk_guid
++            && backup.entries_count == primary.entries_count
++            && backup.entry_size == primary.entry_size
++            && backup.entries_crc == primary.entries_crc,
++        "primary and backup GPT metadata disagree"
++    );
++    let backup_array_sectors = (u64::from(backup.entries_count) * u64::from(backup.entry_size))
++        .div_ceil(sector_size as u64);
++    ensure!(
++        backup.entries_lba > primary.last_usable
++            && backup
++                .entries_lba
++                .checked_add(backup_array_sectors)
++                .is_some_and(|e| e <= backup.current_lba),
++        "backup GPT entry-array range is invalid"
++    );
++    let backup_entries = read_array(channel, &backup, slot, lun, sector_size)?;
++    ensure!(
++        primary_entries == backup_entries,
++        "primary and backup GPT entry arrays differ"
++    );
++    let partitions = validate_copies(
++        &primary,
++        &backup,
++        &primary_entries,
++        &backup_entries,
++        sector_size,
++    )?;
++
++    Ok(VerifiedGpt {
++        sector_size,
++        primary_lba: primary.current_lba,
++        backup_lba: backup.current_lba,
++        first_usable: primary.first_usable,
++        last_usable: primary.last_usable,
++        disk_guid: primary.disk_guid,
++        primary_header_crc: primary.header_crc,
++        backup_header_crc: backup.header_crc,
++        entries_crc: primary.entries_crc,
++        primary_header: primary.sector,
++        primary_entries,
++        backup_entries,
++        backup_header: backup.sector,
++        protective_mbr,
++        primary_entries_lba: primary.entries_lba,
++        backup_entries_lba: backup.entries_lba,
++        partitions,
++    })
++}
++
++pub fn read_prefix_to<T: QdlChan>(
++    channel: &mut T,
++    slot: u8,
++    lun: u8,
++    name: &str,
++    sectors: u64,
++    output: &mut impl Write,
++) -> Result<()> {
++    ensure!(sectors > 0, "prefix read must contain at least one sector");
++    let gpt = read_verified(channel, slot, lun)?;
++    let part = gpt
++        .partitions
++        .iter()
++        .find(|p| p.name == name)
++        .with_context(|| format!("partition {name} not found"))?;
++    let length = part.last_lba - part.first_lba + 1;
++    ensure!(sectors <= length, "prefix read exceeds partition {name}");
++    let count = usize::try_from(sectors).context("prefix sector count does not fit host usize")?;
++    firehose_read_storage(channel, output, count, slot, lun, part.first_lba)?;
++    Ok(())
++}
++
++pub fn read_raw_to<T: QdlChan>(
++    channel: &mut T,
++    slot: u8,
++    lun: u8,
++    start: u64,
++    sectors: u64,
++    output: &mut impl Write,
++) -> Result<()> {
++    ensure!(
++        sectors > 0 && sectors <= 16_384,
++        "raw read must be between 1 and 16384 sectors"
++    );
++    let gpt = read_verified(channel, slot, lun)?;
++    let end = start
++        .checked_add(sectors)
++        .context("raw-read LBA overflow")?;
++    let verified_limit = gpt
++        .backup_lba
++        .checked_add(1)
++        .context("backup GPT LBA overflow")?;
++    ensure!(
++        end <= verified_limit,
++        "raw read extends beyond the verified backup GPT header"
++    );
++    let count = usize::try_from(sectors).context("raw sector count does not fit host usize")?;
++    firehose_read_storage(channel, output, count, slot, lun, start)?;
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn entry(first: u64, last: u64, name: &str) -> Vec<u8> {
++        let mut e = vec![0; 128];
++        e[0] = 1; // non-null type GUID
++        e[16] = 2; // unique partition GUID
++        e[32..40].copy_from_slice(&first.to_le_bytes());
++        e[40..48].copy_from_slice(&last.to_le_bytes());
++        for (i, u) in name.encode_utf16().enumerate() {
++            e[56 + 2 * i..58 + 2 * i].copy_from_slice(&u.to_le_bytes());
++        }
++        e
++    }
++
++    fn make_header(current: u64, backup: u64, entries_lba: u64, entries_crc: u32) -> Vec<u8> {
++        let mut b = vec![0; 512];
++        b[..8].copy_from_slice(GPT_SIGNATURE);
++        b[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes());
++        b[12..16].copy_from_slice(&92u32.to_le_bytes());
++        b[24..32].copy_from_slice(&current.to_le_bytes());
++        b[32..40].copy_from_slice(&backup.to_le_bytes());
++        b[40..48].copy_from_slice(&3u64.to_le_bytes());
++        b[48..56].copy_from_slice(&97u64.to_le_bytes());
++        b[56] = 0x42;
++        b[72..80].copy_from_slice(&entries_lba.to_le_bytes());
++        b[80..84].copy_from_slice(&4u32.to_le_bytes());
++        b[84..88].copy_from_slice(&128u32.to_le_bytes());
++        b[88..92].copy_from_slice(&entries_crc.to_le_bytes());
++        let c = crc32(&b[..92]);
++        b[16..20].copy_from_slice(&c.to_le_bytes());
++        b
++    }
++
++    fn synthetic_pair(overlap: bool) -> (Header, Header, Vec<u8>, Vec<u8>) {
++        let mut entries = vec![0; 512];
++        entries[..128].copy_from_slice(&entry(40, 50, "userdata"));
++        if overlap {
++            entries[128..256].copy_from_slice(&entry(45, 60, "overlap"));
++        }
++        let c = crc32(&entries);
++        let primary = parse_header(make_header(1, 99, 2, c), 512, 1).unwrap();
++        let backup = parse_header(make_header(99, 1, 98, c), 512, 99).unwrap();
++        (primary, backup, entries.clone(), entries)
++    }
++
++    #[test]
++    fn crc32_standard_vector() {
++        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
++    }
++    #[test]
++    fn header_crc_is_checked_and_lba_bound() {
++        let mut b = vec![0; 512];
++        b[..8].copy_from_slice(GPT_SIGNATURE);
++        b[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes());
++        b[12..16].copy_from_slice(&92u32.to_le_bytes());
++        b[24..32].copy_from_slice(&1u64.to_le_bytes());
++        b[32..40].copy_from_slice(&99u64.to_le_bytes());
++        b[40..48].copy_from_slice(&3u64.to_le_bytes());
++        b[48..56].copy_from_slice(&97u64.to_le_bytes());
++        b[72..80].copy_from_slice(&2u64.to_le_bytes());
++        b[80..84].copy_from_slice(&4u32.to_le_bytes());
++        b[84..88].copy_from_slice(&128u32.to_le_bytes());
++        let c = crc32(&b[..92]);
++        b[16..20].copy_from_slice(&c.to_le_bytes());
++        assert!(parse_header(b.clone(), 512, 1).is_ok());
++        assert!(parse_header(b.clone(), 512, 2).is_err());
++        b[40] ^= 1;
++        assert!(parse_header(b, 512, 1).is_err());
++    }
++
++    #[test]
++    fn synthetic_primary_backup_gpt_validates_and_decodes() {
++        let (p, b, pe, be) = synthetic_pair(false);
++        let parts = validate_copies(&p, &b, &pe, &be, 512).unwrap();
++        assert_eq!(parts.len(), 1);
++        assert_eq!(parts[0].name, "userdata");
++        assert_eq!((parts[0].first_lba, parts[0].last_lba), (40, 50));
++    }
++
++    #[test]
++    fn synthetic_gpt_rejects_bad_backup_crc_and_overlapping_ranges() {
++        let (p, b, pe, mut be) = synthetic_pair(false);
++        be[0] ^= 1;
++        assert!(validate_copies(&p, &b, &pe, &be, 512).is_err());
++        let (p, b, pe, be) = synthetic_pair(true);
++        assert!(validate_copies(&p, &b, &pe, &be, 512).is_err());
++    }
++}
+diff --git a/cli/src/main.rs b/cli/src/main.rs
+index d5c9e6f..0fdd9fa 100644
+--- a/cli/src/main.rs
++++ b/cli/src/main.rs
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: BSD-3-Clause
+ // Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+-use anyhow::{Result, bail};
++use anyhow::{Context, Result, bail};
+ use clap::{Parser, Subcommand};
+ use clap_num::maybe_hex;
+ use itertools::Itertools;
+@@ -18,9 +18,11 @@ use util::{
+ };
+
+ use std::fs::{self, File};
++use std::io::Write;
+ use std::{path::Path, str::FromStr};
+
+ mod flasher;
++mod gpt_verify;
+ mod programfile;
+ mod util;
+
+@@ -82,6 +84,34 @@ enum Command {
+     /// Print the GPT table
+     PrintGpt,
+
++    /// Verify both GPT copies and print checked geometry
++    VerifyGpt,
++
++    /// Save both validated GPT copies to a new backup directory
++    DumpGpt {
++        #[arg(short, long, value_name = "DIR")]
++        outdir: String,
++    },
++
++    /// Read a bounded prefix of a named partition (in storage sectors)
++    DumpPrefix {
++        name: String,
++        #[arg(long)]
++        sectors: u64,
++        #[arg(short, long, value_name = "FILE")]
++        output: String,
++    },
++
++    /// Read a bounded raw LBA range (maximum 16384 sectors)
++    ReadRaw {
++        #[arg(long)]
++        start_sector: u64,
++        #[arg(long)]
++        sectors: u64,
++        #[arg(short, long, value_name = "FILE")]
++        output: String,
++    },
++
+     /// Restart the device
+     Reset {
+         #[arg(default_value = "system", value_name = "edl/off/system")]
+@@ -389,6 +419,132 @@ fn main() -> Result<()> {
+         Command::PrintGpt => {
+             print_partition_table(&mut qdl_dev, args.storage_slot, args.phys_part_idx)?
+         }
++        Command::VerifyGpt => {
++            let gpt =
++                gpt_verify::read_verified(&mut qdl_dev, args.storage_slot, args.phys_part_idx)?;
++            println!(
++                "GPT-VERIFIED lun={} sector_size={} primary_lba={} backup_lba={} first_usable={} last_usable={} disk_guid={} primary_header_crc={:08x} backup_header_crc={:08x} entries_crc={:08x}",
++                args.phys_part_idx,
++                gpt.sector_size,
++                gpt.primary_lba,
++                gpt.backup_lba,
++                gpt.first_usable,
++                gpt.last_usable,
++                gpt.disk_guid
++                    .iter()
++                    .map(|b| format!("{b:02x}"))
++                    .collect::<String>(),
++                gpt.primary_header_crc,
++                gpt.backup_header_crc,
++                gpt.entries_crc
++            );
++            for p in &gpt.partitions {
++                let bytes = (p.last_lba - p.first_lba + 1) * gpt.sector_size as u64;
++                println!(
++                    "{}] {}: start_sector = {}, {} bytes ({} kiB)",
++                    p.index,
++                    p.name,
++                    p.first_lba,
++                    bytes,
++                    bytes / 1024
++                );
++            }
++        }
++        Command::DumpGpt { outdir } => {
++            let gpt =
++                gpt_verify::read_verified(&mut qdl_dev, args.storage_slot, args.phys_part_idx)?;
++            fs::create_dir(&outdir)
++                .with_context(|| format!("refusing to overwrite GPT backup directory {outdir}"))?;
++            let files: [(&str, &[u8]); 5] = [
++                ("protective-mbr.bin", &gpt.protective_mbr),
++                ("primary-header.bin", &gpt.primary_header),
++                ("primary-entries.bin", &gpt.primary_entries),
++                ("backup-entries.bin", &gpt.backup_entries),
++                ("backup-header.bin", &gpt.backup_header),
++            ];
++            for (name, bytes) in files {
++                let path = Path::new(&outdir).join(name);
++                let mut f = std::fs::OpenOptions::new()
++                    .write(true)
++                    .create_new(true)
++                    .open(&path)?;
++                f.write_all(bytes)?;
++                f.sync_all()?;
++            }
++            let manifest = format!(
++                "qdl-rs-gpt-backup-v1\nlun={}\nsector_size={}\nprimary_lba={}\nprimary_entries_lba={}\nbackup_entries_lba={}\nbackup_lba={}\nfirst_usable={}\nlast_usable={}\ndisk_guid={}\nprimary_header_crc32={:08x}\nbackup_header_crc32={:08x}\nentries_crc32={:08x}\nentries_bytes={}\n",
++                args.phys_part_idx,
++                gpt.sector_size,
++                gpt.primary_lba,
++                gpt.primary_entries_lba,
++                gpt.backup_entries_lba,
++                gpt.backup_lba,
++                gpt.first_usable,
++                gpt.last_usable,
++                gpt.disk_guid
++                    .iter()
++                    .map(|b| format!("{b:02x}"))
++                    .collect::<String>(),
++                gpt.primary_header_crc,
++                gpt.backup_header_crc,
++                gpt.entries_crc,
++                gpt.primary_entries.len()
++            );
++            let manifest_path = Path::new(&outdir).join("GPT-BACKUP.txt");
++            let mut f = std::fs::OpenOptions::new()
++                .write(true)
++                .create_new(true)
++                .open(manifest_path)?;
++            f.write_all(manifest.as_bytes())?;
++            f.sync_all()?;
++            println!("GPT backup saved after validating primary and backup CRCs: {outdir}");
++        }
++        Command::DumpPrefix {
++            name,
++            sectors,
++            output,
++        } => {
++            let mut f = std::fs::OpenOptions::new()
++                .write(true)
++                .create_new(true)
++                .open(&output)?;
++            gpt_verify::read_prefix_to(
++                &mut qdl_dev,
++                args.storage_slot,
++                args.phys_part_idx,
++                &name,
++                sectors,
++                &mut f,
++            )?;
++            f.sync_all()?;
++            println!(
++                "read {} sectors from partition {} to {}",
++                sectors, name, output
++            );
++        }
++        Command::ReadRaw {
++            start_sector,
++            sectors,
++            output,
++        } => {
++            let mut f = std::fs::OpenOptions::new()
++                .write(true)
++                .create_new(true)
++                .open(&output)?;
++            gpt_verify::read_raw_to(
++                &mut qdl_dev,
++                args.storage_slot,
++                args.phys_part_idx,
++                start_sector,
++                sectors,
++                &mut f,
++            )?;
++            f.sync_all()?;
++            println!(
++                "read raw LBA {} + {} sectors to {}",
++                start_sector, sectors, output
++            );
++        }
+         Command::Reset { reset_mode } => {
+             firehose_reset(&mut qdl_dev, &FirehoseResetMode::from_str(&reset_mode)?, 0)?
+         }
+diff --git a/cli/src/util.rs b/cli/src/util.rs
+index 6a4cd59..ce088ea 100644
+--- a/cli/src/util.rs
++++ b/cli/src/util.rs
+@@ -12,6 +12,10 @@ pub fn read_gpt_from_storage<T: QdlChan>(
+     slot: u8,
+     phys_part_idx: u8,
+ ) -> Result<GPT> {
++    // Do not let existing write/erase/read commands proceed on a primary-only,
++    // malformed or split-brain GPT. The legacy GPT object remains the API for
++    // callers, but the new verifier validates both on-device copies first.
++    crate::gpt_verify::read_verified(channel, slot, phys_part_idx)?;
+     let mut buf = Cursor::new(Vec::<u8>::new());
+
+     // First, probe sector 1 to retrieve the GPT size
+diff --git a/qdl/src/usb.rs b/qdl/src/usb.rs
+index 4417637..0c1c15f 100644
+--- a/qdl/src/usb.rs
++++ b/qdl/src/usb.rs
+@@ -90,8 +90,13 @@ fn find_usb_handle_by_sn(
+             };
+             let sn = &prod_str[sn_pos + "_SN:".len()..];
+             if sn.eq_ignore_ascii_case(&serial_no) {
++                if dev.is_some() {
++                    bail!(
++                        "Multiple EDL devices advertise serial number {}; refusing ambiguous selection",
++                        serial_no
++                    );
++                }
+                 dev = Some(d);
+-                break;
+             }
+         }
+     }

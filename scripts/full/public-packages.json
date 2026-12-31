@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "architecture": "aarch64",
+  "desktop": {
+    "repository": "KIDult2226/desktop-env-forks",
+    "tag_prefix": "desktop-",
+    "packages": {
+      "niri-dux-touch": "niri-dux-touch",
+      "dux-shell-touch": "dux-shell-touch",
+      "dux-files-touch": "dux-files-touch",
+      "dux-qt-runtime-git": "dux-qt-runtime-git",
+      "quickshell-git": "quickshell-git",
+      "dux-plugin-zones": "dux-plugin-zones-y900",
+      "dux-plugin-virtualkeyboard": "dux-plugin-virtualkeyboard-y900"
+    }
+  },
+  "support": {
+    "repository": "KIDult2226/Y900-13-TB522FU-Linux-Mainline",
+    "tag_prefix": "y900-device-support-",
+    "packages": [
+      "dux-greeter-git",
+      "power-profiles-daemon",
+      "tb522fu-desktop-policy",
+      "y900-audio-firmware",
+      "y900-porting-services"
+    ],
+    "excluded": {
+      "dux-lenovo-extras": "current public package writes to a specific user home; needs a system-wide or skeleton package",
+      "dux-imefocus": "replaced by the version bundled in dux-plugin-virtualkeyboard-y900; declares a conflict",
+      "scx-scheds-y900": "conflicts with the distribution scx-scheds package",
+      "v4l2loopback-y900": "tied to a specific Y900 kernel ABI; kernel companion is handled separately",
+      "droidloom-*": "Android runtime / app overlays are outside this desktop rootfs subset",
+      "y900-dolby-dap": "not required for base desktop and depends on proprietary vendor components",
+      "tb522fu-camera-isp": "ships TB522FU CC14 sensor calibration material without a separately documented redistribution grant",
+      "y900-ipe-3a": "recipe explicitly marks proprietary and bundles vendor ICP/HWL assets",
+      "y900-fd-3a": "optional alternate camera provider; not selected alongside the Dux/Braun camera route",
+      "Gaze, firmware/runtime archives": "optional hardware/runtime features, not part of this rootfs package subset",
+      "dux-camera": "published 20261230 package still embeds a fixed /home/<user> path in the system broker service and helper; fixed source recipe needs rebuild/release",
+      "braun": "only used by dux-camera; omitted until rebuilt dux-camera is published"
+    }
+  }
+}
