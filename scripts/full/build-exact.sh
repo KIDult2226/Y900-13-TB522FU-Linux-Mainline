@@ -79,6 +79,8 @@ layer flash/arch/overlay
 layer /inputs/kernel/overlay
 layer /stage/tb522fu-firmware
 layer /stage/tb522fu-runtime
+[[ -d /inputs/wowtype/usr/share/tb522fu/wowtype/wtlocal ]]
+layer /inputs/wowtype
 install -d "$root/etc/tb522fu"
 printf 'lenovo-tb522fu\n' > "$root/etc/tb522fu/board"
 printf 'board=lenovo-tb522fu\nroot=arch\n' > "$root/etc/y900-arch-root"

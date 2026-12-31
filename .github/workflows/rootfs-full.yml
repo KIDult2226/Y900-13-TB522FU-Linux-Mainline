@@ -81,6 +81,12 @@ jobs:
           python3 scripts/full/stage_kernel.py --repo KIDult2226/linux \
             --kernel-tag "$KERNEL_TAG" --output "$RUNNER_TEMP/inputs/kernel" \
             --allow-build-identity
+          mkdir -p "$RUNNER_TEMP/wowtype-download" "$RUNNER_TEMP/inputs/wowtype"
+          gh release download "$PACKAGES_TAG" --repo "$GITHUB_REPOSITORY" \
+            --dir "$RUNNER_TEMP/wowtype-download" --pattern 'wowtype-models.tar.gz' --pattern 'wowtype-models.sha256'
+          (cd "$RUNNER_TEMP/wowtype-download" && sha256sum -c wowtype-models.sha256)
+          tar -xzf "$RUNNER_TEMP/wowtype-download/wowtype-models.tar.gz" -C "$RUNNER_TEMP/inputs/wowtype"
+          test -d "$RUNNER_TEMP/inputs/wowtype/usr/share/tb522fu/wowtype/wtlocal"
       - name: Install exact milestone and check the image
         run: |
           set -euo pipefail

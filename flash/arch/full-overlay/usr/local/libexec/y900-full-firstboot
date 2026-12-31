@@ -286,6 +286,17 @@ while :; do
   console_msg '密码被系统 PAM 策略拒绝；请按策略重试。账号保持同一个且首启未完成。'
 done
 
+# Install the static WowType speech model bundle for the new desktop user.
+if [[ -d /usr/share/tb522fu/wowtype/wtlocal ]]; then
+  wuid=$(id -u "$name")
+  install -d -o "$wuid" -g "$wuid" -m 0755 "/home/$name/.local" "/home/$name/.local/share" "/home/$name/.local/share/wowtype"
+  wlink="/home/$name/.local/share/wowtype/wtlocal"
+  if [[ ! -e $wlink && ! -L $wlink ]]; then
+    ln -s /usr/share/tb522fu/wowtype/wtlocal "$wlink"
+    chown -h "$wuid:$wuid" "$wlink"
+  fi
+fi
+
 # Configure DroidLoom for the new desktop user and enable real LMKD, matching
 # the frozen Y900 installation. This produces /etc/droidloom/cell.json and
 # the narrowly scoped polkit rule for droidloomd.service.
