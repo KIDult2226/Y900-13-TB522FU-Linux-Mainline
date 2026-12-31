@@ -15,8 +15,8 @@ is included because the Y900 ath12k driver selects it; it is not a device
 serial, MAC address, or user profile. Public audio ACF and CDSP/NPU files are
 still sourced from `audio/firmware/` and `firmware/npu/` and are verified with
 the same size/SHA-256 manifest. The archive does not include `/etc` settings,
-raw camera EEPROM/OTP, keys, face templates, identity values, or user data.
-Verified functional factory sensor calibration is handled separately below.
+keys, face templates, identity values, or user data. Functional camera module
+calibration is handled separately below with its known serial field redacted.
 
 The archive consists of vendor firmware whose copyright remains with its
 respective rightsholders. Its inclusion makes the existing owner-dump workflow
@@ -34,11 +34,14 @@ copy the entire state tree: learned gyro bias/temperature tables
 (`sns_gyro_cal_persist_s0*`, `sns_gyro_cal_table_s0*`), registry bookkeeping,
 `parsed_file_list.csv`, and vendor logs remain runtime state.
 
-Camera module EEPROM/OTP remains on the tablet and is read by the existing
-`y900-ipe-3a` code at runtime (`7-00502`, `8-00503`, and `ov02b10-otp4`). The
-parser consumes AWB/AF/LSC/PDAF calibration, zeroes its temporary buffer, and
-does not log or package serial bytes. Raw camera EEPROM/OTP is not copied into
-rootfs artifacts. Existing camera IQ/HWL and CC14 inputs remain unchanged.
+`tb522fu-camera-module-calibration.tar.gz` preserves the actual read-only
+NVMEM/OTP bytes from `7-00502` (OV13B10, 8192 B), `8-00503` (SC820ACS,
+4096 B), and `ov02b10-otp4` (32 B). The OV13B10 serial field at `0x1840..0x184f`
+is zeroed; every other byte is retained, including opaque tails that may hold
+defect or additional calibration tables. The existing `y900-ipe-3a` continues
+to read physical NVMEM at runtime, parse AWB/AF/LSC/PDAF where defined, and
+zero its temporary buffer without logging raw bytes or serials. Camera IQ/HWL
+and CC14 inputs remain unchanged.
 
 Build the rootfs runtime/calibration overlay with:
 
@@ -58,6 +61,12 @@ SHA-256 of the factory sensor-calibration source archive:
 
 ```text
 8e6f7bb8ce2a318369e9b6affab1d39add29ca02b720fe3cb767fe3c2d070d3a  tb522fu-sensor-factory-calibration.tar.gz
+```
+
+SHA-256 of the redacted camera module-calibration archive:
+
+```text
+2ccf7c5e2140f21ff4206e8fdce1771b96653c956f1e4f1b0106a3f4e4791736  tb522fu-camera-module-calibration.tar.gz
 ```
 
 SHA-256 of the source archive:

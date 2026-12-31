@@ -6,7 +6,7 @@
 
 1. 先确认平板的型号、**原厂 2.5.10.076、活动槽 B、已解锁、电量高于 60%**。另存个人数据、原厂分区和校验值，保留可回退的原厂启动文件。解锁会清空数据且目前没有公开回锁路径；写入 `userdata` 将再次覆盖其内容，恢复启动镜像不能找回用户数据。安装器不会替你解锁、切槽、重启进系统或修改 GPT。
 2. 只使用可信构建的完整安装包。用独立可信渠道核对发布者、源码提交和压缩包摘要后解压到一个空目录；包内同源 `SHA256SUMS` 只校验一致性。Linux 主机需要 Python 3.11+、bash、coreutils、e2fsprogs、util-linux、zstd。仅准备镜像留出 20 GiB 以上可用空间。刷写和回读合计建议预留 40 GiB 以上，个人数据备份另计。请使用普通用户准备镜像。
-3. 当前候选 rootfs 已随构建加入并校验机型级 firmware、SSC runtime/config 和 31 项实机 factory sensor-calibration records；正常 `prepare` 不再需要原厂 `vendor/` 转储。旧版/自定义基础 kit 若仍需从自己的 stock `vendor/` 补注入，才传 `--vendor /path/to/vendor`。相机 NVMEM/OTP 留在设备，由支持代码运行时解析；运行期 gyro 学习表、日志、身份数据、人脸模板与用户数据不随 rootfs。
+3. 当前候选 rootfs 已随构建加入并校验机型级 firmware、SSC runtime/config、31 项实机 factory sensor-calibration records，以及清除已知 OV13B10 serial 字段的 camera EEPROM/OTP 快照；正常 `prepare` 不再需要原厂 `vendor/` 转储。旧版/自定义基础 kit 若仍需从自己的 stock `vendor/` 补注入，才传 `--vendor /path/to/vendor`。相机运行时仍读板上 NVMEM；运行期 gyro 学习表、日志、人脸模板与用户数据不随 rootfs。
 
 在解压后的目录执行下列命令。`verify` 和 `prepare` 不访问 USB，不写平板：
 
@@ -31,7 +31,7 @@ python3 flash/arch/install-full.py prepare --output "$HOME/y900-new.img"
 - [采集与比对](FULL-REFERENCE.md)：参考机只读导出包、显式标记和启用的服务。原始记录、候选列表和差异报告仅供本地审阅。不要提交清单、用户目录、系统备份或任何私有源凭据。审核新增应用的许可、架构、依赖和兼容性后，再修改 `scripts/full/desktop-packages.txt`；每行一个官方包名，注释独占一行。`session-packages.txt` 列出首启依赖。选用官方包功能集，不自动复制测试版、远控软件、开发环境或商业应用。
 - [公开软件包](FULL-PACKAGES.md) 与 [内核组件](FULL-KERNEL.md) 分别准备。构建使用 GitHub-hosted 原生 ARM64，经 GPG 验证的 ALARM 容器；`pacman` 在空目录安装 `base`、官方软件和下载后校验的公开包。仅构建时使用临时文件仓库。不会从平板复制 `/etc`、`/var`、`/home` 或已用磁盘块。制作 ext4 前核对账户、首次启动服务、网络连接、主机密钥和随机种子等；规则只覆盖明确检查的路径，不能取代逐项审阅软件与固件的分发许可。
 - Full-rootfs 专用的人工 config delta、sudoers 原子安装检查及模块完整保留测试见 [FULL-CONFIG-DELTA.md](FULL-CONFIG-DELTA.md)。该增量目前保持手动入口，不在 build 脚本中强制应用；目标内核/首启最终验收由 rootfs 组负责。
-- 设备上的常规包走 ALARM 与公开 `[y900]`。该桌面源沿用项目当前的 `Optional TrustAll`，未提供强制签名验证，需信任仓库维护者和下载链。预装的其他设备支持包需要后续按公开 device-support release 核验并更新，内核与模块按同一 Linux release 配套更新，可运行 `y900-kernel-update --plan` 只读预览。未配置私有 `[y900-local]`。不预装 Android 数据、第三方登录、运行期 SSC state、相机 raw EEPROM、脸部模板或蓝牙身份；机型级静态 SSC runtime/config 与审核后的 factory sensor calibration 已包含。
+- 设备上的常规包走 ALARM 与公开 `[y900]`。该桌面源沿用项目当前的 `Optional TrustAll`，未提供强制签名验证，需信任仓库维护者和下载链。预装的其他设备支持包需要后续按公开 device-support release 核验并更新，内核与模块按同一 Linux release 配套更新，可运行 `y900-kernel-update --plan` 只读预览。未配置私有 `[y900-local]`。不预装 Android 数据、第三方登录、运行期 SSC state、已识别的相机模块 serial、脸部模板或蓝牙身份；机型级静态 SSC runtime/config、factory sensor calibration 与脱敏 camera calibration snapshots 已包含。
 - `rootfs-base` 和 `make-rootfs.sh` 仍是原来的基础系统流程。完整镜像使用独立入口，**不要用基础流程重设完整版的口令**。
 
 本地验证：`fakeroot python3 -m pytest -q tests/full`（部分测试用 fakeroot 模拟 root 属主和权限）。发布前还要在真实备用机完成备份、分区核验、首装、断电冷启动、首启账户恢复、桌面触控与软键盘、网络、音频、休眠唤醒、包更新和可回退性验证；记录版本和制品摘要。打包链接与校验值一致、许可和中英发布说明通过审查后才能发布。

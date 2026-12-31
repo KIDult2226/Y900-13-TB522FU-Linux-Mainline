@@ -41,8 +41,10 @@ SSC 注视路径也不再要求单独注入：`firmware/device-inputs/tb522fu-ss
 `DEVICE_OVERLAY_DIR=... make-rootfs.sh ...` 合入 rootfs。相机硬件调校与
 IQ/HWL 数据仍由已跟踪的 `packages/y900-ipe-3a/y900-ipe-assets.tar.zst` 和
 `packages/tb522fu-camera-isp/tb522fu-cc14.tar.gz` 包配方提供。OV13B10/SC820ACS
-EEPROM 与 OV02B10 OTP 保留在板上 NVMEM，由 `y900-ipe-3a` 运行时读取校准字段；
-不复制含模块序列号的原始 EEPROM image。
+EEPROM 与 OV02B10 OTP 的实机功能数据另存为
+`tb522fu-camera-module-calibration.tar.gz`：OV13B10 的 16 B serial 字段清零，
+其它 EEPROM/OTP 字节原样保留。`y900-ipe-3a` 仍从板上 NVMEM 读取实时值；
+rootfs 内脱敏快照保留校准输入，不替代运行时硬件读数。
 
 | 资产 | 公开位置 | SHA-256 / 说明 |
 |---|---|---|

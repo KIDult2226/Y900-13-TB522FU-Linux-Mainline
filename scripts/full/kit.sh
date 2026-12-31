@@ -12,7 +12,8 @@ install -m644 "$inputs/packages/sources.json" "$out/packages.json"
 printf '%s\n' "$GITHUB_SHA" > "$out/revision.txt"
 for file in flash/arch/{install-full.py,flash-full.py,make-firmware-overlay.sh,firmware-manifest.tsv} \
             flash/arch/build-qdl-rs-patched.sh flash/arch/qdl-rs-patches/{0001-verified-gpt-and-bounded-reads.patch,README.md} \
-            firmware/npu/cdsp.* firmware/npu/cdsp_dtb.* audio/firmware/aw88461_acf.bin \
+            firmware/npu/cdsp.* firmware/npu/cdsp_dtb.* \
+            audio/firmware/{aw88461_acf.bin,TB522FU-skt-tplg.bin} \
             docs/FULL-*.md; do
     install -Dm644 "$file" "$out/$file"
 done

@@ -16,7 +16,7 @@
 | 步 | 目的 | 做什么 | 判据 |
 |---|---|---|---|
 | 1 | 解锁并留回退底牌 | 9008 EDL 备份 LUN4/LUN0，UBL 解锁，恢复原厂 LUN4 GPT 与 `boot_a/boot_b` | `fastboot getvar unlocked` 为 `yes` |
-| 2 | 准备固件 | 从自己的设备/原厂包提取 vendor 固件，生成 firmware overlay | 107 个文件对上 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)（其中 20 个 CDSP 与 1 个 ACF 来自公开仓库） |
+| 2 | 准备固件 | 从自己的设备/原厂包提取 vendor 固件，生成 firmware overlay | 108 个文件对上 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)（其中 20 个 CDSP、ACF 与 bc25 topology 来自仓库） |
 | 3 | 生成 rootfs（不编译） | `make-rootfs.sh` 拼装 Arch base + overlay + 固件；`boot_b` 直接下载 Release 的 universal 镜像 | ext4 标签 `arch`、`/etc/y900-arch-root` 含 board/root 标记 |
 | 4 | 写入并首启 | 从**本机 GPT** 解析 `boot_b` 与 `userdata` 的 LBA，9008 写入并回读核验 | 串口 `1d6b:0104`，`root/arch` 登录，`resize2fs` 扩满 |
 | 5 | 桌面与 Y900 配置 | 联网，配 `[y900]` Release 源，装预编译桌面包/插件/模板；安装自适应 ZRAM 与内存策略 | `niri-session` + DMS 进入桌面；`niri validate` 通过；`df -h /` 显示实际 userdata 大小 |
@@ -75,7 +75,7 @@
 | 桌面栈包 | [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) `releases/latest/download`（latest 以 Releases 为准，不写死 tag；含 `y900.db` 与 aarch64/x86_64 各 7 个包）或按 `stacks/desktop.json` 当前 pin 构建 | 配 `[y900]` 后 `pacman -S`，或下载后 `pacman -U` | 最新版已进 release；需要更新栈时手动 `workflow_dispatch` 或本地构建 |
 | 刷机套件 | 本仓库 [`flash/arch/`](../flash/arch/)（overlay/manifest、`make-rootfs.sh`、`gpt-part-info.py`、`board/self-update.sh`）；portable `boot_b` 从 `KIDult2226/linux` 最新合适 release 取（脚本自动选择） | 克隆本仓库；或下载 release | 是；旧 `arch-kit-*` release 已清理废弃，不再使用 |
 | 配置模板 | 本仓库 [`configs/y900/`](../configs/y900/README.md)：niri/DMS/EasyEffects/ambient/system | 同上 | 是 |
-| 固件（107 文件）、SSC runtime 与 factory sensor calibration | 86 个非公开源固件在 `firmware/device-inputs/tb522fu-firmware-overlay.tar.gz`；20 个 CDSP + ACF 由仓库公开输入补齐；SSC runtime/config 与 31 个 `*fac_cal*`/`ads610x_cali.dat` 工厂校准项在 `firmware/device-inputs/` | `make-firmware-overlay.sh bundled` 与 `make-device-runtime-overlay.sh` 生成并验证输入；运行期 gyro learning state/logs 与 raw camera EEPROM（含 serial）、MAC、密钥、人脸模板和用户数据不分发 |
+| 固件（108 文件）、SSC runtime 与 factory calibration | 86 个非公开源固件在 `firmware/device-inputs/tb522fu-firmware-overlay.tar.gz`；20 个 CDSP、ACF 与 bc25 topology 由仓库公开输入补齐；SSC runtime/config、31 项 sensor factory calibration 和脱敏三摄 EEPROM/OTP 快照在 `firmware/device-inputs/` | 两个 overlay builder 做 manifest/hash/member-path 校验；仅清除已识别的 OV13B10 serial field，运行期 gyro learning state/logs、MAC、密钥、人脸模板和用户数据不分发 |
 | Magisk v30.7 APK | [topjohnwu/Magisk](https://github.com/topjohnwu/Magisk/releases/tag/v30.7) | `~/Y900/private/magisk/Magisk-v30.7.apk` | 否（第三方） |
 | `dux-lenovo-extras` | <https://github.com/KIDult2226/dux-lenovo-extras> `main` `7a976af9` | git clone | 是 |
 | 其它应用包 | `dux-gallery` / `mark-shot` / `PiliPlus` / `mpv-dux-y900` / `media-kit` release；Y900 硬件/服务包从公开 `y900-device-support-*` release 直装（2.9.0）；SPlayer、WPS 等按各自来源 | 按第 2.9 节 | Y900 硬件/服务（相机、音频、NPU、PPD、充电旁路）、Gaze/HWKM 与 Dux greeter 已公开 release；SPlayer/WPS 等为应用侧来源 |
@@ -161,10 +161,10 @@ UBL 包内文件哈希（参考机）：`TB522_xbl_s_devprg_ns.melf` `ba48ef98�
 
 ```bash
 cd ~/Y900/repos/y900-porting
-# 1) 固件 overlay（107 个目标；均由仓库的机型级 input /公开固件构成）
+# 1) 固件 overlay（108 个目标；均由仓库的机型级 input /公开固件构成）
 ./flash/arch/make-firmware-overlay.sh bundled /tmp/y900-fw-overlay
 
-# 2) SSC runtime/config + verified factory sensor calibration overlay;
+# 2) SSC runtime/config + verified factory sensor/camera calibration overlay;
 #    learned runtime state and vendor logs are excluded
 ./flash/arch/make-device-runtime-overlay.sh /tmp/y900-runtime-overlay
 
@@ -927,11 +927,11 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 12. **DroidLoom 渲染后端**。不要设置 `debug.renderengine.backend=skiavkthreaded`；在 Turnip 上会导致 `GaneshVkRenderEngine` 析构崩溃、framework 反复重启。保持默认 SkiaGL。
 13. **DroidLoom 内存/进程策略（8+128/12+256 等注意）**。`droidloomd.service` 不设 `MemoryMax/MemoryHigh`；宿主压力用 `droidloom-memory-pressure.service` 调 `am kill-all`；脚本阈值按 `MemTotal` 自动缩放（16GB 参考值约 1536/1024/512MB，12GB 相应降低），也可用 `DROIDLOOM_MP_*` 覆盖；THP 由 `tb522fu-thp-madvise.service` 持久设为 `madvise`。ZRAM 与 `vm.min_free_kbytes` 由 `y900-zram-setup` 按内存计算（ZRAM 50%，上限 8GiB，下限 1GiB；不再固定 4G/64MB）。
 14. **音频边界**。日用六路硬件上限 1023，monitor 超时/异常回 767 并 ramp；不要裸写 1023 或提高增益绕过 Awinic 监测。DAP（`y900-dolby.service`）与 StockDAX/Studio2 只保留一个音频路由；当前参考机 DAP 启用、StockDAX 保留回退，切换前停流并备份 `~/.local/state/y900-stockdax/`，DAP 回退见 `audio/dolby-dap/README.md`。
-15. **配置模板占位符与本机日常模板**。`configs/y900/` 中 `/home/USER`、`USER`、蓝牙 MAC（`XX_XX_XX_XX_XX_XX`）必须替换；`dms/plugin_settings.json` 不含个人设备 ID/局域网主机；逐机 ICC/3D LUT、raw EEPROM serial bytes 与 runtime sensor learning state 不分发；已审核 factory sensor calibration 单独用固定哈希输入，camera NVMEM/OTP 由运行时代码读取。机型级 firmware/SSC/static sensors config 已在仓库 inputs 中提供。Gaze/HWKM、`tb522fu-camera-isp` 与 `dux-greeter` 已公开在 `packages/` 与 `y900-device-support-*` release。2.8.2 与 `configs/y900/system/README.md` 列出的 UPower/logind/s2idle/greeter/handoff/bluetooth/module-index/PM3/scx_lavd 等本机日常模板已公开，但需按自己的设备/用户选择启用。
+15. **配置模板占位符与本机日常模板**。`configs/y900/` 中 `/home/USER`、`USER`、蓝牙 MAC（`XX_XX_XX_XX_XX_XX`）必须替换；`dms/plugin_settings.json` 不含个人设备 ID/局域网主机；逐机 ICC/3D LUT、OV13B10 serial field 与 runtime sensor learning state 不分发；其余实机 camera EEPROM/OTP 功能数据按哈希固定输入，运行时代码仍读取板上 NVMEM。已审核 factory sensor calibration 另有独立输入。机型级 firmware/SSC/static sensors config 已在仓库 inputs 中提供。Gaze/HWKM、`tb522fu-camera-isp` 与 `dux-greeter` 已公开在 `packages/` 与 `y900-device-support-*` release。2.8.2 与 `configs/y900/system/README.md` 列出的 UPower/logind/s2idle/greeter/handoff/bluetooth/module-index/PM3/scx_lavd 等本机日常模板已公开，但需按自己的设备/用户选择启用。
 16. **AON 注视不息屏**。模块按需上电，daemon 仅在解锁+亮屏时打开 `/dev/tb522fu-aon-cam`；停止/锁屏/关屏会下电。`lenovo-extras-ctl attention status` 可查状态；后台模块常驻约 20 KB 但不持电。
 17. **SPlayer/WPS 等应用已知坑**。WPS 崩溃与 `lastSkin=2018white_dark`/`kconfigcenter` 缓存有关，清理 `~/.config/Kingsoft/Office.conf` 里的皮肤键及配置中心缓存（参考机备份 `~/.local/state/wps-fix-20261220/`）；SPlayer-Next 是 ARM64 包，首次启动依赖 Dux 重启后可见。
 18. **128G f2fs 方案不要用**。那是 f2fs-tools 的 WIP partial-shrink；本路径直接把整个 userdata 给 ext4。
-19. **逐机材料按功能分类**。只带入路径明确、逐文件审核的硬件 factory-calibration records；不收录整个 `/sensors/state`、gyro runtime learning/logs、raw camera EEPROM/OTP（含模块 serial）、UBL 第三方镜像、MAC、密钥、人脸模板或用户数据。相机 AWB/AF/LSC/PDAF 仍由运行时 NVMEM/OTP 解析，不能以虚构默认值替代。
+19. **逐机材料按功能分类**。只带入路径明确、逐文件审核的 sensor factory-calibration records 与实机 camera EEPROM/OTP；OV13B10 已知 16 B serial field 清零，其余原始字节（含未分类尾区）保留。运行期 gyro learning/logs、UBL 第三方镜像、MAC、密钥、人脸模板或用户数据不带入；相机 AWB/AF/LSC/PDAF 仍由运行时 NVMEM/OTP 解析，不以虚构默认值替代。
 20. **SKU 排查（8+128 / 12+256 卡顿）**：先看 `free -h`、`zramctl`、`sysctl vm.min_free_kbytes vm.swappiness vm.page-cluster`、`systemctl status zram-swap.service droidloom-memory-pressure.service`、`df -hT /` 与 `/proc/pressure/memory`；确认已装自适应 zram/memory-pressure（2.8/2.10）、rootfs 已扩满、未使用 16+512 的固定阈值。
 
 ## 5. 本机文件与这次推入 repo 的内容
@@ -940,7 +940,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 
 - `flash/arch/overlay/`：首启 rootfs 配置（fstab、hostname、modules-load/modprobe、UCM/音频拓扑、systemd wants；含 `tb522fu_sd` 自动加载与 `keep_panel_on=1`）。
 - `flash/arch/make-firmware-overlay.sh`、`make-rootfs.sh`、`make-bootimg.sh`、`make-root-id.sh`。
-- `flash/arch/firmware-manifest.tsv`：107 个固件目标路径、大小、SHA-256 与来源（20 个 `cdsp*` 为公开 `firmware/npu/`，`aw88461_acf.bin` 为公开 `audio/firmware/`，其余来自自有转储）。
+- `flash/arch/firmware-manifest.tsv`：108 个固件目标路径、大小、SHA-256 与来源（20 个 `cdsp*`、`aw88461_acf.bin` 与 `TB522FU-skt-tplg.bin` 为仓库输入，其余来自自有转储）。
 - `flash/arch/board/`：`self-update.sh`（板端 release 自更新、companion 安装/回退）与 zram 模板；旧 `prepare-boot-loom10.sh`/`select-kernel.loom*` 因绑定个人路径/用户名与缺失脚本已移除。
 - `configs/y900/`：niri、DMS、EasyEffects、ambient daemon、systemd/udev/modprobe、greetd niri 模板（已脱敏）。
 - `packages/gaze-y900/`、`packages/gaze-y900-camera-gui/`、`packages/tb522fu-camera-isp/`：Gaze 0.6.2 Y900 源码/PAM/HWKM/相机 GUI 与 libcamera 软 ISP 配方/预编译包；`packages/dux-greeter/`：上游 v2.2.1 arm64 登录页包。
@@ -951,7 +951,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 
 最新合适内核 release 由 [Releases](https://github.com/KIDult2226/linux/releases) 按资产发现（见 2.10；portable `boot_b`、Image/modules/DTB、userspace tar 与 `SHA256SUMS`）；板端自更新见 2.10。旧 `arch-kit-*` 已清理废弃。当前板端冻结内核为 `7.4.0-rc7-tb522fu-loom10 #190`（`y900/loom10` `917c0a45`，release `y900-loom10-20261230-ipa4`）；PPD `0.30-15` 与 `v4l2loopback-y900 0.15.4-4` 已并入公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)，见 [RELEASES.md](RELEASES.md)。
 
-留在本机、未上传的文件：原厂全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（13 GB）、UBL 包（第三方）、旧 `y900-fw.tar` 原始 dump、`arch.img`/`arch-rootfs.tar.gz`、SPlayer/WPS 等本地包、raw camera EEPROM/OTP（可能含模块 serial）、gyro runtime state/logs、原厂 DAX/IR/3D LUT、Gaze face template。审核后的工厂传感器校准、机型级 firmware、SSC runtime/config、相机 IQ/HWL 与 ACF/CDSP 输入已分别随仓库和 `packages/` 配方提供。
+留在本机、未上传的文件：原厂全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（13 GB）、UBL 包（第三方）、旧 `y900-fw.tar` 原始 dump、`arch.img`/`arch-rootfs.tar.gz`、SPlayer/WPS 等本地包、gyro runtime state/logs、原厂 DAX/IR/3D LUT、Gaze face template。审核后的工厂传感器校准、剔除已识别 serial field 的摄像头 EEPROM/OTP 快照、机型级 firmware、SSC runtime/config、相机 IQ/HWL 与 ACF/CDSP 输入已分别随仓库和 `packages/` 配方提供。
 
 ## 6. 过程时间线
 

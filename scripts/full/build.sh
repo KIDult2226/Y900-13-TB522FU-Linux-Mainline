@@ -103,7 +103,7 @@ layer() {
 }
 # Complete family inputs are staged from reviewed repository archives, not
 # copied from a live rootfs. The firmware builder checks all 108 manifest
-# entries; SSC overlay imports only hash-pinned factory calibration records,
+# entries; SSC overlay imports hash-pinned factory and camera calibrations,
 # not learned sensor state or logs.
 bash flash/arch/make-firmware-overlay.sh bundled /stage/tb522fu-firmware
 bash flash/arch/make-device-runtime-overlay.sh /stage/tb522fu-runtime
