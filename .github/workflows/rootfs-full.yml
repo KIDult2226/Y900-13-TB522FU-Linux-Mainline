@@ -2,9 +2,6 @@ name: rootfs-full
 on:
   workflow_dispatch:
     inputs:
-      desktop_tag:
-        description: "Optional desktop-env-forks release tag"
-        type: string
       support_tag:
         description: "Optional public Y900 device support release tag"
         type: string
@@ -43,14 +40,12 @@ jobs:
       - name: Stage checked public releases
         env:
           GH_TOKEN: ${{ github.token }}
-          DESKTOP: ${{ inputs.desktop_tag }}
           SUPPORT: ${{ inputs.support_tag }}
           KERNEL: ${{ inputs.kernel_tag }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/kit"
           args=()
-          if [[ -n $DESKTOP ]]; then args+=(--desktop-tag "$DESKTOP"); fi
           if [[ -n $SUPPORT ]]; then args+=(--support-tag "$SUPPORT"); fi
           python3 scripts/full/stage_packages.py \
             --frozen-desktop-dir private-inputs/desktop/frozen-20270101 \
