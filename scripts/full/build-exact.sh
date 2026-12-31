@@ -16,7 +16,7 @@ printf '%s\n' \
 pacman-key --init
 pacman-key --populate archlinuxarm
 # Container tools needed by the assembler (not pakcages installed into the target rootfs).
-pacman -Sy --noconfirm --needed python zstd e2fsprogs kmod systemd sudo
+pacman -Sy --noconfirm --needed python zstd e2fsprogs kmod sudo
 # Stage the exact frozen package set as an offline package repository.
 for pkg in /inputs/packages/*.pkg.tar.*; do
     case ${pkg##*/} in
