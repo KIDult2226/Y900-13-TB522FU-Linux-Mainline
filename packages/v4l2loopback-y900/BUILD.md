@@ -1,6 +1,6 @@
 # v4l2loopback-y900
 
-Y900-patched v4l2loopback 0.15.4 (`sysfs` capture_open/capture_streaming/reader_count plus wemeet `memory=0`/nonblocking repeat compatibility). Package `0.15.4-4` ships the prebuilt module (`this_module=0x500`) for kernel `7.4.0-rc7-tb522fu-loom10` (#190, `y900-loom10-20261230-ipa4`) in public release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230), together with the persistent module-load/modprobe configs. It is marked `manual` because rebuilding requires the exact running kernel build tree.
+Y900-patched v4l2loopback 0.15.4 (`sysfs` capture_open/capture_streaming/reader_count plus wemeet `memory=0`/nonblocking repeat compatibility). Package `0.15.4-4` ships the prebuilt module (`this_module=0x500`) for kernel `7.4.0-rc7-tb522fu-loom10` (#190, `最新内核 release`) in public release [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest), together with the persistent module-load/modprobe configs. It is marked `manual` because rebuilding requires the exact running kernel build tree.
 
 Rebuild on the maintainer workstation (cross compile against the running kernel tree; never build on Y900):
 

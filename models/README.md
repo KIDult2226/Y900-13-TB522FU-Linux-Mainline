@@ -12,4 +12,4 @@ Dux Gallery 的 TinyCLIP 模型归档放在 [`KIDult2226/dux-gallery`](https://g
 ./scripts/install-models.sh --from-release
 ```
 
-模型权重不提交进 git，也不塞进 pacman 包；许可与第三方声明见 `dux-gallery` 的 `THIRD_PARTY_NOTICES.md`。Y900 专用的 QNN HTP 运行时仍在 `npu/` 和公开 release `y900-device-support-20261230` 的 `y900-npu-runtime.tar.zst` 中。
+模型权重不提交进 git，也不塞进 pacman 包；许可与第三方声明见 `dux-gallery` 的 `THIRD_PARTY_NOTICES.md`。Y900 专用的 QNN HTP 运行时仍在 `npu/` 和公开 release `最新设备支持 release` 的 `y900-npu-runtime.tar.zst` 中。

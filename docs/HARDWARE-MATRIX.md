@@ -72,7 +72,7 @@
 | S6 | 无线充电（磁吸手写笔） | 在机 | 🟡 | P1 | DTS 声明 CPS8601 `charger@41` 与 `CONFIG_CHARGER_TB522FU_PEN=m`，已合入 `y900/loom10`；尚无实笔满电截止复验。 | 新镜像上板复验吸附充电、满电 3 s/低电流截止与 24 h 复检。 | CP368; `e2539e91c` |
 | S7 | 电量、充放电方向与有线充电 | 在机 | 🟡 | P1 | 基础有线充放电与 UPower 正常；`battmgr -110` 根因（`&i2c5`/SE5）已由 `#178` 修复；`y900-porting-services 1.0.0-26` 已含 `usb_input_limit()`、重协商 hold 存活与按实测供/电池反馈判断的旁路，配合 Dux 充电上限（50–100%，5 点回差）；`flash/arch/overlay/etc/modules-load.d/tb522fu.conf` 已把 `i2c_qcom_geni`/`wcd939x_usbss`/`pmic_glink*`/`ucsi_glink`/`qcom_battmgr` 移至 `qcom_q6v5_pas` 前（`ISSUE-2` 缓解）；ADSP 满电 PPS 循环重协商根因仍未闭合。 | 补 `1.0.0-26` 非 PD/5 V 与物理拔线、`PD_PPS` 实插回归；内核侧继续跟进 `ISSUE-2` 竞态与 ADSP 满电 PPS 重协商策略（[CHARGING.md](CHARGING.md)）。 | CP187; CP459; CP478; CP626; CP660; CP662; CP674 |
 | S8 | 断电后硬件 RTC | 在机 | ✅ | — | PMK8550 SDAM `rtc-offset@60` nvmem offset + `RTC_HCTOSYS/SYSTOHC=rtc0`；`hwclock --systohc` 与跨重启硬件持久读回一致（非 NTP）。 | 变更 RTC DT/驱动后复验。 | CP319 |
-| S9 | 温度监测与降频 | 在机 | ✅ | — | 54 个热区；`#190`（`y900-loom10-20261230-ipa4`）接入 16 个单核 80/85 °C `power_allocator` hard cap 与 GPU EM，满载热控正常（旧 102–105 °C 消除）。 | 保留热保护；长烤对比见 PF3。 | CP653 |
+| S9 | 温度监测与降频 | 在机 | ✅ | — | 54 个热区；`#190`（`最新内核 release`）接入 16 个单核 80/85 °C `power_allocator` hard cap 与 GPU EM，满载热控正常（旧 102–105 °C 消除）。 | 保留热保护；长烤对比见 PF3。 | CP653 |
 
 ## 硬件 · 算力与传感器
 
@@ -165,11 +165,11 @@
 | DL5 | Linux 与 Android 双向分享 | 在机 | ✅ | — | 两向单图、文本、多件实收且 URI 权限回收正常。 | — | CP94 |
 | DL6 | 应用按需网络定位 | 在机 | ✅ | — | 实收非模拟位置，撤权后线程归零。 | 非卫星定位。 | CP93 |
 | DL7 | Android 原生 HDR | 在机 | 🟡 | P1 | 显式 PQ 静图/动态序列贯通 Android→DMA-BUF→niri→KMS 并退回 SDR。 | 补普通应用自动协商与 HEVC Main10。 | CP154 |
-| DL8 | 原神阴影方块闪烁排查 | 在机 | ✅ | — | `droidloom v0.1.0-69`（Mesa 26.3.3 IR3 gen>=8 FP32 MAD→ALU delay +1）上板修复，正式检查 59.792 FPS（noise -0.044%）；上游跟踪 Mesa MR `!47871` / DroidLoom `#220`。 | 跟踪上游合并后撤销本地补丁。 | CP645–652 |
+| DL8 | 原神阴影方块闪烁排查 | 在机 | ✅ | — | `droidloom v0.1.0-75`（Mesa 26.3.3 IR3 gen>=8 FP32 MAD→ALU delay +1）上板修复，正式检查 59.792 FPS（noise -0.044%）；上游跟踪 Mesa MR `!47871` / DroidLoom `#220`。 | 跟踪上游合并后撤销本地补丁。 | CP645–652 |
 | DL9 | Android Activity Embedding 与 Settings 双栏 | 在机 | ✅ | — | Settings 同 task `isEmbedded=true` 实屏双栏通过。 | 仅对自带规则/属性应用生效。 | CP220 |
 | DL10 | DroidLoom 合成稳定性与 Monet 取色 | 在机 | ✅ | — | 恢复 SkiaGL 后 RenderEngine crash=0；CP658（`droidloom 5e7ffa9`）修复 `droidloom-monet-overlay.path` 双监听撞限频问题，连发 7 次启动 PASS、Android `[x] com.android.shell:DroidloomMonet` / `#ff9d6e1a`、`0 failed units`。 | 真实换壁纸自然复验。 | CP362; CP593; CP658 |
-| DL11 | adaptive 图标 `config_icon_mask` 与 `droidloom-gui` | 在机 | ⏳ | 等待 | `droidloom-y900-icon-overlay 1.0.0-1` 与 `droidloom-gui 0.1.0-71` 已纳入 `y900-device-support-20261230`。 | 重启 DroidLoom 后目视核对图标与管理窗口。 | CP372 |
-| DL12 | DroidLoom 输入与 `system_server` 稳定性 | 在机 | ⏳ | 等待 | `droidloom-y900-inputflinger 1.0.0-1` 已纳入 `y900-device-support-20261230`。 | 重启 DroidLoom 后验证 cell 映射新库及长稳无 `RefCell already borrowed`。 | CP378 |
+| DL11 | adaptive 图标 `config_icon_mask` 与 `droidloom-gui` | 在机 | ⏳ | 等待 | `droidloom-y900-icon-overlay 1.0.0-1` 与 `droidloom-gui 0.1.0-71` 已纳入 `最新设备支持 release`。 | 重启 DroidLoom 后目视核对图标与管理窗口。 | CP372 |
+| DL12 | DroidLoom 输入与 `system_server` 稳定性 | 在机 | ⏳ | 等待 | `droidloom-y900-inputflinger 1.0.0-1` 已纳入 `最新设备支持 release`。 | 重启 DroidLoom 后验证 cell 映射新库及长稳无 `RefCell already borrowed`。 | CP378 |
 | DL13 | DroidLoom 通知铃声与本地铃声同步 | 在机 | ✅ | — | `droidloom-y900-notification-sound 1.0.0-3` 自动恢复 `cell.json` override 并同步宿主铃声，恢复默认 `Information_dialog` 后用户确认正常。 | 手动改 Android 系统默认音会同步影响“跟随系统”应用。 | CP605 |
 | DL14 | DroidLoom 内存控制与原厂机制对照 | 在机 | 🟡 | P1 | `MemoryLimiter 768/512` 与真实 LMKD、`ebpf-freezer` 后台冻结回收已验证。 | 待合并 `0017` MicroG 补丁与 FTRACE/BPF 内核配置进主线。 | CP588–592 |
 | DL15 | DroidLoom 音频直通宿主桌面音效 | 在机 | 🟡 | P1 | 宿主侧 DAP `1.0.0-7` 用户确认可用（StockDAX 回退保留）。 | 补 DroidLoom Android 实播听感、旋转联动与麦克风路径验证。 | CP420; CP434; CP633 |

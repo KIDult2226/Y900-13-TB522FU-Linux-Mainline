@@ -58,7 +58,7 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/y900-s2idle.conf
 
 | 问题 | 原因 | 仓库现状 / 处理 |
 |---|---|---|
-| 没声音 / 无 TB522FU 声卡 | 缺少新格式固件（SKTune/ACF） | 安装公开 release `y900-device-support-20261230` 的 `y900-audio-firmware 1.0.0-10`（SKTune bc25 `TB522FU-skt-tplg.bin` `8efa4d5a…` + `aw88461_acf.bin`；源码与哈希见 `audio/firmware/README.md`），重启或重载音频后用 `aplay -l`/PipeWire 检查。 |
+| 没声音 / 无 TB522FU 声卡 | 缺少新格式固件（SKTune/ACF） | 安装公开 release `最新设备支持 release` 的 `y900-audio-firmware 1.0.0-10`（SKTune bc25 `TB522FU-skt-tplg.bin` `8efa4d5a…` + `aw88461_acf.bin`；源码与哈希见 `audio/firmware/README.md`），重启或重载音频后用 `aplay -l`/PipeWire 检查。 |
 | 切到 Dolby DAP 后像没声音 | DAP 输出比直连低约 10–16 dB，且默认把音量控制卡到 sink 45 | 这是 Dolby 路由/增益策略，不是硬件故障。默认保持直连 sink 46；切到 Dolby 前先执行 `wpctl set-volume 46 0.9`（以 `wpctl status` 实际编号为准），再 `wpctl set-default 45`。`y900-dolby-dap 1.0.0-7` 负责 profile 与热切（含 `loud` 后处理链），不自动改默认 sink。 |
 | `cam --list` 无相机、开机服务被 skip | `self-update.sh` 更新 companion 时可能覆盖相机/AON unit；旧 unit 的 `ExecCondition` 会因显示未就绪跳过整个服务 | 仓库已提供修复后的 `configs/y900/system/etc/systemd/system/tb522fu-camera-loom10.service` 和 `tb522fu-aon-cam.service`；从仓库/`overlay-local` 恢复后 `sudo systemctl daemon-reload`，再 `systemctl enable --now tb522fu-camera-loom10.service tb522fu-aon-cam.service`。不要只重新安装内核模块而漏掉 unit。`self-update.sh` 会安装 release companion，但旧本地 unit 覆盖层可能残留；按 `docs/CAMERA-IFE980-FD.md` 核对。 |
 | `duxcamera` 报 `FD route setup failed` / 无相机 | FD 配置缺失（或回退 Braun 后残留配置） | `packages/y900-fd-3a/README.md` 已列出：确认 `/etc/modprobe.d/90-y900-camera-fd.conf` 和 `/etc/systemd/system/y900-camera-broker.service.d/10-fd.conf` 存在；当前公开 `y900-fd-3a` 包含 FD 默认 drop-in，安装/升级后检查 `pacman -Q y900-fd-3a` 与 `systemctl status y900-camera-broker`。回退 Braun 时删除这两个文件并 `systemctl daemon-reload`、重启；不要把 FD 和 Braun 的 drop-in 混用。 |

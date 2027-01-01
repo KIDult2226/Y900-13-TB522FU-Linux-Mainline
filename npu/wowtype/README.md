@@ -5,7 +5,7 @@
 公开交付拆成两部分：
 
 - 本目录：`BUILD.md`、`PKGBUILD`、`patches/`（含 `tracked-changes-vs-de0aa926.patch`）、`UPSTREAM_COMMIT.txt`、`source-SHA256SUMS.txt`。
-- 公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)：
+- 公开 release [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)：
   - `wowtype-0.7.18-npu-source.tar.zst`（完整源码快照）
   - `wowtype-npu-runtime.tar.zst`（板端 `/usr/local/lib/wowtype-npu/{qnn,dsp,ort}` 运行时树）
 

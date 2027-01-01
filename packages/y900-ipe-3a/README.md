@@ -1,6 +1,6 @@
 # y900-ipe-3a
 
-> 公开源码与配方位于本目录（`KIDult2226/Y900-13-TB522FU-Linux-Mainline` `packages/y900-ipe-3a/`），预编译 aarch64 包随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 分发（`y900-ipe-3a-0.3.8-1-aarch64.pkg.tar.zst`）。
+> 公开源码与配方位于本目录（`KIDult2226/Y900-13-TB522FU-Linux-Mainline` `packages/y900-ipe-3a/`），预编译 aarch64 包随公开 release [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) 分发（`y900-ipe-3a-0.3.8-1-aarch64.pkg.tar.zst`）。
 > 适用设备：**Lenovo Y900 13（TB522FU / SM8750）**，不含逐机序列号、校准或用户数据。
 >
 > 板端验证：`0.3.8-1` 已在 Y900 通过（CP661：动态预览 `VBLANK`、拍照长曝光降增益、高 ISO IQ、`P2_TUNING=1`/`EEPROM=1` 默认开启、opt-in `DYN_ANR142=0`；三摄实拍 `σ_mean(Y)` 降 28%–41%，`ov02b10-otp4` 首次实机加载通过，零 fault）。

@@ -1,6 +1,6 @@
 # 公开硬件与服务包源码（Y900 / TB522FU）
 
-本目录收齐了 Y900 硬件、系统服务、桌面适配和 DroidLoom 扩展的 Arch 配方、补丁与源码（共 24 个包目录；`dux-lenovo-extras` 源码在独立公开仓库 [`KIDult2226/dux-lenovo-extras`](https://github.com/KIDult2226/dux-lenovo-extras)，`wowtype-npu` 在 [`npu/wowtype/`](../npu/wowtype/README.md)）。对应的 23 个预编译 `aarch64` / `any` pacman 包发布在公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)（独立 `dux-imefocus` 已移出默认 bundle）。
+本目录收齐了 Y900 硬件、系统服务、桌面适配和 DroidLoom 扩展的 Arch 配方、补丁与源码（共 24 个包目录；`dux-lenovo-extras` 源码在独立公开仓库 [`KIDult2226/dux-lenovo-extras`](https://github.com/KIDult2226/dux-lenovo-extras)，`wowtype-npu` 在 [`npu/wowtype/`](../npu/wowtype/README.md)）。对应的 23 个预编译 `aarch64` / `any` pacman 包发布在公开 release [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)（独立 `dux-imefocus` 已移出默认 bundle）。
 
 仅适用于 **Lenovo Y900 13（TB522FU，SM8750）**，不含逐机序列号、校准、人脸模板或用户数据。原厂固件、库和算法归原权利人所有，按原厂许可使用，不提供担保。
 
@@ -34,7 +34,7 @@
 
 ## 安装与构建
 
-- **直接安装（推荐）**：下载 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 全部资产并校验 `SHA256SUMS`，运行：
+- **直接安装（推荐）**：下载 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) 全部资产并校验 `SHA256SUMS`，运行：
   ```bash
   sudo ./install-y900-public-support.sh --assets-dir . --enable-services
   ```

@@ -10,10 +10,10 @@
 
 ## 快速开始（Release 优先，不编译）
 
-- **完整 rootfs（2027-01-01 里程碑正式版）**：[`y900-rootfs-20270101`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-rootfs-20270101) 精确包含冻结平板的 1,062 个软件包、内核 7.4.0-rc7-tb522fu-loom10、完整模块/固件/校准与 DroidLoom。下载和校验说明见 [发布说明](docs/releases/y900-rootfs-20270101.md)，安装步骤见 [完整 rootfs 与受控安装](docs/FULL-ROOTFS.md)。该路线会覆盖 `userdata`。
+- **完整 rootfs（最新里程碑）**：[完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs) 精确包含冻结平板的 1,062 个软件包、内核 `7.4.0-rc7-tb522fu-loom10`、完整模块/固件/校准与 DroidLoom。下载和校验见 [完整 rootfs 文档](docs/FULL-ROOTFS.md)；安装会覆盖 `userdata`。
 - **先读入口 skill**：[`.agents/skills/y900-porting/SKILL.md`](.agents/skills/y900-porting/SKILL.md)（主机/板端边界、路线 A/B、校验、SKU 约束、验收与回退）。
 - **已有 Arch 平板升级内核**：看 [REPRODUCE.md 2.10](docs/REPRODUCE.md#210-板端自更新release-直装与回退)。联网后跑 `flash/arch/board/self-update.sh --plan`，脚本会从 `KIDult2226/linux` 自动挑选最新完整 release（含 portable `boot_b`、userspace、companion 与 `SHA256SUMS`），支持 `RELEASE_TAG=<tag>` 固定。也可复制 [BOARD-SELF-UPDATE-REQUEST.md](docs/BOARD-SELF-UPDATE-REQUEST.md) 给板端会话。
-- **安装或更新 Y900 硬件与服务包**：下载 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)，校验 `SHA256SUMS` 后跑 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services`（见 [REPRODUCE.md 2.9.0](docs/REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）。**不需要私有 `[y900-local]` 源，Y900 平板绝不编译。**
+- **安装或更新 Y900 硬件与服务包**：下载 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)，校验 `SHA256SUMS` 后跑 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services`（见 [REPRODUCE.md 2.9.0](docs/REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）。**不需要私有 `[y900-local]` 源，Y900 平板绝不编译。**
 - **全新安装**：按 [REPRODUCE.md](docs/REPRODUCE.md) 2.1–2.9。内核、`boot_b`、桌面栈与硬件包全走预编译 release；首启无 `usb0` 网卡（仅 ACM 串口 `1d6b:0104`），可用 [`.github/workflows/rootfs-base.yml`](.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包构建预装 `NetworkManager` / `wpa_supplicant` / `iwd` / `wireless-regdb` 的 Arch 底包，再用仓库内固件、SSC runtime、工厂传感器校准和脱敏三摄 EEPROM/OTP 快照拼装完整 rootfs（不要求用户注入厂商数据）。只清除已识别的 OV13B10 serial 字段；运行期 state、密钥、人脸模板与用户数据不带入，camera runtime 仍读板上 NVMEM/OTP。若拉取其它发行版 rootfs，需自用本仓库源码编译打包，详见 [docs/OTHER-DISTROS.md](docs/OTHER-DISTROS.md)。
 - **8+128 / 12+256 / 16+512 通用**：`y900/check-root` 动态发现 `PARTNAME=userdata`，不写死 `sda16`/起始扇区/PARTUUID；ZRAM、`vm.min_free_kbytes` 与 DroidLoom memory-pressure 阈值按 `MemTotal` 缩放。不同容量 SKU 必须用 `flash/arch/gpt-part-info.py` 解析自己的 GPT。
 
@@ -52,19 +52,19 @@
 
 ![Y900 系统摘要 — Dux Shell 系统监视器（系统页）](assets/system-summary.png)
 
-## 当前状态（2026-12-31 发布更新）
+## 当前状态（最新里程碑）
 
 | 项目 | 状态 |
 |---|---|
 | 启动 | 解锁 BL；原厂 `boot_a` 留 Android，`boot_b` 跑 Linux；整个 `userdata` ext4 首启扩满（portable root-id 兼容 8+128/12+256/16+512） |
-| 内核 | `7.4.0-rc7-tb522fu-loom10 #190`（`y900/loom10` `917c0a45`，release `y900-loom10-20261230-ipa4`）：含 DSI AHB suspend 修复、GPU EM/cooling、16 个单核 80/85°C `power_allocator` trip、相机、ath12k WoWLAN/s2idle 修复、原生手写笔/CPS8601 充电 |
-| NPU / 视频 | CDSP HTP 按需启停；IRIS H.264/HEVC/VP9/AV1 硬解；20 个 CDSP 固件在 `firmware/npu/`，运行时在 `npu/` 与 `y900-device-support-20261230` |
-| 桌面栈（线 B） | [`desktop-2026.12.31.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.31.1)（`desktop-env-forks` `main` `2b84252`）；双架构包与 `y900.db`、`stack.json` |
-| 硬件与服务包 | 23 个预编译包已收齐到 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)（含 `y900-porting-services 1.0.0-26`、`y900-plymouth-theme 1.0.2`、PPD `0.30-15`、`v4l2loopback-y900 0.15.4-4`、`dux-camera r47`、`y900-plymouth-theme`、`scx-scheds-y900`、5 个 `droidloom-*`、`dux-handwriting`、`gaze-*`、`dux-greeter-git 2.2.0.r19.gba31180c-1`；独立 `dux-imefocus` 已由 `dux-plugin-virtualkeyboard` 内置新版取代） |
-| 音频 | 六路 AW88461 + SKTune bc25 拓扑（`y900-audio-firmware 1.0.0-10`，`8efa4d5a…`）；`y900-dolby-dap 1.0.0-7`（13 份 profile、`loud` 后处理链、空闲 SIGHUP 热切，板端默认 `loud-landscape` + `post=loud`）；StockDAX 保留回退 |
-| Android 应用 | [DroidLoom](https://github.com/KIDult2226/droidloom) `main` `5e7ffa9`（Monet `.path`/`.service` 防限频修复；`v0.1.0-69` 构建提交 `8eb992e3`，Mesa 26.3.3 IR3 FP32 MAD 延迟修复）；5 个扩展包已公开并实装 |
+| 完整 rootfs | [完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs)：32 GiB ext4 镜像，精确安装 1,062 个软件包，含完整内核、模块、固件、校准、DroidLoom 与 WowType 模型；首次启动通过 USB ACM 串口创建管理员账户 |
+| 内核 | `7.4.0-rc7-tb522fu-loom10`（`KIDult2226/linux` `main` `7ef46c23`，[最新内核 release](https://github.com/KIDult2226/linux/releases/latest)）：含 DSI AHB suspend 修复、GPU EM/cooling、80/85°C `power_allocator` trip、相机、ath12k WoWLAN/s2idle、原生手写笔/CPS8601 充电 |
+| 桌面栈（线 B） | [最新桌面 release](https://github.com/KIDult2226/desktop-env-forks/releases/latest)（`desktop-env-forks` `main`）；双架构包与 `y900.db`、`stack.json` |
+| 硬件与服务包 | [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)；含 PPD `0.30-18`、Plymouth `1.4.0-1`、`y900-porting-services 1.0.0-26`、相机/音频/NPU/电源/DroidLoom 扩展包与安装脚本 |
+| 音频 | 六路 AW88461 + SKTune bc25 拓扑（`y900-audio-firmware 1.0.0-10`）；`y900-dolby-dap 1.0.0-7`（13 份 profile、`loud` 后处理链）；StockDAX 保留回退 |
+| Android 应用 | [DroidLoom Releases](https://github.com/KIDult2226/droidloom/releases/latest)：当前里程碑 `v0.1.0-75`，含 base/runtime/image/GUI、microG、memory-limiter、DroidLoom 扩展与完整模块/固件 |
 | 锁屏与 AON | Gaze 前摄刷脸（仅 Dux 锁屏，UID 1001，HWKM 封存）；AON 注视用仓库提供的机型级 SSC runtime（逐机 state 不分发） |
-| 已知差异 / 待办 | TPM（SEC1）、满电 PPS 重协商根因（S7）未闭合；参考机已升 `dux-camera r47`、`gaze-y900 0.6.2-6`、`y900-porting-services 1.0.0-26`（含 `usb_input_limit()`、供电稳定性旁路与 Dux 充电上限）、`dux-greeter-git 2.2.0.r19.gba31180c-1`（上游 `master`）并修复 `droidloom-monet-overlay.path`（`0 failed units`）；独立 `dux-imefocus` 已改为 `manual` + 冲突声明，见 [RELEASES.md](docs/RELEASES.md) |
+| 已知差异 / 待办 | TPM（SEC1）、满电 PPS 重协商根因（S7）未闭合；硬件矩阵中的 pending 项仍需真机验收；完整 rootfs 冷启动/回退需在解锁的 B 槽设备上单独验收 |
 
 ## 仓库结构
 

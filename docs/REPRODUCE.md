@@ -480,7 +480,9 @@ grep -A12 'NVTCapacitivePen' /proc/bus/input/devices 2>/dev/null || true
 ```bash
 # 如尚未执行 2.9.0，先取这个包；完整 2.9.0 会取全部资产
 mkdir -p ~/y900-support && cd ~/y900-support
-gh release download y900-device-support-20261230 -R KIDult2226/Y900-13-TB522FU-Linux-Mainline \
+REPO=KIDult2226/Y900-13-TB522FU-Linux-Mainline
+TAG=$(gh release view --repo "$REPO" --json tagName -q .tagName)  # 最新设备支持 release
+gh release download "$TAG" -R "$REPO" \
   -p 'dux-greeter-*.pkg.tar.zst' -p 'SHA256SUMS' -D . --clobber
 sudo pacman -U --noconfirm --needed ./dux-greeter-*.pkg.tar.zst
 sudo systemd-sysusers /usr/lib/sysusers.d/dms-greeter.conf
@@ -565,8 +567,9 @@ unit 和安装脚本；源码/配方在公开仓库 `packages/`。
 ```bash
 # 1) 下载最新 y900-device-support-* 全部资产到同一目录（示例用当前 release tag；也可在 Releases 页面下载）
 mkdir -p ~/y900-support && cd ~/y900-support
-TAG=y900-device-support-20261230   # 实际以 releases/latest 或页面为准
-gh release download "$TAG" -R KIDult2226/Y900-13-TB522FU-Linux-Mainline -D . --clobber
+REPO=KIDult2226/Y900-13-TB522FU-Linux-Mainline
+TAG=$(gh release view --repo "$REPO" --json tagName -q .tagName)  # 最新设备支持 release
+gh release download "$TAG" -R "$REPO" -D . --clobber
 # 或手动下载：SHA256SUMS、install-y900-public-support.sh、
 #   *.pkg.tar.zst、y900-{audio,cdsp}-firmware.tar.zst、y900-npu-runtime.tar.zst、
 #   tb522fu-camera-loom10.service、safe_pacman_install.py；
@@ -591,7 +594,7 @@ Release 中包含的 Y900 硬件/服务包（共 23 个预编译包，清单见 
 `y900-fd-3a` 提供 FD 默认 modprobe/broker drop-in；`y900-ipe-3a 0.3.8-1` 在静态相机 DT 可用时
 安装/升级自动启用 IPE 预览 Mode1（`sudo y900-ipe disable-preview` 一键回退 FD 并跨升级记住
 opt-out）；`v4l2loopback-y900 0.15.4-4`（`this_module=0x500`）已与 `7.4.0-rc7-tb522fu-loom10` #190
-（`y900-loom10-20261230-ipa4`）匹配，后续换内核时仍需同树重建。
+（`最新内核 release`）匹配，后续换内核时仍需同树重建。
 不需要私有 `y900-local-pkgs`、`[y900-local]` 源或 `build-inputs`。独立 `dux-imefocus` 已移出默认公开 release（由 `dux-plugin-virtualkeyboard` 内置更新版 `libduximefocus.so` 跳过 `wayland_v2`），配方保留在 `packages/dux-imefocus/`（`1.0.2-1`，声明 `conflicts=('dux-plugin-virtualkeyboard')`），仅在未装 `dux-plugin-virtualkeyboard` 时按需构建。若已有旧手工文件
 导致 `pacman -U` 报 `exists in filesystem`，用 release 内 `safe_pacman_install.py`：
 
@@ -612,7 +615,7 @@ sudo bash flash/arch/board/self-update.sh --companions-only
 脚本会下载并校验 `SHA256SUMS`，安装：
 
 - userspace 模板（`90-y900-ath12k.conf`、`90-tb522fu-stylus-notify.rules`、`90-y900-zram.conf`、`zram-swap.service`、`00-y900-ath12k-wowlan-disable`、`tb522fu-stylus-notify`、`pen-charge-status`、`y900-zram-setup`、`droidloom-memory-pressure`）；
-- **NPU/CDSP 固件与 helper**：固件 20 文件在公开 `firmware/npu/`，并随公开 release `y900-device-support-20261230` 的 `y900-cdsp-firmware.tar.zst` 直接解包到 `/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/`（2.9.0 安装脚本已做；`make-firmware-overlay.sh` 在重做 rootfs 时也会复制）。**已有系统只跑 `self-update.sh` 时不会自动补装 CDSP 固件**，请从该 release 解包一次：
+- **NPU/CDSP 固件与 helper**：固件 20 文件在公开 `firmware/npu/`，并随公开 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) 的安装资产直接解包到 `/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/`（2.9.0 安装脚本已做；`make-firmware-overlay.sh` 在重做 rootfs 时也会复制）。**已有系统只跑 `self-update.sh` 时不会自动补装 CDSP 固件**，请从最新设备支持 release 解包一次：
   `sudo tar --no-same-owner --no-overwrite-dir --zstd -xf y900-cdsp-firmware.tar.zst -C /`
   用户态 `y900-npu` / `y900-npu-app` / `npu-run` / `npu-status` 源码在 `npu/`；二进制 artifacts（`htpctl`/`htp-check`、`libcdsprpc.so*`、`libggml-htp-v79.so`、`fastrpc_shell_unsigned_3`）与 activation units 在公开 release 的 `y900-npu-runtime.tar.zst`，解包到 `/`（仅 Y900/TB522FU，哈希由 release `SHA256SUMS` 校验）。验证：
   `sudo /usr/local/libexec/y900-npu/activate.<tag> verify --no-install`（root 运行时显示 `firmware: ok (20 files)`）、`y900-npu status`；`/dev/fastrpc-cdsp` 存在且对用户有 rw ACL、`remoteproc* name=cdsp state=running` 才算真正可用。
@@ -648,7 +651,7 @@ ls /dev/video* 2>/dev/null | head
 > `flash/arch/board/zram-swap.service` 的 `Before=swap.target` ordering cycle（曾导致 NetworkManager
 > 开机不自启）也已移除；与 `configs/y900/.../zram-swap.service` 和 `[y900-local]` 包保持一致。
 
-> 参考机另有 `y900-npu` / `y900-npu-ready@` 用户 helper；`y900-npu`/`y900-npu-app` 与 runtime 现已公开在 `npu/` 与 release `y900-device-support-20261230`，`y900-npu-ready@` 仅作可选自动登录便利，不是公开 release 的必要条件。SSC runtime/config 的公开输入见 `firmware/device-inputs/README.md`，逐机 state 不随包分发。
+> 参考机另有 `y900-npu` / `y900-npu-ready@` 用户 helper；`y900-npu`/`y900-npu-app` 与 runtime 现已公开在 `npu/` 与 release `最新设备支持 release`，`y900-npu-ready@` 仅作可选自动登录便利，不是公开 release 的必要条件。SSC runtime/config 的公开输入见 `firmware/device-inputs/README.md`，逐机 state 不随包分发。
 
 > **边界**：AON 注视使用仓库提供的机型级 SSC runtime/static config；overlay 同时带入固定哈希的 factory sensor-calibration records。运行期 gyro 学习表和日志不复制。装好公开包后，`dux-lenovo-extras` 的 `install.sh --system` 安装 AON daemon 与 user unit；在 Dux 设置页或命令行启用注视不息屏（1/2/3/5/10 秒延迟；与 `[y900-local]` 的 `y900-porting-services` 的 `tb522fu-gaze-awake` 为同一文件，安装后用 `pacman -Qo /usr/local/libexec/tb522fu-gaze-awake` 核对归属，避免版本漂移）：
 
@@ -673,7 +676,7 @@ sudo install -Dm644 packages/gaze-y900/greetd.pam.example /etc/pam.d/greetd
 #### 2.9.2 音频
 
 - 内核 `y900/audio` 已在 Image 中；DTB 六路最大音量 1023，UCM/拓扑在 `flash/arch/overlay`（首启已装）。
-- 用户态原厂 Dolby DAP3（公开 release `y900-device-support-20261230` 已带
+- 用户态原厂 Dolby DAP3（公开 release `最新设备支持 release` 已带
   `y900-dolby-dap-1.0.0-7-aarch64.pkg.tar.zst`，2.9.0 安装脚本会安装；也可从
   `packages/y900-dolby-dap/` 和 `audio/dolby-dap/` 查看源码）：10 个动态 profile/方向文件加 3 个 legacy alias
   （共 13 份）、`loud` 后处理链、空闲 SIGHUP 实时热切、原子持久 symlink 与 PipeWire 扬声器 sink `pregain` 同步；
@@ -713,7 +716,7 @@ sudo install -Dm644 packages/gaze-y900/greetd.pam.example /etc/pam.d/greetd
    sh install.sh --gapps
    ```
 
-2. Y900 fork 源码：`KIDult2226/droidloom` `main` `8eb992e3`（release `v0.1.0-69`）提供平板身份（`/etc/machine-info` 的 `HARDWARE_MODEL`）、
+2. Y900 fork 源码：`KIDult2226/droidloom` `main` `8eb992e3`（release `v0.1.0-75`）提供平板身份（`/etc/machine-info` 的 `HARDWARE_MODEL`）、
    Activity Embedding、presenter 返回键/10-bit、hwrng 修复和 `contrib/y900/` 运行时配套。
    用 fork 的 `docs/BUILDING.md` 在 aarch64 构建 supervisor/presenter 后，按 `contrib/y900/README.md`
    安装到 `/usr/local/libexec/` 并部署 wrapper、systemd drop-in、Monet overlay、memory-pressure、
@@ -949,7 +952,7 @@ camera/IRIS/AON services、NPU activate verify、zramctl/free/内存压力服务
 - `audio/loom10-stock/`：StockDAX 用户态源码、profile 打包/部署/回滚脚本（私有输入经 `Y900_AUDIO_PRIVATE` 传入；当前保留为 DAP 回退）。
 - 文档：`README.md`、`docs/Y900.md`、`docs/UNIVERSAL.md`、`docs/REPRODUCE.md`、`docs/REPOS.md`、`docs/BUILD.md`、`docs/RELEASES.md` 等。
 
-最新合适内核 release 由 [Releases](https://github.com/KIDult2226/linux/releases) 按资产发现（见 2.10；portable `boot_b`、Image/modules/DTB、userspace tar 与 `SHA256SUMS`）；板端自更新见 2.10。旧 `arch-kit-*` 已清理废弃。当前板端冻结内核为 `7.4.0-rc7-tb522fu-loom10 #190`（`y900/loom10` `917c0a45`，release `y900-loom10-20261230-ipa4`）；PPD `0.30-15` 与 `v4l2loopback-y900 0.15.4-4` 已并入公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)，见 [RELEASES.md](RELEASES.md)。
+最新合适内核 release 由 [Releases](https://github.com/KIDult2226/linux/releases) 按资产发现（见 2.10；portable `boot_b`、Image/modules/DTB、userspace tar 与 `SHA256SUMS`）；板端自更新见 2.10。旧 `arch-kit-*` 已清理废弃。当前冻结内核为 `7.4.0-rc7-tb522fu-loom10`（`KIDult2226/linux` `main` `7ef46c23`，[最新内核 release](https://github.com/KIDult2226/linux/releases/latest)）；PPD `0.30-18`、Plymouth `1.4.0-1`、`v4l2loopback-y900 0.15.4-4` 等已并入公开 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)，见 [RELEASES.md](RELEASES.md)。
 
 留在本机、未上传的文件：原厂全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（13 GB）、UBL 包（第三方）、旧 `y900-fw.tar` 原始 dump、`arch.img`/`arch-rootfs.tar.gz`、SPlayer/WPS 等本地包、gyro runtime state/logs、原厂 DAX/IR/3D LUT、Gaze face template。审核后的工厂传感器校准、剔除已识别 serial field 的摄像头 EEPROM/OTP 快照、机型级 firmware、SSC runtime/config、相机 IQ/HWL 与 ACF/CDSP 输入已分别随仓库和 `packages/` 配方提供。
 

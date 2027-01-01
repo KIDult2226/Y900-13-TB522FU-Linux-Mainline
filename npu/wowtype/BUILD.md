@@ -4,8 +4,8 @@
 
 - Upstream: <https://github.com/Gloridust/WowType.git>
 - Base commit: `de0aa92619f48c1554c863f4f54fbba7308b5b28`
-- Source snapshot (public release `y900-device-support-20261230`): `wowtype-0.7.18-npu-source.tar.zst` (includes modified tracked files + untracked NPU/streaming files; excludes target/build dirs)
-- Runtime tree (public release `y900-device-support-20261230`): `wowtype-npu-runtime.tar.zst` (`/usr/local/lib/wowtype-npu/{qnn,dsp,ort}`)
+- Source snapshot (public release `最新设备支持 release`): `wowtype-0.7.18-npu-source.tar.zst` (includes modified tracked files + untracked NPU/streaming files; excludes target/build dirs)
+- Runtime tree (public release `最新设备支持 release`): `wowtype-npu-runtime.tar.zst` (`/usr/local/lib/wowtype-npu/{qnn,dsp,ort}`)
 - Tracked diff: `patches/tracked-changes-vs-de0aa926.patch`
 - Changed/untracked file hashes: `patches/changed-files.sha256`
 

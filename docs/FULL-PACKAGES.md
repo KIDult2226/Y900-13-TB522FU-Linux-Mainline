@@ -18,16 +18,9 @@ python3 scripts/full/stage_packages.py --output "$TMPDIR/packages-live" \
 - `packages.txt`：包名，一行一个，排序后可直接用于审阅/脚本。
 - `sources.json`：来源仓库、tag、来源 `SHA256SUMS` 自身摘要，以及每个被选包的 SHA-256、包名、版本、架构、depends/conflicts/provides。
 
-当前选择基于 `scripts/full/public-packages.json`：
+2027-01-01 里程碑的完整 rootfs 直接安装冻结的 **1,062 个精确软件包**（标准 ALARM 兼容包 + 公开/本地 Y900 包 + 桌面栈 + DroidLoom + 固件/校准数据），不再使用选择性子集过滤；包含 PPD `0.30-18`、Plymouth `1.4.0-1`、相机/音频/NPU/电源/DroidLoom 扩展与 7 个 WowType 本地模型文件。构建时对每个包校验 `.PKGINFO` 名称/版本/架构、摘要并由本地仓库解析依赖；公开 release 资产以各仓库的 **Releases 页面最新正式版** 为准（完整 rootfs 见 [完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs)）。
 
-- 桌面 release 的七个 ALARM 包：`niri-dux-touch`、`dux-shell-touch`、`dux-files-touch`、`dux-qt-runtime-git`、`quickshell-git`、`dux-plugin-zones`、`dux-plugin-virtualkeyboard`。若 release 留有多个候选版本，优先排除文件名明确标为 alpha/beta/rc/pre/dev 的候选，再按资产名确定性选择排序靠后的版本；若 release 对该角色只发布 beta 候选，则保留该唯一资产并在 `sources.json` 原样记录其版本，供用户决定是否接受。会从 `.PKGINFO` 核对实际包名与架构。
-- 设备支持 release 的桌面/实机支持子集：`dux-greeter-git`、`power-profiles-daemon`、`tb522fu-desktop-policy`、`y900-audio-firmware`、`y900-porting-services`。与七个桌面包合计 12 个；其中 PPD 0.30-15 在构建时按公开配方重建为 0.30-16，不直接安装 staging 中的旧包。
-
-电源配置说明：staging 当前仍收到 `power-profiles-daemon 0.30-15`，但完整 rootfs 的 `build.sh` 会按本仓库公开 `packages/power-profiles-daemon` 配方（0.30-16）在原生 ARM64 容器中重建它，并拒绝低于 0.30-16 的构建结果；并不是直接把 staging 的 0.30-15 装进镜像。`ppd.json` 记录重建结果。
-
-实机包审查结论：暂不收入公开 `dux-camera` 与仅它依赖的 `braun`。当前 `y900-device-support-20261230` 中旧 `dux-camera` 的 system broker 服务和 meishe helper 仍把 `DUXCAMERA_STOCK_DIR` 写死在 `/home/<user>/...`；仓库 `packages/dux-camera` 已用 `1000-remove-hardcoded-home.patch` 修复配方并改为系统路径 `/var/lib/y900-camera/stock`，但在重新构建并发布新公开包前，不能让旧包进入公共 rootfs。相机 broker/前端因此暂不预装。`dux-lenovo-extras` 的公开旧包同样写入固定个人目录，构建时只用经过 SHA-256 核对的 `dux-lenovo-extras` 固定提交中的 6 个用户/会话 helper 并放入 skeleton；配方已改为全局 `/etc/xdg/quickshell/dms-plugins/lenovoExtras`，仍需后续发版。检查器拒收包内 `home/` 和 `root/` 成员路径。`y900-fd-3a` 是可选相机 provider，不在本桌面基础集合中。
-
-有意不收入 `tb522fu-camera-isp`：配方归档 `tb522fu-cc14.tar.gz` 含来源标记为 “unit calibration” 的三摄 CC14 数据，未找到独立的再分发授权说明；也不收入 `y900-ipe-3a`（配方明确含 proprietary license、stock ICP/HWL assets）、内核/companion、额外固件/runtime 大归档、DroidLoom/闭源应用、Dolby 桥接、Gaze、与特定内核 ABI 绑定的 `v4l2loopback-y900`，以及和桌面虚拟键盘冲突的 `dux-imefocus`、会与 ALARM `scx-scheds` 冲突的 `scx-scheds-y900`。不把公开可下载误当成明确授权；增加这些功能前先核实许可和用户数据边界。
+legacy 的 `scripts/full/stage_packages.py` 与 `build.sh` 只保留给旧的精简/选择性构建流程；正式完整 rootfs 由 `scripts/full/build-exact.sh` 使用冻结输入构建，详见 [FULL-ROOTFS.md](FULL-ROOTFS.md)。
 
 ## 校验与依赖边界
 
@@ -47,4 +40,4 @@ python3 -m pytest -q tests/full/test_stage_packages.py
 
 ## 当前公开 release 核查记录
 
-本次实跑解析到桌面正式 release `desktop-2026.12.31.1`（含 `SHA256SUMS`、双架构包；aarch64 七个角色）和设备支持正式 release `y900-device-support-20261230`。这些 tag 仅是核查时快照；脚本默认动态发现，不将它们作为永久版本 pin。当前 Dux Shell 包版本带 `2.3.beta`，原因与处理方式见上文。脚本的排序选择规则需覆盖资产命名变化；若上游改用不具版本排序语义的命名，应先更新选择逻辑并测试，不要假设“字典序最大”永远代表兼容版本。
+本次实跑解析到桌面正式 release `最新桌面 release`（含 `SHA256SUMS`、双架构包；aarch64 七个角色）和设备支持正式 release `最新设备支持 release`。这些 tag 仅是核查时快照；脚本默认动态发现，不将它们作为永久版本 pin。当前 Dux Shell 包版本带 `2.3.beta`，原因与处理方式见上文。脚本的排序选择规则需覆盖资产命名变化；若上游改用不具版本排序语义的命名，应先更新选择逻辑并测试，不要假设“字典序最大”永远代表兼容版本。

@@ -59,6 +59,6 @@ rootfs 内脱敏快照保留校准输入，不替代运行时硬件读数。
 
 ## 公开 release
 
-- Tag：`y900-device-support-20261230`（<https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230>）
+- Tag：`最新设备支持 release`（<https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest>）
 - 内容：除上述固件与 runtime tar 外，还包括全部 23 个预编译 Y900 硬件/服务/桌面集成/DroidLoom 包（清单见 [`packages/README.md`](../packages/README.md)；独立 `dux-imefocus` 已由 `dux-plugin-virtualkeyboard` 内置新版取代）、`tb522fu-camera-loom10.service`、`install-y900-public-support.sh`、`safe_pacman_install.py` 和 `SHA256SUMS`。
 - 校验：`sha256sum -c SHA256SUMS`。其它 Y900 按 [REPRODUCE.md 2.9.0](REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local) 直接下载安装，不需要私有 `[y900-local]`。

@@ -14,7 +14,7 @@
 
 ## 1. 桌面栈（`[y900]`，`desktop-env-forks`）
 
-`desktop-env-forks/stacks/desktop.json` 是 `[y900]` 的唯一 pin 源（`main` 当前 `2b84252`，已补齐 `dux-plugin-virtualkeyboard` 的 `provides`/`conflicts=(dux-imefocus)`；最新二进制 release [`desktop-2026.12.31.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.31.1)，对应 niri `92b29e3e`、Dux Shell `d20b9a06`、qml-common `8ce0ac1`、dux-files `305119a`，同时含 `aarch64` 和 `x86_64` 包与 `y900.db`）。`fbbc79b9` 起 `niri-dux-touch` 与 `dux-shell-touch` 使用上游基线加 git 提交格式。
+`desktop-env-forks/stacks/desktop.json` 是 `[y900]` 的唯一 pin 源；当前里程碑固定版本见 [最新桌面 release](https://github.com/KIDult2226/desktop-env-forks/releases/latest)（含 `aarch64`/`x86_64` 包、`y900.db`、`stack.json` 与 `SHA256SUMS`）。`niri-dux-touch` 与 `dux-shell-touch` 使用上游基线加 git 提交格式。
 
 | 组件 | 源仓库 | 栈 pin（`stacks/desktop.json`） | 包名 | 更新方式 |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@
 | Dux Zones | `KIDult2226/dux-zones` | `8c16a423`（repo `main` `07d805e8`） | `dux-plugin-zones` | 同上 |
 | Dux 虚拟键盘 | `KIDult2226/dux-virtualkeyboard` | `b4a8e78b` | `dux-plugin-virtualkeyboard` | 含隐藏后重开修复（首次打开才建 board）与空格滑移光标 |
 | VAAPI 驱动 | `radxa-pkg/qcom-va-driver` | `1.2.0` | `qcom-va-driver` | 配方在 `desktop-env-forks/aur/qcom-va-driver`，不在 `[y900]` release；`IgnorePkg` 保护本地 ABI |
-| Greeter | `duxlabs-dev/dux-greeter` | 上游 `master` `ba31180c`（`QTRUNTIME=0`） | `dux-greeter-git`（provides/conflicts `dux-greeter`） | 配方在 `packages/dux-greeter-git/` 与 `y900-local-pkgs`，预编译包 `2.2.0.r19.gba31180c-1` 随公开 `y900-device-support-20261230` 分发 |
+| Greeter | `duxlabs-dev/dux-greeter` | 上游 `master` `ba31180c`（`QTRUNTIME=0`） | `dux-greeter-git`（provides/conflicts `dux-greeter`） | 配方在 `packages/dux-greeter-git/` 与 `y900-local-pkgs`，预编译包 `2.2.0.r19.gba31180c-1` 随公开 `最新设备支持 release` 分发 |
 
 `build-all.yml` 仍为手动 `workflow_dispatch`（遵循“不擅自触发公开 fork CI”）；`publish-pacman-repo.yml` 可在已有 release 上重建 `y900.db`。板端 `[y900]` 的 `Server = .../releases/latest/download` 直接以最新 release 作为更新源。
 
@@ -53,12 +53,12 @@
 |---|---|---|---|
 | `gnome-clocks` | [`KIDult2226/gnome-clocks`](https://github.com/KIDult2226/gnome-clocks) fork（`master` `70d24ffa`，已合并原 `y900` 分支，源自 `GNOME/gnome-clocks` 51.0） | 刷新 `gnome-clocks-src.tar.zst` 缓存 | 法定节假日跳过 + RTC alarm 唤醒 |
 | `dux-gallery` | [`KIDult2226/dux-gallery`](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-wayland-v0.1.2) release `dux-wayland-v0.1.2`（`master` `c034ce7b`；双架构 pacman 包 + 源码包）；模型在 `dux-gallery-models-v1`（SHA-256 `65243a95…`） | 跟随公开 release | NPU→GPU→CPU 识图设备选择、按需 HDR、中英文 UI（板端冻结装 `0.1.1-1`） |
-| `dux-camera` | 公开仓库 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e4`）与 `packages/dux-camera/` | 刷新源码包并 bump pkgver | 预编译包 `0.1.0.r47.g8cf420e-1` 已随 `y900-device-support-20261230` 发布并在参考机安装验证 |
+| `dux-camera` | 公开仓库 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e4`）与 `packages/dux-camera/` | 刷新源码包并 bump pkgver | 预编译包 `0.1.0.r47.g8cf420e-1` 已随 `最新设备支持 release` 发布并在参考机安装验证 |
 | `mark-shot-dux` | `KIDult2226/mark-shot` fork `main` | 更新 `build-inputs` 源包后 GitHub-hosted 构建 | VAAPI H.264/GIF/尺寸回退修复（板端冻结装 `0.2.9.r433.g2763594c-2`） |
 | `cmb-firmbank` | `build: "manual"`；app tar 只在平板缓存 | 平板已有包保留不重编 | 需内核 `CONFIG_HIDRAW=y`；无后台服务 |
-| `dux-handwriting`、`dux-imefocus`、`y900-porting-services` | 公开目录 `packages/` 内 vendored 源码与脚本 | 改配方目录并 bump pkgrel；预编译包随 `y900-device-support-20261230` 发布 | `dux-handwriting` 已改 `bsdtar` 解压；`y900-porting-services 1.0.0-26` 已包含 `usb_input_limit()`、供电稳定性旁路与 Dux 充电上限；独立 `dux-imefocus 1.0.2-1` 已同步 `wayland_v2` 补丁并设为 `manual` + `conflicts=(dux-plugin-virtualkeyboard)`，不在默认公开 bundle |
-| `v4l2loopback-y900` | 公开目录 `packages/v4l2loopback-y900/`（`0.15.4-4`，`this_module=0x500`） | 内核更新后同树重建并更新配方 | `build: manual`；预编译包已随 `y900-device-support-20261230` 发布 |
-| `tb522fu-camera-isp`、`gaze-y900`、`gaze-y900-camera-gui` | 公开 `packages/` 与 `y900-device-support-20261230` | 改源码/patch 后工作站或 GitHub-hosted arm64 构建 | Gaze 密码会话与 Dux 锁屏（UID 1001）；PAM 模块从公开源码编译 |
+| `dux-handwriting`、`dux-imefocus`、`y900-porting-services` | 公开目录 `packages/` 内 vendored 源码与脚本 | 改配方目录并 bump pkgrel；预编译包随 `最新设备支持 release` 发布 | `dux-handwriting` 已改 `bsdtar` 解压；`y900-porting-services 1.0.0-26` 已包含 `usb_input_limit()`、供电稳定性旁路与 Dux 充电上限；独立 `dux-imefocus 1.0.2-1` 已同步 `wayland_v2` 补丁并设为 `manual` + `conflicts=(dux-plugin-virtualkeyboard)`，不在默认公开 bundle |
+| `v4l2loopback-y900` | 公开目录 `packages/v4l2loopback-y900/`（`0.15.4-4`，`this_module=0x500`） | 内核更新后同树重建并更新配方 | `build: manual`；预编译包已随 `最新设备支持 release` 发布 |
+| `tb522fu-camera-isp`、`gaze-y900`、`gaze-y900-camera-gui` | 公开 `packages/` 与 `最新设备支持 release` | 改源码/patch 后工作站或 GitHub-hosted arm64 构建 | Gaze 密码会话与 Dux 锁屏（UID 1001）；PAM 模块从公开源码编译 |
 
 ### 2.3 上游 release / 外部源
 

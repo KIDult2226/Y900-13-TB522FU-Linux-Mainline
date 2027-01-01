@@ -1,6 +1,6 @@
 # droidloom-y900-notification-sound
 
-Prebuilt `droidloom-y900-notification-sound-1.0.0-3-aarch64.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) and installed on the frozen Y900 board (`1.0.0-3`).
+Prebuilt `droidloom-y900-notification-sound-1.0.0-3-aarch64.pkg.tar.zst` is published in [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) and installed on the frozen Y900 board (`1.0.0-3`).
 
 Makes DroidLoom Android use the Y900 host desktop's notification sound instead of
 Android's bundled default `pixiedust.ogg`.

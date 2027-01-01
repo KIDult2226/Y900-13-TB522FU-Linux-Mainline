@@ -31,7 +31,7 @@
 - `etc/tb522fu-aon-gaze/settings.json.example`：注视释放延迟示例（默认 3.0 秒）。
 - `etc/pacman.d/hooks/wps-gpu.hook`、`wps-gpu/`：WPS Office Adreno Skia-EGL 应急修复脚本；正式 `wps-office-cn`（pkgrel 2+）是第三方闭源软件 repack，留在私有 `y900-local-pkgs` 维护。
 - `wps-office-cn/`：早期 `pkgrel=1` 参考副本，不含 `.deb`，不是当前配方。
-- `dux-handwriting/`：Zinnia 中文手写识别 D-Bus 服务源码参考（空闲 120 秒退出释放内存）；正式配方在 `packages/dux-handwriting/`，预编译包随公开 `y900-device-support-20261230` release 分发。
-- `porting-services/`：历史参考目录；正式配方在 `packages/y900-porting-services/`（`1.0.0-26`），公开安装直接从 `y900-device-support-20261230` 安装 `.pkg.tar.zst`。
+- `dux-handwriting/`：Zinnia 中文手写识别 D-Bus 服务源码参考（空闲 120 秒退出释放内存）；正式配方在 `packages/dux-handwriting/`，预编译包随公开 `最新设备支持 release` release 分发。
+- `porting-services/`：历史参考目录；正式配方在 `packages/y900-porting-services/`（`1.0.0-26`），公开安装直接从 `最新设备支持 release` 安装 `.pkg.tar.zst`。
 
 `scx_lavd` 调度管理器的配方在 `packages/scx-scheds-y900/`，默认不自动启用，需要时手动 `sudo systemctl enable --now y900-scx-lavd-manager`。

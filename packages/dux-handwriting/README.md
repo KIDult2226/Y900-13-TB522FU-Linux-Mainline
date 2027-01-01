@@ -1,6 +1,6 @@
 # `dux-handwriting` 本地手写识别服务
 
-基于 Zinnia 与 Tegaki 简体中文模型的 D-Bus 手写识别服务，供 Dux 虚拟键盘调用（`org.fcitx.Fcitx5.Handwriting1.Recognize`）。预编译包 `dux-handwriting-0.1.1-1-aarch64.pkg.tar.zst` 随公开 release [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 分发；**禁止在 Y900 平板上运行 `makepkg`**。
+基于 Zinnia 与 Tegaki 简体中文模型的 D-Bus 手写识别服务，供 Dux 虚拟键盘调用（`org.fcitx.Fcitx5.Handwriting1.Recognize`）。预编译包 `dux-handwriting-0.1.1-1-aarch64.pkg.tar.zst` 随公开 release [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) 分发；**禁止在 Y900 平板上运行 `makepkg`**。
 
 服务按需由 D-Bus 拉起，空闲退出以释放约 42 MiB PSS 的模型内存；下次识别时自动拉起：
 

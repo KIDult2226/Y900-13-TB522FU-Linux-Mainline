@@ -18,7 +18,7 @@ archive; see `MANIFEST.tsv`.
 `companions/y900-porting-services-1.0.0-26-aarch64.pkg.tar.zst` is the
 unmodified original package asset from
 `KIDult2226/Y900-13-TB522FU-Linux-Mainline`,
-`y900-device-support-20261230`. It is separate from the desktop stack; it
+`最新设备支持 release`. It is separate from the desktop stack; it
 provides the active `y900-lpm-bias.service`.
 
 `SHA256SUMS` covers this README, the manifest, and all eight package files.

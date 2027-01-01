@@ -1,6 +1,6 @@
 # droidloom-y900-inputflinger
 
-Prebuilt `droidloom-y900-inputflinger-1.0.0-1-aarch64.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) and installed on the frozen Y900 board (`1.0.0-1`).
+Prebuilt `droidloom-y900-inputflinger-1.0.0-1-aarch64.pkg.tar.zst` is published in [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) and installed on the frozen Y900 board (`1.0.0-1`).
 
 Installs the Y900 `libinputflinger.so` override from DroidLoom release
 `y900-inputflinger-20261224` to `/usr/local/share/droidloom/` and replaces the

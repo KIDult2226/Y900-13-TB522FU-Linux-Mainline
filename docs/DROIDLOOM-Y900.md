@@ -1,6 +1,6 @@
 # DroidLoom Y900 / TB522FU 修改汇总
 
-Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork 自 `denialwm/droidloom`，当前 `main` `5e7ffa9`；Package release 69，Mesa 26.3.3 + IR3 A8XX FP32 MAD 延迟修复，含 superdrag 与剪贴板 UTF-8 修复）。正式包 `v0.1.0-69` 已发布（`base` 保持 `0.1.0-49`），对应上游 issue #220 与 Mesa MR !47871（`KIDult2226/mesa` 分支 `ir3-a8xx-mad-f32-delay`）。
+Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork 自 `denialwm/droidloom`）。当前里程碑正式包见 [最新 DroidLoom release](https://github.com/KIDult2226/droidloom/releases/latest)（`v0.1.0-75`）：base/runtime/image/GUI `0.1.0-75`、microG `0.3.19.252432-75`、superdrag 与 Y900 扩展包；源码在分支 `y900/rebase-v75` / `release-prep-20270101`。
 
 ## 源码修改（已提交到 fork）
 
@@ -19,7 +19,7 @@ Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork �
 | `1dc817c` | `contrib/y900/memory-pressure/` | 内存压力阈值按 `MemTotal` 自动缩放（8+128/12+256 不再套 16GB 固定阈值）；`DROIDLOOM_MP_*` 可覆盖。 |
 | `8eb6e0e03b` | `core/java/android/view/View.java`、`DroidloomSuperDrag.java`、SystemUI `drag/SuperDragService`/`SuperDragCallbackProvider`、clipboard `DragBridge`、presenter clipboard | framework View 触摸钩子与 SystemUI 回调：exact `TextView`/`ImageView` 内容捕获、截图兜底、v18 候选 View 选择与 presenter exact payload；SystemUI.apk 需 `resources.arsc` STORED+4 字节对齐。 |
 | `d09b0c21be` | `ClipboardBridge.java`、`DragBridge.java`、`ClipboardProvider.java` | 剪贴板/拖拽文件路径 UTF-8：严格解码 `file://` URI、绝对路径与纯文件名；content URI path segment 保留非 ASCII 文件名原字符、仅转义不安全 ASCII，修复中文文件名粘贴乱码。 |
-| `8eb992e`（已合入 `main`；历史分支 `y900/ir3-a8xx-mad-f32` 为开放 issue `#220` 引用保留） | `android/aosp-patches/0056-mesa-ir3-a8xx-mad-f32-delay.patch`（Mesa 26.3.3 `ir3_delay.c`、`ir3_legalize.c`） | A8XX fragment shader `MAD_F32`/`MAD_F32_MUL2`/`MAD_F32_DIV2` 到普通 ALU 消费者的 delay +1，修复 DL8 方块；release `v0.1.0-69`（base `0.1.0-49`），Mesa MR !47871 / 上游 issue #220。 |
+| `8eb992e`（已合入 `main`；历史分支 `y900/ir3-a8xx-mad-f32` 为开放 issue `#220` 引用保留） | `android/aosp-patches/0056-mesa-ir3-a8xx-mad-f32-delay.patch`（Mesa 26.3.3 `ir3_delay.c`、`ir3_legalize.c`） | A8XX fragment shader `MAD_F32`/`MAD_F32_MUL2`/`MAD_F32_DIV2` 到普通 ALU 消费者的 delay +1，修复 DL8 方块；release `v0.1.0-75`（base `0.1.0-49`），Mesa MR !47871 / 上游 issue #220。 |
 
 主目录文档见 fork 的 `contrib/y900/README.md`；平行视界/分栏触摸补丁细节见 `contrib/y900/wechat-split/README.md`。
 
@@ -39,10 +39,10 @@ Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork �
 ## 长按拖拽与剪贴板（`droidloom-superdrag`）
 
 DroidLoom 的 Android 应用长按拖拽与剪贴板桥接以本地覆盖包分发，不修改上游基础镜像。源码见
-`KIDult2226/droidloom` `main` `8eb992e3`（release `v0.1.0-69`），配方见公开目录
+`KIDult2226/droidloom` `main` `8eb992e3`（release `v0.1.0-75`），配方见公开目录
 [`packages/droidloom-superdrag/`](../packages/droidloom-superdrag/README.md)，预编译包
 `droidloom-superdrag-1.0.0-20-any.pkg.tar.zst` 随公开 release
-[`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 分发。
+[最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) 分发。
 
 - **安装与更新**：下载公开 release 后 `sudo pacman -U droidloom-superdrag-1.0.0-20-any.pkg.tar.zst`（或经 `install-y900-public-support.sh` 安装），随后执行 `droidloomctl restart` 或重启设备；包会写入 `/etc/droidloom/cell.json` 的 `android_file_overrides`，覆盖 `SystemUI.apk`、`framework.jar`、`services.jar`、arm64 boot/oat 与 presenter。升级 `droidloom-runtime` 或 `droidloom-image` 后要重新核对覆盖与版本。
 - **交互**：触摸静止长按 1 秒、鼠标 0.5 秒触发 superdrag；在原应用窗口内松手直接取消、不重复发送；presenter 通过 `dms ipc call transferShelf dragBegin/dragEnd` 通知中转站边缘待命。
@@ -52,9 +52,9 @@ DroidLoom 的 Android 应用长按拖拽与剪贴板桥接以本地覆盖包分�
 
 ## 其余 DroidLoom 扩展包（已公开并实装）
 
-以下配方已收进公开仓库 `packages/`，预编译包随 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) 分发，冻结板端均已实装：
+以下配方已收进公开仓库 `packages/`，预编译包随 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) 分发，冻结板端均已实装：
 
-- `droidloom-gui 0.1.0-71`：重打包上游 `denialwm/droidloom` 管理窗口（sha256 `95a0c33c…`）。
+- `droidloom-gui 0.1.0-75`：由 `KIDult2226/droidloom` `y900/rebase-v75` 的 `gui/` 原生 ARM64 构建，包含可执行的 Vulkan ICD 检查。
 - `droidloom-y900-icon-overlay 1.0.0-1`：`KIDult2226/droidloom` `y900-icon-mask-20261224` 的 `DroidloomFrameworkDisplayOverlay.apk`（sha256 `12bf21c5…`），经 pacman hook 往 `/etc/droidloom/cell.json` 注册圆形 `config_icon_mask` RRO。
 - `droidloom-y900-inputflinger 1.0.0-1`：`y900-inputflinger-20261224` 的 `libinputflinger.so`（sha256 `90c827c5…`），修复 `DroidloomInput` stderr 锁碰撞并保留微信分栏触摸补丁。
 - `droidloom-y900-notification-sound 1.0.0-3`：让 Android 复用宿主 DMS 通知音，并带升级后自动重挂的 pacman hook、`ExecStartPre` 和 root path 监听。

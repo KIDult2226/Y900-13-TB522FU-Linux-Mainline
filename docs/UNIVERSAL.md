@@ -33,7 +33,7 @@
 | [canvas_danmaku](https://github.com/KIDult2226/canvas_danmaku) | `main` `33964f3d` | 60fps 弹幕渲染；保留 `y900-60fps`（开放 PR `#21`） | 作为 Flutter/Dart 依赖 |
 | [video-touch-enhancer-dux](https://github.com/KIDult2226/video-touch-enhancer-dux) | `master` `bc1b6763` | 视频触控增强 | 按仓库 README 安装 |
 | [packageinstaller](https://github.com/KIDult2226/packageinstaller) | `develop` `b8bb3a3a` | Package Installer ARM64/触控适配 | 源码构建 |
-| [DroidLoom](https://github.com/KIDult2226/droidloom) | `main` `5e7ffa9`（release `v0.1.0-69` 构建提交 `8eb992e3`） | 通用部分：hwrng、返回键/标题栏 hit-box、触摸路由、10-bit 格式、HDR 能力上报 | 上游 `denialwm/droidloom`；Y900 扩展见 [DROIDLOOM-Y900.md](DROIDLOOM-Y900.md) |
+| [DroidLoom](https://github.com/KIDult2226/droidloom) | `main` `5e7ffa9`（release `v0.1.0-75` 构建提交 `8eb992e3`） | 通用部分：hwrng、返回键/标题栏 hit-box、触摸路由、10-bit 格式、HDR 能力上报 | 上游 `denialwm/droidloom`；Y900 扩展见 [DROIDLOOM-Y900.md](DROIDLOOM-Y900.md) |
 | [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | `main` `2b84252` | 双架构 PKGBUILD、Actions 构建、`y900.db`、AUR 配方 | 直接下载 release 包或使用 `aur/` |
 | [linux](https://github.com/KIDult2226/linux) | `y900/loom10` `917c0a45` | 可单独 cherry-pick 的通用改动：Linux 7.4、Rust binder PID-ns freezer、ZRAM/UCLAMP/MGLRU | 从对应 commit 提取补丁 |
 
@@ -41,7 +41,7 @@
 
 ### 1. Arch Linux（`x86_64` 或 `aarch64`）
 
-从 [`desktop-env-forks` Releases](https://github.com/KIDult2226/desktop-env-forks/releases/latest)（当前 [`desktop-2026.12.31.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.31.1)）下载同架构整套包并核对 `stack.json` 与 `SHA256SUMS`（不要混装不同 release 或不同架构）：
+从 [`desktop-env-forks` Releases](https://github.com/KIDult2226/desktop-env-forks/releases/latest) 下载最新 release 的同架构整套包，并核对 `stack.json` 与 `SHA256SUMS`（不要混装不同 release 或不同架构）：
 
 ```bash
 sudo pacman -U niri-dux-touch-*.pkg.tar.zst dux-shell-touch-*.pkg.tar.zst \

@@ -46,7 +46,7 @@ GitHub-hosted `loom10-build.yml` 在 `y900/build-kernel.sh` 之外还会自动�
    - 相机：`drivers/media/i2c/gt9772b.ko`、`sc820acs.ko` 与
      `y900/camera/rear-main/tb522fu_rear_capture.ko`（head `5d909632b` 起随主线构建）
 4. `depmod`、生成 `modules.tar.gz`；打包 initramfs（`initramfs-early-gpucc.py` 在内建 SMMU 依赖处提前加载 GPUCC，再 `mkinitramfs.py` 写入 `init`/`check-root`/`modules.tar.gz`）。默认写入 `portable` root-id（跳过 PARTUUID+ext4 UUID 绑定，但仍校验 `PARTNAME=userdata`、ext4 标签 `arch`、`/etc/y900-arch-root` 的 board/root 行与文件系统健康）；`Y900_PORTABLE_ROOT_ID=0` + `Y900_ROOT_ID_FILE=<文件路径>` 才写强制绑定行。
-   - 音频：`y900/audio/private/sp-bank.bin`、`sp-re.bin` 已随公开仓库提交（Y900/TB522FU 专用），`build-kernel.sh` 默认 `Y900_AUDIO_INPUTS=$ROOT/y900/audio/private` 即可编译自定义 `snd-q6apm.ko`/`q6apm-dai.ko`（不再需要私有包）；运行时固件 `TB522FU-skt-tplg.bin`（bc25，`8efa4d5a…`）、`aw88461_acf.bin` 在 `y900-porting/audio/firmware/` 与公开 release `y900-device-support-20261230`。
+   - 音频：`y900/audio/private/sp-bank.bin`、`sp-re.bin` 已随公开仓库提交（Y900/TB522FU 专用），`build-kernel.sh` 默认 `Y900_AUDIO_INPUTS=$ROOT/y900/audio/private` 即可编译自定义 `snd-q6apm.ko`/`q6apm-dai.ko`（不再需要私有包）；运行时固件 `TB522FU-skt-tplg.bin`（bc25，`8efa4d5a…`）、`aw88461_acf.bin` 在 `y900-porting/audio/firmware/` 与公开 release `最新设备支持 release`。
 5. 打包 `Image`/`Image.gz`/DTB/`SHA256SUMS` 与 NPU/IRIS/相机/AON service 及脚本。
 
 **每次更新内核必须遵守**：不得跳过 NPU bundle、IRIS、Gaze、AON 模块的构建与安装。
@@ -87,7 +87,7 @@ Y900_PORTABLE_ROOT_ID=0 Y900_ROOT_ID_FILE=/tmp/y900-root-id bash y900/build-kern
   `install-npu-bundle.sh --release REL --dir DIR` 生成 `/var/lib/tb522fu/npu-<tag>/`
   （0600/0700）与 `activate.<tag>`，更新 `/usr/local/lib/y900-npu/INSTALLED.sha256`。
   固件（20 个 `cdsp*`）在公开仓库 `firmware/npu/`，用户态脚本在 `npu/`，二进制
-  artifacts 在公开 release `y900-device-support-20261230` 的 `y900-npu-runtime.tar.zst`；
+  artifacts 在公开 release `最新设备支持 release` 的 `y900-npu-runtime.tar.zst`；
   设备系列约束/哈希见 [DEVICE-SPECIFIC-ASSETS.md](DEVICE-SPECIFIC-ASSETS.md)。
   参考机 `tb522fu-npu-ready@<user>.service` 仅作登录便利自动激活；没有它时可在
   需要时运行 `y900-npu enable`（经 `y900-npu-activate@$USER`）并核对
@@ -100,14 +100,14 @@ Y900_PORTABLE_ROOT_ID=0 Y900_ROOT_ID_FILE=/tmp/y900-root-id bash y900/build-kern
   `tb522fu_aon_cam`；`/dev/tb522fu-aon-cam` 由 udev 设 `root:video 0660`；用户态
   `tb522fu-gaze-awake`（`dux-lenovo-extras`）按需打开设备并订阅 SSC `camera_gaze`。
   验证：`lenovo-extras-ctl attention apply 1 3`、`lenovo-extras-ctl attention status`。
-- **Gaze**：内核 `y900/gaze/tb522fu_gaze.ko` 提供 HWKM 绑定；Gaze 源码/PAM 配方与预编译包（`gaze-y900`、`gaze-y900-camera-gui`、`tb522fu-camera-isp`）已随公开 `packages/` 和 `y900-device-support-20261230` 分发。
+- **Gaze**：内核 `y900/gaze/tb522fu_gaze.ko` 提供 HWKM 绑定；Gaze 源码/PAM 配方与预编译包（`gaze-y900`、`gaze-y900-camera-gui`、`tb522fu-camera-isp`）已随公开 `packages/` 和 `最新设备支持 release` 分发。
 
 ## 4. 桌面栈 ARM64 包（线 B 通用 + Y900 打包）
 
 - 栈清单/构建配方在 [`desktop-env-forks`](https://github.com/KIDult2226/desktop-env-forks)：
   `stacks/desktop.json`（pin 源）、`packages/*/PKGBUILD.in`、
   `.github/workflows/build-all.yml`（仅手动触发）、`aur/*`。
-- 当前 pin 以 `stacks/desktop.json` 为准（2026-12-31 `2b84252` / `desktop-2026.12.31.1`）：smithay `54dd5a29`、niri `92b29e3e`、Dux Shell `d20b9a06`、qml-common `8ce0ac1`、
+- 当前 pin 以 `stacks/desktop.json` 为准（2026-12-31 `2b84252` / `最新桌面 release`）：smithay `54dd5a29`、niri `92b29e3e`、Dux Shell `d20b9a06`、qml-common `8ce0ac1`、
   dux-files `305119aa`、dux-qt-runtime `2075c2b1`（`main` `ca06094` 已合入 `dux-gallery-hdr`，栈保持已验证 pin）、upstream quickshell `9b0f339b`、
   dux-zones `8c16a423`、dux-virtualkeyboard `b4a8e78b`。
 - 目标包：`niri-dux-touch`、`dux-shell-touch`、`dux-files-touch`、`dux-plugin-zones`、

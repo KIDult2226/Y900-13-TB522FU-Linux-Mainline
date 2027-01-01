@@ -23,7 +23,7 @@
 
 ## 安装顺序
 
-1. 按 [REPRODUCE.md](../docs/REPRODUCE.md) 装好系统、内核、桌面栈和 `y900-device-support-20261230` 公开包。
+1. 按 [REPRODUCE.md](../docs/REPRODUCE.md) 装好系统、内核、桌面栈和 `最新设备支持 release` 公开包。
 2. 备份现有 `~/.config/niri` 和 `~/.config/dms`，合并 `y900/niri/` 与 `y900/dms/`，跑通 `niri validate` 后重登。
 3. 按需装 `y900/easyeffects/`、`y900/ambient/` 和 `y900/system/`。
 

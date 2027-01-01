@@ -22,7 +22,7 @@
   nmcli -f DEVICE,STATE,CONNECTION device status
   ```
 
-- **状态**：内核补丁 `ffd85b64a` 已并入 `y900/loom10` 并进入后续内核 release（最新可用版本见 [`linux` Releases](https://github.com/KIDult2226/linux/releases)），配套用户态配置已随 `y900-device-support-20261230` 分发（参考机实查 `wowlan_enable=N`、`iw phy phy0 wowlan show` 返回 `-95`）；真实长时 `s2idle` 复验仍以实机结果为准。
+- **状态**：内核补丁 `ffd85b64a` 已并入 `y900/loom10` 并进入后续内核 release（最新可用版本见 [`linux` Releases](https://github.com/KIDult2226/linux/releases)），配套用户态配置已随 `最新设备支持 release` 分发（参考机实查 `wowlan_enable=N`、`iw phy phy0 wowlan show` 返回 `-95`）；真实长时 `s2idle` 复验仍以实机结果为准。
 
 ## ISSUE-2：开机偶发 `pmic_glink` 绑定晚于 ADSP `charger_pd`，导致 `-110` 超时并触发 `hung_task_panic`
 

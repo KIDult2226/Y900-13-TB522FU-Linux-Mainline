@@ -1,6 +1,6 @@
 # droidloom-superdrag
 
-Prebuilt `droidloom-superdrag-1.0.0-20-any.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230) and matches the frozen Y900 board (`1.0.0-20`).
+Prebuilt `droidloom-superdrag-1.0.0-20-any.pkg.tar.zst` is published in [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) and matches the frozen Y900 board (`1.0.0-20`).
 
 Y900 long-press text/image superdrag overlay for DroidLoom, built on the
 workstation from `KIDult2226/droidloom` commit

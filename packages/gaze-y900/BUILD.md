@@ -1,6 +1,6 @@
 # Gaze Y900 构建说明（仅工作站或 GitHub-hosted arm64）
 
-本目录保存完整源码快照 `gaze-0.6.2-y900-source.tar.gz` 及 Y900 集成补丁和服务文件。预编译包 `gaze-y900-0.6.2-6-aarch64.pkg.tar.zst` 发布在 [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230)：基础 payload 来自已验证的 Gaze 0.6.2 构建，`pam_gaze_session.so` 由 `pam_gaze_hwkm.c` 重新编译，drop-in（`20-password-session.conf`、`30-hwkm.conf`、`80-tb522fu-camera.conf`）取自本目录。**禁止在 Y900 平板上编译。**
+本目录保存完整源码快照 `gaze-0.6.2-y900-source.tar.gz` 及 Y900 集成补丁和服务文件。预编译包 `gaze-y900-0.6.2-6-aarch64.pkg.tar.zst` 发布在 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)：基础 payload 来自已验证的 Gaze 0.6.2 构建，`pam_gaze_session.so` 由 `pam_gaze_hwkm.c` 重新编译，drop-in（`20-password-session.conf`、`30-hwkm.conf`、`80-tb522fu-camera.conf`）取自本目录。**禁止在 Y900 平板上编译。**
 
 ## 前置
 

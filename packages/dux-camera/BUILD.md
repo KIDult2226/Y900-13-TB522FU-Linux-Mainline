@@ -1,6 +1,6 @@
 # dux-camera package
 
-The `dux-camera` source tree is now public at [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera) (`main` `8cf420e`), and the prebuilt `dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst` is published in [`y900-device-support-20261230`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-20261230).
+The `dux-camera` source tree is now public at [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera) (`main` `8cf420e`), and the prebuilt `dux-camera-0.1.0.r47.g8cf420e-1-aarch64.pkg.tar.zst` is published in [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest).
 `dux-camera-src.tar.zst` is also vendored alongside this `PKGBUILD` (and mirrored on `y900-local-pkgs` `build-inputs` for staging).
 
 **NEVER build on the Y900 tablet.** Y900 only installs built packages, runs tests

@@ -16,8 +16,8 @@
 |---|---|---|---|
 | [linux](https://github.com/KIDult2226/linux) | fork `torvalds/linux` | `y900/loom10`（`917c0a45`） | Linux 7.4 + TB522FU DT/overlay、Adreno A8xx、NT36536 面板/触控、qcom_battmgr、音频 1023/aw88461-group、相机 OV13B10/GT9772B/SC820ACS、ath12k WoWLAN/s2idle 修复、手写笔/CPS8601 充电/UPower、DSI AHB suspend 修复、GPU EM/cooling 与单核 80/85°C `power_allocator`、IRIS/Gaze/AON/SD/QUP/NPU CDSP |
 | [dux-lenovo-extras](https://github.com/KIDult2226/dux-lenovo-extras) | 自建 Dux 插件 | `main`（`7a976af9`） | 键盘 RGB/灯效/速度、AW22127 灯环、PM8550 五档手电筒、原厂 AON 注视不息屏、`power/` 电源策略 |
-| [droidloom](https://github.com/KIDult2226/droidloom) | fork `denialwm/droidloom` | `main`（`8eb992e3`） | 通用：hwrng、返回键/标题栏 hit-box、触摸路由、10-bit 格式；Y900：tablet 身份/400 dpi/Activity Embedding、微信分栏、Monet、superdrag/UTF-8 剪贴板、自适应 PSI memory-pressure、Mesa 26.3.3 IR3 A8XX FP32 MAD 延迟修复（`v0.1.0-69`） |
-| [dux-camera](https://github.com/KIDult2226/dux-camera) | 自建（已公开） | `main`（`8cf420e4`） | Dux 原生 Y900 相机：异步 broker、Iris 硬件录像、qcom-jenc、FD/IPE/Braun hook、Meishe NV21 4 字节宽度补齐防御（r47）；预编译包随 `y900-device-support-20261230` 发布 |
+| [droidloom](https://github.com/KIDult2226/droidloom) | fork `denialwm/droidloom` | `main`（`8eb992e3`） | 通用：hwrng、返回键/标题栏 hit-box、触摸路由、10-bit 格式；Y900：tablet 身份/400 dpi/Activity Embedding、微信分栏、Monet、superdrag/UTF-8 剪贴板、自适应 PSI memory-pressure、Mesa 26.3.3 IR3 A8XX FP32 MAD 延迟修复（`v0.1.0-75`） |
+| [dux-camera](https://github.com/KIDult2226/dux-camera) | 自建（已公开） | `main`（`8cf420e4`） | Dux 原生 Y900 相机：异步 broker、Iris 硬件录像、qcom-jenc、FD/IPE/Braun hook、Meishe NV21 4 字节宽度补齐防御（r47）；预编译包随 `最新设备支持 release` 发布 |
 | [y900-porting](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline) | 自建 hub（本仓库） | `main` | 文档、硬件矩阵、`configs/y900/` 模板、`flash/arch/` 刷机与自更新套件、23 个公开硬件/服务包配方（`packages/`）、`audio/dolby-dap/`、`audio/firmware/`、`firmware/npu/`、`npu/` |
 | `y900-local-pkgs`（私有） | 自建 staging | `main`（`05cdc021`） | `inventory.json`、闭源第三方 repack（WPS/ToDesk 等）、`build-local.yml`；公开安装不再依赖它 |
 | [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | 自建构建/源仓库 | `main`（`2b84252`） | 桌面栈 `stacks/desktop.json`、双架构 PKGBUILD、`build-all.yml`、`[y900]` `y900.db`、AUR 配方 |
@@ -31,7 +31,7 @@
 | [DankMaterialShell](https://github.com/KIDult2226/DankMaterialShell) | fork `duxlabs-dev/dux-shell` | `main`（`d20b9a06`） | Dux Shell 2.3-beta：Dock/托盘触控、启动动画、手势、锁屏（Gaze 可选、竖屏时钟）、ICC/色温/3D LUT、Fcitx5 候选、拼音排序、Wi-Fi QR capability、多显示器抽屉键盘焦点修复 |
 | [dux-files](https://github.com/KIDult2226/dux-files) | fork `duxlabs-dev/dux-files` | `main`（`305119aa`） | 触摸/鼠标统一选择与滚动、双指菜单、触摸选择栏、中文、QML CI、拖拽/中转站 |
 | [dux-qml-common](https://github.com/KIDult2226/dux-qml-common) | fork `duxlabs-dev/dux-qml-common` | `main`（`dbb2d971`） | 共享 QML 文件浏览器选择、StateLayer 拖拽、Flickable 接管、中文 |
-| [dux-qt-runtime](https://github.com/KIDult2226/dux-qt-runtime) | fork `duxlabs-dev/dux-qt-runtime` | `main`（`ca06094`） | 内嵌 Quickshell 运行时、图标主题索引修复；`main` 已合入原 `dux-gallery-hdr` 的 HDR FP16 表面改动（`desktop-2026.12.31.1` 仍 pin `2075c2b1`） |
+| [dux-qt-runtime](https://github.com/KIDult2226/dux-qt-runtime) | fork `duxlabs-dev/dux-qt-runtime` | `main`（`ca06094`） | 内嵌 Quickshell 运行时、图标主题索引修复；`main` 已合入原 `dux-gallery-hdr` 的 HDR FP16 表面改动（`最新桌面 release` 仍 pin `2075c2b1`） |
 | [dux-zones](https://github.com/KIDult2226/dux-zones) | 自建 Dux 插件 | `main`（`07d805e8`） | niri 比例窗口分区、跨输出拖动预览、取消清理、指向门控 |
 | [dux-virtualkeyboard](https://github.com/KIDult2226/dux-virtualkeyboard) | 自建 Dux 插件 | `main`（`b4a8e78b`） | 停靠/悬浮键盘、分离数字行、拖拽缩放、5 页、Fcitx5 候选、实体键盘识别、空格滑移光标、隐藏后重开修复 |
 | [dux-transfer-shelf](https://github.com/KIDult2226/dux-transfer-shelf) | 自建 Dux 插件 | `main`（`5765f4c`） | 剪贴板浮动侧栏/中转站：拖出与接收 MIME、贴边 peek、弹层/瓦片 |
