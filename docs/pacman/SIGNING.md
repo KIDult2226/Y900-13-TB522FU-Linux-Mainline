@@ -1,29 +1,37 @@
-# pacman 仓库签名方案（提议，待确认）
+# pacman 仓库签名方案（已确认并启用密钥）
 
-2027-01-01。配套 [双仓库设计](README.md) · [迁移指南](MIGRATION.md) · [上线验收](ROLLOUT.md)。当前 `dux-kidult226-pacman` 的 `candidate-2027.01.01.4` 是未签名预发布候选，禁止用作正式源。
+2027-01-01。配套 [双仓库设计](README.md) · [迁移指南](MIGRATION.md) · [上线验收](ROLLOUT.md)。`candidate-2027.01.01.4` 仍是预发布候选；正式启用前必须完成签名与迁移验证，普通用户不要手工切换源。
 
-## 推荐方案：每个仓库独立密钥 + CI 只持有签名子密钥
+## 已生成的仓库密钥
 
-推荐为两个分发仓库分别建立独立的 OpenPGP 密钥，避免一个仓库的 CI 凭据泄露后能替另一个仓库签名：
+两个仓库各自使用独立的 OpenPGP 密钥（UID 均为 `KIDult226 <kidult226@gmail.com>`，Ed25519，创建时设 10 年有效期，至 2036-12-29 UTC）。主密钥只具备 Certify 能力，签名子密钥只具备 Sign 能力；签名子密钥的有效期同为 10 年。
 
-| 用途 | 密钥 | 谁接触私钥 |
+| 仓库 | 主密钥指纹（用户需核对的指纹） | 签名子密钥指纹 |
 |---|---|---|
-| `dux-kidult226-pacman`（通用 aarch64 + x86_64） | Dux 通用仓库主密钥 + 签名子密钥 | 主密钥离线保存；仅签名子密钥及口令进入 `dux-kidult226-pacman` GitHub Actions Secret |
-| `y900-pacman`（Y900 设备源） | Y900 仓库主密钥 + 签名子密钥 | 主密钥离线保存；仅签名子密钥及口令进入 `y900-pacman` GitHub Actions Secret |
+| `dux-kidult226-pacman` | `9EF89E1A74CF61579F5C2D1A8A1D43BE97D62A27` | `D029A9F414DD1AEB120653E511A610F9D228AC2D` |
+| `y900-pacman` | `FA4AD3B58D3840EC887B830A17631ED838728863` | `90BECBA4E924D053C21C0F274C88154EE170427E` |
 
-默认参数建议：Ed25519（若需最保守的老工具兼容可用 RSA 4096 4096 位）；主密钥只做 Certify，有效期 3–5 年；仓库签名子密钥有效期 1 年，按年轮换。主私钥、撤销证书和离线备份不进 GitHub、不进构建机常驻目录。UID 可使用项目身份，最终由维护者确认；公钥指纹通过主仓库文档、两个仓库 README 和迁移工具公告多渠道核对。
+公钥文件同时存放在以下位置，均只包含公钥：
 
-不推荐把两仓库合并为一套密钥：GnuPG 的同一主密钥下多个子密钥都被 pacman 信任，通用仓库 CI 被攻破即可签发 Y900 设备包。也不推荐把主密钥直接放进 GitHub Secret 或把未加密私钥提交到仓库。
+- 主仓库 `docs/pacman/keys/y900-pacman.asc`
+- 各源仓库 `keys/y900-pacman.asc` 与 README
+
+主密钥私钥、完整恢复备份、撤销证书和口令保存在维护者的 NAS 离线目录中（权限 0700/0600，不进入 Git，不在本文公开）。GitHub Actions 只保存对应的签名子密钥与口令，不能导出主密钥。密钥由本机隔离 GNUPGHOME 生成；导出签名子密钥后已在干净密钥环中验证：`sec#`（无主私钥）且签名/验签成功。
+
+GitHub Actions Secret 名称：
+
+- `dux-kidult226-pacman`：`DUX_PACMAN_SIGNING_KEY`、`DUX_PACMAN_SIGNING_PASSPHRASE`
+- `y900-pacman`：`Y900_PACMAN_SIGNING_KEY`、`Y900_PACMAN_SIGNING_PASSPHRASE`
 
 ## 签哪些文件与客户端策略
 
-每个正式 Release 的每份资产都要有对应分离签名 `.sig`：
+正式 Release 的每份资产都要有对应分离签名 `.sig`：
 
 - 每个 `.pkg.tar.zst` / `.pkg.tar.xz` 包；
-- `dux-aarch64.db`、`dux-x86_64.db`、`y900-device.db` 及对应 `.files`（pacman 必验 db，工具也应可验证 `.files`）；
-- `SHA256SUMS`、`candidate-manifest.json` / 发布清单等人工核对文件。
+- `dux-aarch64.db`、`dux-x86_64.db`、`y900-device.db` 及对应 `.files`；
+- `SHA256SUMS`、`candidate-manifest.json` / `stack.json` 和发布清单。
 
-客户端正式配置：
+正式客户端配置：
 
 ```ini
 [dux-aarch64]
@@ -35,23 +43,18 @@ SigLevel = PackageRequired DatabaseRequired TrustedOnly
 Include = /etc/pacman.d/y900-device.mirrors
 ```
 
-x86_64 只启用 `[dux-x86_64]`。禁止使用 `Optional TrustAll`、`Never` 或下载页同源公钥作为信任起点。首次信任必须由用户用独立渠道核对完整指纹后，通过 `pacman-key --add` + `pacman-key --lsign-key` 导入；迁移工具的引导包本身也必须可通过该指纹核验。公钥更新/轮换需同时保留旧公钥直到所有支持版本完成更新，并提供撤销证书处理流程。
+x86_64 只启用 `[dux-x86_64]`。禁止使用 `Optional TrustAll`、`Never`。首次信任必须由用户核对完整主密钥指纹后导入公钥：
+
+```bash
+gpg --show-keys --with-fingerprint y900-pacman.asc
+sudo pacman-key --add y900-pacman.asc
+sudo pacman-key --lsign-key <完整主密钥指纹>
+```
 
 ## 签名发布链路
 
-1. 源码/构建仓库只产出 unsigned 包和构建证据；签名私钥不进入 `desktop-env-forks`、`Y900-13-...` 等构建仓库。
-2. 聚合工作流在对应分发仓库受保护环境运行：下载固定 source Release、核对 SHA256/包名/版本/架构，重跑 `repo-add` 生成各架构数据库。
-3. 在临时 `GNUPGHOME` 导入签名子密钥（secret 只以受限文件传入，`--pinentry-mode loopback`，脚本不得 `set -x`/打印），分别签名包、`.db`、`.files` 和清单；`repo-add --sign` 或签名后再校验。
-4. 删除临时密钥环（`gpgconf --kill gpg-agent`、清理临时目录）；回下载验证所有 `.sig` 有效后才把候选转为正式 Release / 更新 `latest`。正式 Release 已发布资产禁止覆盖，轮换时发新版本并保留旧版验证路径。
-5. 建议给仓库配置受保护的 GitHub Environment 和分支保护，签名工作流只在受审分支/标签手动触发；轮换时撤销旧子密钥、发布新公钥和新索引，再通知用户更新 keyring。
-
-## 如何最终确定参数
-
-需要维护者拍板的事项只有几项：
-
-1. 是否采用“每个仓库独立密钥”（推荐）还是暂用一套密钥；
-2. 密钥生成位置：建议在离线/可信主机生成主密钥并保存撤销证书，只导出签名子密钥给 GitHub Secret；是否由本机生成、生成后的离线保管位置；
-3. 维护者 UID/联系邮箱、密钥有效期、是否设置口令（建议设置，口令保存在密码管理器）；
-4. 公钥指纹的“独立可信渠道”具体是哪些（主仓库 README + 两个源仓库 + 迁移工具发布说明/签名）。
-
-确认上述四项后，先生成密钥与 `docs/pacman/SIGNING.md` 中的发布脚本，再实现分发仓库签名工作流；在此之前候选索引保持未签名预发布状态。
+1. 源码/构建仓库只产出未签名包和构建证据；签名私钥不进入 `desktop-env-forks`、`Y900-13-...` 等构建仓库。
+2. 分发仓库提供 `.github/workflows/sign-release.yml`（手动触发，输入已有候选 Release tag）：下载资产、校验 `SHA256SUMS`、核对签名子密钥指纹、为包/索引/清单生成 `.sig`、回验并上传 `.sig` 与 `signature-manifest.json`。
+3. 正式发布时，候选 Release 必须在签名并通过独立 pacman 回验后才转为正式版；已发布正式资产禁止覆盖，轮换时发新版本。
+4. 主密钥和撤销证书继续离线保管；签名子密钥到期或泄露时发布新公钥/新索引并通知用户更新 keyring。当前签名子密钥有效期较长，建议提前规划轮换。
+5. 公钥指纹同时在主仓库文档、两个源仓库 README 和后续迁移工具发布说明中公布，避免只信任下载页上的同源新钥。
