@@ -11,6 +11,7 @@
 ## 快速开始（Release 优先，不编译）
 
 - **完整 rootfs（最新里程碑）**：[完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs) 精确包含冻结平板的 1,062 个软件包、内核 `7.4.0-rc7-tb522fu-loom10`、完整模块/固件/校准与 DroidLoom。下载和校验见 [完整 rootfs 文档](docs/FULL-ROOTFS.md)；安装会覆盖 `userdata`。
+- **pacman 双仓库拆分（准备中）**：通用软件将迁往 [`dux-kidult226-pacman`](https://github.com/KIDult2226/dux-kidult226-pacman)（aarch64 + x86_64），Y900 专用软件迁往 [`y900-pacman`](https://github.com/KIDult2226/y900-pacman)；现有源继续有效，正式迁移工具与签名索引发布前请勿手工切换。见 [双仓库设计与迁移说明](docs/pacman/README.md)。
 - **先读入口 skill**：[`.agents/skills/y900-porting/SKILL.md`](.agents/skills/y900-porting/SKILL.md)（主机/板端边界、路线 A/B、校验、SKU 约束、验收与回退）。
 - **已有 Arch 平板升级内核**：看 [REPRODUCE.md 2.10](docs/REPRODUCE.md#210-板端自更新release-直装与回退)。联网后跑 `flash/arch/board/self-update.sh --plan`，脚本会从 `KIDult2226/linux` 自动挑选最新完整 release（含 portable `boot_b`、userspace、companion 与 `SHA256SUMS`），支持 `RELEASE_TAG=<tag>` 固定。也可复制 [BOARD-SELF-UPDATE-REQUEST.md](docs/BOARD-SELF-UPDATE-REQUEST.md) 给板端会话。
 - **安装或更新 Y900 硬件与服务包**：下载 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)，校验 `SHA256SUMS` 后跑 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services`（见 [REPRODUCE.md 2.9.0](docs/REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）。**不需要私有 `[y900-local]` 源，Y900 平板绝不编译。**

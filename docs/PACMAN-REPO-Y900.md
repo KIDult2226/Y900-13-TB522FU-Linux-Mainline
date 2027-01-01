@@ -1,5 +1,8 @@
 # Y900 pacman 分发与更新渠道
 
+
+> **下一阶段双仓库方案（准备中）**：通用软件将迁移到 `KIDult2226/dux-kidult226-pacman`（aarch64 + x86_64，源节 `dux-aarch64` / `dux-x86_64` 尚未开放），Y900 专用软件迁移到 `KIDult2226/y900-pacman`（源节 `y900-device`）。现有 `[y900]` 与设备支持 release 仍是已安装系统的有效源；迁移工具、签名包和正式索引发布前请不要手工切换。设计与迁移预发布说明见 [pacman/README.md](pacman/README.md)。
+
 [返回 Hub](../README.md) · [打包标准](PACKAGING-STANDARD.md) · [打包矩阵](PACKAGING-MATRIX.md)
 
 > **Y900 绝不编译**：平板只安装二进制 pacman 源包或预编译 `.pkg.tar.*`，不跑 `makepkg`、`yay` 源码构建或内核编译。编译首选 GitHub-hosted Actions，次选维护者工作站。
