@@ -58,3 +58,7 @@ sudo pacman-key --lsign-key <完整主密钥指纹>
 3. 正式发布时，候选 Release 必须在签名并通过独立 pacman 回验后才转为正式版；已发布正式资产禁止覆盖，轮换时发新版本。
 4. 主密钥和撤销证书继续离线保管；签名子密钥到期或泄露时发布新公钥/新索引并通知用户更新 keyring。当前签名子密钥有效期较长，建议提前规划轮换。
 5. 公钥指纹同时在主仓库文档、两个源仓库 README 和后续迁移工具发布说明中公布，避免只信任下载页上的同源新钥。
+
+## 已完成的签名工作流验证
+
+`dux-kidult226-pacman` 的候选 `candidate-2027.01.01.4` 已通过 GitHub Actions `sign-release.yml`（运行成功）签名：20 个资产（14 个包、2 份 `.db`、2 份 `.files`、`SHA256SUMS`、`candidate-manifest.json`）的分离签名与 `signature-manifest.json` 已上传，并在独立 GNUPGHOME 中用主仓库公钥全部验签通过。该候选仍保持 prerelease，`/releases/latest` 不指向它；正式发布需迁移工具与独立验收完成后再从签名候选提升。
