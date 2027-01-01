@@ -1,6 +1,6 @@
 # Arch 双仓库分发设计 · 评审稿
 
-2027-01-01｜两个新 GitHub 源仓库已初始化（README、包候选目录和 catalog 检查已推送）；正式包数据库、签名和迁移工具尚未发布。配套：[用户迁移指南](MIGRATION.md) · [逐包候选表](packages.tsv) · [上线验收](ROLLOUT.md)。
+2027-01-01｜两个新 GitHub 源仓库已初始化（README、包候选目录和 catalog 检查已推送）；正式包数据库、签名和迁移工具尚未发布。配套：[用户迁移指南](MIGRATION.md) · [签名方案](SIGNING.md) · [逐包候选表](packages.tsv) · [上线验收](ROLLOUT.md)。
 
 ## 1. 用户只需选设备
 
