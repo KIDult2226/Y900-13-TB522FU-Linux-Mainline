@@ -8,7 +8,7 @@
 
 ## 1. 日常软件包更新（签名 pacman 双仓库）
 
-新 rootfs（`y900-rootfs-20270102` 与 `rootfs-base-20270102-pacman` 起）以及迁移后的旧系统均使用两个强制签名源（`SigLevel = PackageRequired DatabaseRequired TrustedOnly`）：
+新 rootfs（`releases/latest` 完整镜像与 `rootfs-base-latest` 底包）以及迁移后的旧系统均使用两个强制签名源（`SigLevel = PackageRequired DatabaseRequired TrustedOnly`）：
 
 - `[dux-aarch64]`：通用桌面与触控应用（8 包：`niri-dux-touch`、`dux-shell-touch`、`dux-files-touch`、`dux-qt-runtime-git`、`quickshell-git`、`dux-plugin-zones`、`dux-plugin-virtualkeyboard`、`dux-gallery`）
 - `[y900-device]`：Y900 专用驱动、服务与扩展（18 包）

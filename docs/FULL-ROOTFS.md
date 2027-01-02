@@ -21,7 +21,7 @@
 
 ## 2. 下载并校验最新完整 rootfs
 
-正式公开发布入口始终见 [最新完整 rootfs (`releases/latest`)](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)（最新 `y900-rootfs-*` 正式 release，当前首版含签名源镜像为 `y900-rootfs-20270102`）。先克隆本仓库（获取下载与校验脚本），再匿名查询最新 tag 并下载（全程**无需登录 GitHub / 无需 `gh` token**；下载目标目录必须尚不存在）：
+正式公开发布入口始终见 [最新完整 rootfs (`releases/latest`)](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)（始终指向最新稳定 `y900-rootfs-*` 正式 release）。先克隆本仓库（获取下载与校验脚本），再匿名查询最新 tag 并下载（全程**无需登录 GitHub / 无需 `gh` token**；下载目标目录必须尚不存在）：
 
 ```bash
 git clone https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline.git y900-porting
@@ -182,7 +182,6 @@ python3 flash/arch/flash-full.py \
    - 只有用户配置、密码、桌面二进制（`/usr/bin/{niri,niri-session,dms,greetd,dms-greeter}`）与单元（`{dms,niri-rotate}.service`）检查、`greetd` 启用全部成功后才写 `complete` 标记并进入 `graphical.target`。独立的 `serial-getty` drop-in 同样等待 `complete` 标记，避免失败重试时抢占串口。
    - **首启完成后如何重启**：脚本不会自动重启。随后串口会出现登录提示，用刚才创建的账号和密码登录，执行 `sudo reboot`（或直接长按电源键 15 秒重启）即可进入 Dux 登录桌面。
    - **救援通道提示**：首启完成后 `serial-getty@ttyGS0`、`getty@tty1` 与 `sshd` 默认均关闭；若担心二次开机 `greetd` 异常需要远程救援，建议在首启登录串口后先按需 `sudo systemctl enable sshd.service`（或确认串口/tty 救援方案再重启）。
-   - **`y900-rootfs-20270102` 已知权限小坑**：该首版镜像构建于 `y900-full-firstboot` 补齐用户组之前；首启创建用户后若无权访问 AON 相机或 `dma_heap`，请在登录后执行一次 `sudo usermod -aG video,render,input,audio "$USER"` 并重新登录（后续新构建的完整镜像已自动加入这些组并优先分配 UID `1001` 以兼容 Gaze）。
 
 ### 桌面默认值与安全边界
 

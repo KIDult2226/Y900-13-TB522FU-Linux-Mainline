@@ -10,7 +10,7 @@
 **两条路线，优先使用 Release，不需要编译内核/应用源码：**
 
 - **A. 已经有 Arch 系统的平板升级/修复** → 先按 [pacman/MIGRATION.md](pacman/MIGRATION.md) 把软件源迁移到签名仓库 `[dux-aarch64]` + `[y900-device]`（需要 root；旧系统也可继续按原配置工作，但新包与文档以双仓库为准），再执行 [2.10 板端自更新](#210-板端自更新release-直装与回退)。从 `KIDult2226/linux` 的最新合适 Release 下载 `Image`、`modules.tar.gz`、DTB、portable `boot_b` 与 userspace tar；脚本按资产自动发现 release（可用 `RELEASE_TAG` 固定）并自动校验 SHA-256、备份、安装及回读核验 `boot_b`。
-- **B. 全新安装（推荐）** → 直接使用内置签名 pacman 仓库的[完整 rootfs](FULL-ROOTFS.md)（`y900-rootfs-20270102` 起；首启自动初始化 keyring、导入并信任仓库公钥），按 [FULL-ROOTFS.md](FULL-ROOTFS.md) 准备和刷入并在首启完成账户设置；或按 2.1–2.9 用新的 `rootfs-base-20270102-pacman` 底包制作基础 rootfs（同样已预置签名源与首启 keyring 信任服务）。内核、`boot_b`、模块、DTB 取自 `KIDult2226/linux` 的合适 Release（资产名见 [2.10](#210-板端自更新release-直装与回退)）；本机使用仓库内的固件和 SSC runtime inputs 生成 rootfs overlay（`make-rootfs.sh`，不编译）。不需要用户另行提供 stock dump；只有维护者改内核/发新 release 时才看 [maintainer/BUILD-AND-RELEASE.md](maintainer/BUILD-AND-RELEASE.md)。
+- **B. 全新安装（推荐）** → 直接使用内置签名 pacman 仓库的[完整 rootfs](FULL-ROOTFS.md)（首启自动初始化 keyring、导入并信任仓库公钥，并创建带硬件设备组与优先 UID `1001` 的管理员账号），按 [FULL-ROOTFS.md](FULL-ROOTFS.md) 准备和刷入并在首启完成账户设置；或按 2.1–2.9 用永久底包 `rootfs-base-latest` 制作基础 rootfs（同样已预置签名源、`DisableSandbox` 与首启 keyring 信任服务）。内核、`boot_b`、模块、DTB 取自 `KIDult2226/linux` 的合适 Release（资产名见 [2.10](#210-板端自更新release-直装与回退)）；本机使用仓库内的固件和 SSC runtime inputs 生成 rootfs overlay（`make-rootfs.sh`，不编译）。不需要用户另行提供 stock dump；只有维护者改内核/发新 release 时才看 [maintainer/BUILD-AND-RELEASE.md](maintainer/BUILD-AND-RELEASE.md)。
 - **C. 只更新用户态（不换内核）**：Release 的 userspace tar（`y900-*userspace-*.tar.gz`，文件名随 release 变化）与 `configs/y900/` 模板可直接安装；`y900-porting-services` 也可从 `[y900-device]` 或 `[y900-local]`/模板更新。
 
 | 步 | 目的 | 做什么 | 判据 |
@@ -68,7 +68,7 @@
 
 | 文件 | 来源 | 参考机路径（换成自己的目录即可） | 是否已推到 repo |
 |---|---|---|---|
-| `y900-arch-base-*.tar.gz`（推荐）或 `ArchLinuxARM-aarch64-latest.tar.gz` + `.sig` | 推荐用 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包生成的预置联网底包（预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`；自 `rootfs-base-20270102-pacman` 起已预置签名 `[dux-aarch64]`/`[y900-device]` 源、公钥与首启 keyring 服务，不含厂商固件与共享 `pacman-key`）；离线场景仍可用 [Arch Linux ARM 官方](https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz) + `archlinuxarm.gpg` 验签并按迁移指南补配置 | `~/Y900/private/build/y900-arch-base.tar.gz`（或 `ArchLinuxARM-aarch64-latest.tar.gz`） | workflow 已入库（`workflow_dispatch` 手动触发，未随仓库存大文件）；若换用其它发行版 rootfs，需自用本仓库源码编译用户态包，见 [§3 更换其它发行版 / 自选 Rootfs](#3-更换其它发行版--自选-rootfs) |
+| `y900-arch-base-*.tar.gz`（推荐）或 `ArchLinuxARM-aarch64-latest.tar.gz` + `.sig` | 推荐用 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包生成的预置联网底包（预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`；`rootfs-base-latest` 已预置签名 `[dux-aarch64]`/`[y900-device]` 源、`DisableSandbox`、公钥与首启 keyring 服务，不含厂商固件与共享 `pacman-key`）；离线场景仍可用 [Arch Linux ARM 官方](https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz) + `archlinuxarm.gpg` 验签并按迁移指南补配置 | `~/Y900/private/build/y900-arch-base.tar.gz`（或 `ArchLinuxARM-aarch64-latest.tar.gz`） | workflow 已入库（`workflow_dispatch` 手动触发，未随仓库存大文件）；若换用其它发行版 rootfs，需自用本仓库源码编译用户态包，见 [§3 更换其它发行版 / 自选 Rootfs](#3-更换其它发行版--自选-rootfs) |
 | UBL 解锁包（`TB522_xbl_s_devprg_ns.melf`、`B_GPT_main4.bin`、`Unlock_8E_UEFI.img` 等） | 酷安 [74842401](https://www.coolapk.com/feed/74842401)（作者 `@啊对对对6`）；哈希见 `~/Y900/private/ubl-restore/README.md` | `~/Y900/TB522_UBL_酷安@啊对对对6/` | 否（第三方文件，按哈希核对） |
 | 原厂固件包 | ZUI 全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（仅作恢复/参考，别拿它的 GPT 当 2.5.10.076）；设备实际运行 2.5.10.076 | `~/Y900/TB522_ZUXOS_2.0.15.026_Tool.7z` | 否（13 GB，超过 GitHub 限制） |
 | 内核 Image / 模块 / 脚本 / boot_b | [linux](https://github.com/KIDult2226/linux) 默认分支 `main`（head 随提交更新）；最新合适 release 从 [Releases](https://github.com/KIDult2226/linux/releases) 按资产自动选择（选最新含 `Image`、`modules.tar.gz`、`sm8750-lenovo-y900-acm.dtb`、`boot_b-*.img`、`y900-*userspace-*.tar.gz` 与 `SHA256SUMS` 的非草稿 release；具体 tag/资产名会变） | 板端联网用 `flash/arch/board/self-update.sh` 直接拉取并选择（见 2.10），或维护者本机 `y900/build-kernel.sh` 编译后用 `flash/arch/board/publish-host-kernel-release.sh` 发布 | 板端安装/更新不需要编译；发版优先 GitHub-hosted `loom10-build.yml`，GitHub 无法编译时主机编译通过后直接发布完整 release |
@@ -160,21 +160,13 @@ UBL 包内文件哈希（参考机）：`TB522_xbl_s_devprg_ns.melf` `ba48ef98�
 **目的**：做出新内核能校验、能挂载的根文件系统。overlay 补首启配置（fstab、串口登录、模块自动加载含 `tb522fu_sd`、面板 `keep_panel_on=1`、UCM/音频拓扑）；固件 overlay 决定 GPU/音频/Wi-Fi/BT/触控能否加载；`/etc/y900-arch-root` 的 `board=lenovo-tb522fu` / `root=arch` 标记让 `y900/init` 拒绝把别的分区当根挂载。
 
 ```bash
-# 0) 克隆本仓库，并免登录下载最新的预置签名源基础底包（当前为 rootfs-base-20270102-pacman）
+# 0) 克隆本仓库，并免登录直接从永久 tag rootfs-base-latest 下载预置联网与签名源基础底包
 git clone https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline.git y900-porting
 cd y900-porting
 mkdir -p /tmp/y900-base
-REPO=KIDult2226/Y900-13-TB522FU-Linux-Mainline
-BASE_TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" | python3 -c '
-import json, sys
-rels = [r for r in json.load(sys.stdin)
-        if not r.get("draft") and not r.get("prerelease") and r.get("tag_name", "").startswith("rootfs-base-")]
-assert rels, "no stable rootfs-base-* release found"
-print(sorted(rels, key=lambda r: r["published_at"])[-1]["tag_name"])
-')
-BASE_URL="https://github.com/$REPO/releases/download/$BASE_TAG"
+BASE_URL=https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/download/rootfs-base-latest
+BASE_TAR=y900-arch-base-latest.tar.gz
 curl -fL "$BASE_URL/SHA256SUMS" -o /tmp/y900-base/SHA256SUMS
-BASE_TAR=$(awk '/\.tar\.gz$/ {print $2; exit}' /tmp/y900-base/SHA256SUMS)
 curl -fL "$BASE_URL/$BASE_TAR" -o "/tmp/y900-base/$BASE_TAR"
 (cd /tmp/y900-base && sha256sum --ignore-missing -c SHA256SUMS)
 
@@ -186,7 +178,7 @@ curl -fL "$BASE_URL/$BASE_TAR" -o "/tmp/y900-base/$BASE_TAR"
 ./flash/arch/make-device-runtime-overlay.sh /tmp/y900-runtime-overlay
 
 # 3) Arch rootfs 镜像（默认 32GiB 便于先写入，首启后 resize2fs 扩满 userdata）
-# 自 rootfs-base-20270102-pacman 起已预装 NetworkManager/wpa_supplicant/iwd/wireless-regdb/sudo、
+# rootfs-base-latest 已预装 NetworkManager/wpa_supplicant/iwd/wireless-regdb/sudo、DisableSandbox、
 # 签名 [dux-aarch64]/[y900-device] 源与首启 keyring 信任服务。
 # 离线场景也可继续传入官方 ArchLinuxARM-aarch64-latest.tar.gz（首启需联网后按 MIGRATION.md 配置新源）。
 DEVICE_OVERLAY_DIR=/tmp/y900-runtime-overlay ./flash/arch/make-rootfs.sh \
@@ -304,13 +296,11 @@ df -hT /                                  # 应显示本机 userdata 大小：51
 
 首启 USB gadget 只提供 ACM 串口（`1d6b:0104`，`/dev/ttyACM0`），**不提供 `usb0` 网卡**。
 
-- **如果使用新的 `.github/workflows/rootfs-base.yml` 产出的 `y900-arch-base-*.tar.gz`（`rootfs-base-20270102-pacman` 起）**：`NetworkManager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 已预装且 `NetworkManager.service` 已启用；底包已预置 `[dux-aarch64]` + `[y900-device]` 签名源与 `/etc/pacman.d/keys/` 公钥。底包不含共享 `pacman-key` 私钥；首启时 `y900-pacman-repos-firstboot.service` 会自动初始化本机 keyring、导入并本地签名两把公钥，然后才进入网络阶段。联网并核对源后直接刷新：
+- **如果使用新的 `.github/workflows/rootfs-base.yml` 产出的 `rootfs-base-latest`（`y900-arch-base-latest.tar.gz`）**：`NetworkManager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 已预装且 `NetworkManager.service` 已启用；底包已预置 `DisableSandbox`、`[dux-aarch64]` + `[y900-device]` 签名源与 `/etc/pacman.d/keys/` 公钥。底包不含共享 `pacman-key` 私钥；首启时 `y900-pacman-repos-firstboot.service` 会自动初始化本机 keyring、导入并本地签名两把公钥，然后才进入网络阶段。联网并核对源后直接刷新：
 
 ```bash
 nmcli device wifi list
 nmcli device wifi connect "<SSID>" password "<密码>"
-# 若使用的是 rootfs-base-20270102-pacman 且 pacman 报 Landlock/sandbox 错误，先在 /etc/pacman.conf 的 [options] 下加一行 DisableSandbox：
-grep -qx 'DisableSandbox' /etc/pacman.conf || sudo sed -i '/^\[options\]$/a DisableSandbox' /etc/pacman.conf
 pacman-conf --repo-list          # 应含 dux-aarch64、y900-device、官方源
 pacman-key --list-keys 9EF89E1A74CF61579F5C2D1A8A1D43BE97D62A27 FA4AD3B58D3840EC887B830A17631ED838728863
 sudo pacman -Sy
@@ -819,7 +809,7 @@ sudo reboot
 
 ### 支持边界（先读）
 
-- **默认官方路线**：使用本项目提供的 Arch Linux ARM64 预置联网底包（由 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml) 在 GitHub-hosted `ubuntu-24.04-arm` 上基于官方 GPG 验签底包构建，预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`），配合 `flash/arch/make-rootfs.sh` 与本地 `make-firmware-overlay.sh`。这条路线自 `rootfs-base-20270102-pacman` 起已预置签名源 `[dux-aarch64]` + `[y900-device]`、公钥与首启 keyring 信任服务；也可以从公开 `y900-device-support-*` 或两个 pacman 签名仓库安装预编译包，无需自行编译。旧系统迁移见 [pacman/MIGRATION.md](pacman/MIGRATION.md)。
+- **默认官方路线**：使用本项目提供的 Arch Linux ARM64 预置联网底包（由 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml) 在 GitHub-hosted `ubuntu-24.04-arm` 上基于官方 GPG 验签底包构建，预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`），配合 `flash/arch/make-rootfs.sh` 与本地 `make-firmware-overlay.sh`。这条路线使用永久底包 `rootfs-base-latest`（已预置签名源 `[dux-aarch64]` + `[y900-device]`、`DisableSandbox`、公钥与首启 keyring 信任服务）；也可以从公开 `y900-device-support-latest` 或两个 pacman 签名仓库安装预编译包，无需自行编译。旧系统迁移见 [pacman/MIGRATION.md](pacman/MIGRATION.md)。
 - **拉取其它发行版或自选 rootfs**：本项目**只提供 Arch Linux（`.pkg.tar.zst`）预编译包**，不提供 `.deb`、`.rpm`、`.apk`、Nix derivation 或其他发行版的二进制源。如果你改用 Debian、Ubuntu、Fedora、Alpine、NixOS 或自建 rootfs，**需要自己从本仓库及对应子仓库的源码解决依赖、编译并打包用户态组件**；本页只提供更换发行版必须对齐的底层接口与源码入口。
 - **编译地点提醒**：无论目标发行版是什么，**不要在 Y900 平板上编译**，请在本机工作站或 GitHub-hosted runner 上交叉/原生编译后再推到平板。
 
