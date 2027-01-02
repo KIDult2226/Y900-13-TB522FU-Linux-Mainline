@@ -1,6 +1,6 @@
 # Arch 双仓库分发设计
 
-2027-01-02｜两个 GitHub 源仓库均已发布签名 `latest` 快照：`dux-kidult226-pacman` 的 `dux-snapshot-2027.01.02`（aarch64 + x86_64 各 8 包）与 `y900-pacman` 的 `y900-device-2027.01.02`（18 个设备包）。迁移工具 `dux-repo-migrate.py` 与中英双语指南随通用仓库最新快照（`dux-snapshot-2027.01.05` 起）发布。配套：[中英双语迁移指南](MIGRATION.md) · [签名方案](SIGNING.md) · [逐包候选表](packages.tsv) · [上线验收](ROLLOUT.md)。
+2027-01-02｜两个 GitHub 源仓库均已发布签名 `latest` 快照：`dux-kidult226-pacman` 的 `dux-snapshot-2027.01.02`（aarch64 + x86_64 各 8 包）与 `y900-pacman` 的 `y900-device-2027.01.02`（18 个设备包）。迁移工具 `dux-repo-migrate.py` 与中英双语指南随通用仓库最新快照（`dux-snapshot-2027.01.06` 起）发布。配套：[中英双语迁移指南](MIGRATION.md) · [签名方案](SIGNING.md) · [逐包候选表](packages.tsv) · [上线验收](ROLLOUT.md)。
 
 ## 1. 用户只需选设备
 
