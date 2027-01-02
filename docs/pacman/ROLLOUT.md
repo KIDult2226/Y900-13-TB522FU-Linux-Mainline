@@ -2,13 +2,13 @@
 
 状态（2027-01-02）：正式签名源快照、迁移工具第一版、新的签名源 rootfs 构建链路已落地。配套 [设计](README.md) 与 [中英双语用户指南](MIGRATION.md)。真机升级验收、离线完整回退演练仍按本清单逐项记录，不因源上线而自动视为通过。
 
-## 已完成的隔离验证
+## 已完成的验证
 
-`dux-kidult226-pacman` 的设计目标同一 GitHub Release 同时承载 aarch64 与 x86_64 产物：两份架构索引必须分别验证，`any` 包在两库同文件名同摘要。本次冻结基线仅含 aarch64/any，未实际生成或测试 x86_64 索引。
+`dux-kidult226-pacman` 的同一个 GitHub Release 同时承载 aarch64 与 x86_64 产物：两份架构索引分别验证，`any` 包在两库同文件名同摘要。早期冻结基线只含 aarch64/any；后续正式快照已补齐 x86_64 原生包并通过发布工作流签名验证。
 
-本机使用临时 DBPath、独立 GPG 密钥环及一次性测试密钥，按 packages.tsv 将全部候选（含暂缓项）用 repo-add 生成两份本地索引。pacman-conf 解析样例成功；pacman -Sl 双库列出 28 + 29 条，与清单逐项核对库名、包名、版本，差异为零。仅启用通用库时列出相同的 28 条。未签名索引和破坏签名的索引均被拒绝。测试密钥已销毁。
-
-仅验证本地数据库格式、隔离和数据库签名检查；未验证远程同步、逐包签名、依赖闭包、安装升级、x86_64 构建、迁移程序或真机回退。不得将测试索引用于生产。
+- 早期隔离验证：使用临时 DBPath、独立 GPG 密钥环及一次性测试密钥，按 packages.tsv 生成本地索引并核对 `pacman -Sl`；未签名或破坏签名的索引被拒绝，测试密钥已销毁。
+- 正式签名快照验收：匿名下载并核对 GitHub digest、`SHA256SUMS` 与全部 `.sig`，在独立 GNUPGHOME 用主仓库公钥验签；在临时 DBPath 用 `pacman -Sl/-Si/-Fl` 核对包名、版本与架构。
+- 本机 x86_64 迁移验收（CachyOS，2027-01-02）：按 `MIGRATION.md` 信任 `dux-kidult226-pacman` 公钥，`dux-repo-migrate.py plan/apply/verify` 生成 `[dux-x86_64]` 源并刷新索引；随后从仓库安装/升级全部 8 个 x86_64 包（`dux-files-touch`、`dux-gallery`、`dux-plugin-virtualkeyboard`、`dux-plugin-zones`、`dux-qt-runtime-git`、`dux-shell-touch`、`niri-dux-touch`、`quickshell-git`），pacman 事务无移除/替换。安装后 `pacman -Qk` 全部 8 包 0 缺失文件，`niri validate` 通过，`dms version`/`dms doctor`、`niri --version`、`qs --version` 正常，运行中的 `niri.service`/`dms.service` 保持 active。完整桌面重启/新版本会话与 Y900 真机回退仍按发布流程单独验收；不得把未验证项写成已通过。
 
 ## 先修复旧入口
 
@@ -18,7 +18,7 @@
 
 ## 迁移工具与落地记录
 
-第一版迁移工具 `dux-repo-migrate.py` 已随通用仓库最新快照（`dux-snapshot-2027.01.06` 起）发布，与双语 `MIGRATION.md`、两把公钥和对应 `.sig` 一起分发；工具无需预先启用新源即可运行。首次信任由用户核对完整指纹后导入公钥建立，不能假设旧 `Optional TrustAll` 是可信根。新 rootfs 在首启自动完成相同的公钥信任，无需运行迁移工具。当前实现范围如下；完整升级与包级回滚继续作为独立人工步骤，不塞进迁移脚本。
+第一版迁移工具 `dux-repo-migrate.py` 已随通用仓库当前快照 `dux-snapshot-2027.01.07` 发布，与双语 `MIGRATION.md`、两把公钥和对应 `.sig` 一起分发；工具无需预先启用新源即可运行。首次信任由用户核对完整指纹后导入公钥建立，不能假设旧 `Optional TrustAll` 是可信根。新 rootfs 在首启自动完成相同的公钥信任，无需运行迁移工具。当前实现范围如下；完整升级与包级回滚继续作为独立人工步骤，不塞进迁移脚本。
 
 | 已实现/后续接口 | 当前契约 |
 |---|---|

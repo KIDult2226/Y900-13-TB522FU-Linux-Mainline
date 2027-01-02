@@ -1,6 +1,6 @@
 # pacman 仓库签名方案（已确认并启用密钥）
 
-2027-01-02。配套 [双仓库设计](README.md) · [中英双语迁移指南](MIGRATION.md) · [上线验收](ROLLOUT.md)。正式签名快照 `dux-snapshot-2027.01.02` 与 `y900-device-2027.01.02` 已发布为 `latest`；迁移工具与双语指南随 `dux-snapshot-2027.01.06` 起随附。`candidate-2027.01.01.4` 仅保留为历史预发布验证。
+2027-01-02。配套 [双仓库设计](README.md) · [中英双语迁移指南](MIGRATION.md) · [上线验收](ROLLOUT.md)。首个正式签名快照 `dux-snapshot-2027.01.02` 与 `y900-device-2027.01.02` 已发布；当前通用仓库 `latest` 为 `dux-snapshot-2027.01.07`，迁移工具与双语指南随最新快照随附。`candidate-2027.01.01.4` 仅保留为历史预发布验证。
 
 ## 已生成的仓库密钥
 
@@ -61,4 +61,4 @@ sudo pacman-key --lsign-key <完整主密钥指纹>
 
 ## 已完成的签名工作流验证
 
-`dux-kidult226-pacman` 的候选 `candidate-2027.01.01.4` 已通过 GitHub Actions `sign-release.yml`（运行成功）签名：20 个资产（14 个包、2 份 `.db`、2 份 `.files`、`SHA256SUMS`、`candidate-manifest.json`）的分离签名与 `signature-manifest.json` 已上传，并在独立 GNUPGHOME 中用主仓库公钥全部验签通过。该候选仍保持 prerelease，`/releases/latest` 不指向它；正式发布需迁移工具与独立验收完成后再从签名候选提升。
+早期候选 `candidate-2027.01.01.4` 仅保留作历史验证；正式签名快照已由 `publish-snapshot.yml` 发布为 `latest`（当前 `dux-snapshot-2027.01.07`），并已在独立 GNUPGHOME 中用主仓库公钥验签全部资产。后续指南/迁移资产更新会以新的快照 tag 发布，不覆盖旧 Release。

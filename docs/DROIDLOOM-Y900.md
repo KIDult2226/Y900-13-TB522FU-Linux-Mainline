@@ -42,7 +42,7 @@ DroidLoom 的 Android 应用长按拖拽与剪贴板桥接以本地覆盖包分�
 `KIDult2226/droidloom` `main` `8eb992e3`（release `v0.1.0-75`），配方见公开目录
 [`packages/droidloom-superdrag/`](../packages/droidloom-superdrag/README.md)，预编译包
 `droidloom-superdrag-1.0.0-20-any.pkg.tar.zst` 随公开 release
-[最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) 分发。
+[最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) 分发。
 
 - **安装与更新**：下载公开 release 后 `sudo pacman -U droidloom-superdrag-1.0.0-20-any.pkg.tar.zst`（或经 `install-y900-public-support.sh` 安装），随后执行 `droidloomctl restart` 或重启设备；包会写入 `/etc/droidloom/cell.json` 的 `android_file_overrides`，覆盖 `SystemUI.apk`、`framework.jar`、`services.jar`、arm64 boot/oat 与 presenter。升级 `droidloom-runtime` 或 `droidloom-image` 后要重新核对覆盖与版本。
 - **交互**：触摸静止长按 1 秒、鼠标 0.5 秒触发 superdrag；在原应用窗口内松手直接取消、不重复发送；presenter 通过 `dms ipc call transferShelf dragBegin/dragEnd` 通知中转站边缘待命。
@@ -52,7 +52,7 @@ DroidLoom 的 Android 应用长按拖拽与剪贴板桥接以本地覆盖包分�
 
 ## 其余 DroidLoom 扩展包（已公开并实装）
 
-以下配方已收进公开仓库 `packages/`，预编译包随 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) 分发，冻结板端均已实装：
+以下配方已收进公开仓库 `packages/`，预编译包随 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) 分发，冻结板端均已实装：
 
 - `droidloom-gui 0.1.0-75`：由 `KIDult2226/droidloom` `y900/rebase-v75` 的 `gui/` 原生 ARM64 构建，包含可执行的 Vulkan ICD 检查。
 - `droidloom-y900-icon-overlay 1.0.0-1`：`KIDult2226/droidloom` `y900-icon-mask-20261224` 的 `DroidloomFrameworkDisplayOverlay.apk`（sha256 `12bf21c5…`），经 pacman hook 往 `/etc/droidloom/cell.json` 注册圆形 `config_icon_mask` RRO。

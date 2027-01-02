@@ -34,13 +34,19 @@ niri msg outputs 2>/dev/null || true
 
 决定路线：
 
-1. **Arch Linux 系（x86_64/aarch64）**：优先同架构 release 包；没有同架构完整包就从源码/本仓库 PKGBUILD 构建。
+1. **Arch Linux 系（x86_64/aarch64）**：优先使用签名 pacman 源 `[dux-x86_64]`（x86_64）或 `[dux-aarch64]`（aarch64）；新 rootfs 已预置，旧系统先按 `docs/pacman/MIGRATION.md` 迁移。只读/无法迁移时再从同架构生产 Release 下载整套包，或从源码/PKGBUILD 构建；不要混装不同架构或不同 release。
 2. **Debian/Ubuntu/Fedora/openSUSE/NixOS 等**：不要装 Arch `.pkg.tar.zst`；按第 3 节从源码构建并用发行版原生方式打包。
 3. **只想试部分功能**：可单独装 `dux-virtualkeyboard`、`dux-zones`、`transferShelf`、`Network-Indicator` 等插件，但仍需要一个可用的 Wayland 合成器和 Dux Shell。
 
-## 1. 当前 release 的真实情况（每次都要重新核对）
+## 1. 当前签名源与 release 的真实情况（每次都要重新核对）
 
-仓库：<https://github.com/KIDult2226/desktop-env-forks/releases>。release 的 tag、包名和 pin 会变化，**不要写死日期版本**；先查资产再决定：
+正式签名源：`KIDult2226/dux-kidult226-pacman`（`[dux-x86_64]` / `[dux-aarch64]`），先查最新快照与迁移资产：
+
+```bash
+gh release view -R KIDult2226/dux-kidult226-pacman --json tagName,assets --jq '{tag:.tagName,assets:[.assets[].name]}'
+```
+
+生产仓：<https://github.com/KIDult2226/desktop-env-forks/releases>。release 的 tag、包名和 pin 会变化，**不要写死日期版本**；先查资产再决定：
 
 ```bash
 gh release list -R KIDult2226/desktop-env-forks --limit 8
@@ -60,9 +66,18 @@ gh release view "$TAG" -R KIDult2226/desktop-env-forks --json assets \
 - 按第 2/3 节从源码构建当前 `stacks/desktop.json` pin（x86_64 推荐在源码/本地构建机执行，不要误装 aarch64 包）；或
 - 维护者用 `build-all.yml` 手动构建并发布双架构（该 workflow 是 `workflow_dispatch`，未经明确授权不得触发 Actions；fork 的 Actions 亦可能不可用）。**不要为了凑 x86 包把不同 tag 的包混装。**
 
-## 2. Arch Linux：release 安装（最快）
+## 2. Arch Linux：签名源安装（推荐）与 release 回退
 
-前提：贴到**同一 release**、**同一架构**的一整套 7 个包；先把所有包下载到临时目录并验证 SHA-256。不要只装 `niri` 而不装配套的 Dux/运行时/QML。
+优先按 `docs/pacman/MIGRATION.md` 启用签名源后执行：
+
+```bash
+sudo pacman -Sy
+sudo pacman -S --needed niri-dux-touch dux-shell-touch dux-files-touch \
+  dux-qt-runtime-git quickshell-git dux-plugin-zones \
+  dux-plugin-virtualkeyboard dux-gallery
+```
+
+若只能使用生产 Release（无法迁移旧系统或排查问题时），前提是贴到**同一 release**、**同一架构**的一整套包；先把所有包下载到临时目录并验证 SHA-256。不要只装 `niri` 而不装配套的 Dux/运行时/QML。
 
 ```bash
 ARCH=$(uname -m)                 # x86_64 或 aarch64

@@ -29,26 +29,28 @@
 | [kitty](https://github.com/KIDult2226/kitty) | `master` `9c9d92e3` | Wayland CSD 标题栏触控标签页（已合入原 `y900/titlebar-tabs`） | release `y900-20261223` 或源码构建 |
 | [gnome-clocks](https://github.com/KIDult2226/gnome-clocks) | `master` `70d24ffa` | 法定节假日跳过（2025–2027）；Y900 可选 `s2idle` RTC 唤醒 | 从 `master` 构建 |
 | [xwayland-satellite](https://github.com/KIDult2226/xwayland-satellite) | `main` `aeaaeb13` | X11↔Wayland XDND 拖放桥、INCR 完成、取消清理、UTF-8 别名 | `cargo build --release --features systemd` |
-| [dux-gallery](https://github.com/KIDult2226/dux-gallery) | `master` `c034ce7b` | 触控相册、NPU→GPU→CPU 识图设备选择、按需 HDR、中英文 UI；`.gitmodules` 已改指 `dux-qt-runtime` `main` | release `dux-wayland-v0.1.2`（双架构） |
+| [dux-gallery](https://github.com/KIDult2226/dux-gallery) | `master`（以 release 为准） | 触控相册、NPU→GPU→CPU 识图设备选择、按需 HDR、中英文 UI；`.gitmodules` 已改指 `dux-qt-runtime` `main` | 最新正式 release（当前 `dux-wayland-v0.1.3`，双架构）；已进入签名 `[dux-aarch64]`/`[dux-x86_64]` |
 | [canvas_danmaku](https://github.com/KIDult2226/canvas_danmaku) | `main` `33964f3d` | 60fps 弹幕渲染；保留 `y900-60fps`（开放 PR `#21`） | 作为 Flutter/Dart 依赖 |
 | [video-touch-enhancer-dux](https://github.com/KIDult2226/video-touch-enhancer-dux) | `master` `bc1b6763` | 视频触控增强 | 按仓库 README 安装 |
 | [packageinstaller](https://github.com/KIDult2226/packageinstaller) | `develop` `b8bb3a3a` | Package Installer ARM64/触控适配 | 源码构建 |
 | [DroidLoom](https://github.com/KIDult2226/droidloom) | `main` `5e7ffa9`（release `v0.1.0-75` 构建提交 `8eb992e3`） | 通用部分：hwrng、返回键/标题栏 hit-box、触摸路由、10-bit 格式、HDR 能力上报 | 上游 `denialwm/droidloom`；Y900 扩展见 [DROIDLOOM-Y900.md](DROIDLOOM-Y900.md) |
-| [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | `main` `2b84252` | 双架构 PKGBUILD、Actions 构建、`y900.db`、AUR 配方 | 直接下载 release 包或使用 `aur/` |
+| [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | `main` `2b84252` | 双架构 PKGBUILD、Actions 构建、AUR 配方 | 生产 Release 经 `dux-kidult226-pacman/snapshot-sources.json` 进入签名 `[dux-aarch64]`/`[dux-x86_64]`；也可从 release 下载或使用 `aur/` |
 | [linux](https://github.com/KIDult2226/linux) | `y900/loom10` `917c0a45` | 可单独 cherry-pick 的通用改动：Linux 7.4、Rust binder PID-ns freezer、ZRAM/UCLAMP/MGLRU | 从对应 commit 提取补丁 |
 
 ## 在其它机器上安装
 
 ### 1. Arch Linux（`x86_64` 或 `aarch64`）
 
-从 [`desktop-env-forks` Releases](https://github.com/KIDult2226/desktop-env-forks/releases/latest) 下载最新 release 的同架构整套包，并核对 `stack.json` 与 `SHA256SUMS`（不要混装不同 release 或不同架构）：
+推荐使用签名通用源：x86_64 启用 `[dux-x86_64]`，aarch64 启用 `[dux-aarch64]`。新安装直接使用已预置源与首启公钥信任的新 rootfs；已有系统按 [pacman/MIGRATION.md](pacman/MIGRATION.md) 用 `dux-repo-migrate.py` 迁移（仅切源，不升级包）。配置与公钥指纹见 [PACMAN-REPO-Y900.md](PACMAN-REPO-Y900.md)。
 
 ```bash
-sudo pacman -U niri-dux-touch-*.pkg.tar.zst dux-shell-touch-*.pkg.tar.zst \
-  dux-files-touch-*.pkg.tar.zst dux-qt-runtime-git-*.pkg.tar.zst \
-  quickshell-git-*.pkg.tar.zst dux-plugin-zones-*.pkg.tar.zst \
-  dux-plugin-virtualkeyboard-*.pkg.tar.zst
+sudo pacman -Sy
+sudo pacman -S --needed niri-dux-touch dux-shell-touch dux-files-touch \
+  dux-qt-runtime-git quickshell-git dux-plugin-zones \
+  dux-plugin-virtualkeyboard dux-gallery
 ```
+
+也可从生产仓 [`desktop-env-forks` Releases](https://github.com/KIDult2226/desktop-env-forks/releases) 与 [`dux-gallery` Releases](https://github.com/KIDult2226/dux-gallery/releases) 下载同架构整套包作回退；核对 `SHA256SUMS`/`stack.json`，不要混装不同 release 或不同架构。注意生产 Release 不会自动进入 pacman 源：维护者需固定 `snapshot-sources.json` 后手动触发 `publish-snapshot.yml`。
 
 ### 2. 其它发行版 / 从源码
 

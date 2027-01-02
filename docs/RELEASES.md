@@ -8,8 +8,8 @@
 
 - **完整 rootfs**：[完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs)。当前正式版 `y900-rootfs-20270102` 以 2027-01-01 冻结包为蓝本：32 GiB ext4、1,062 个精确软件包、内核 `7.4.0-rc7-tb522fu-loom10`、完整运行模块/固件/校准、DroidLoom v75 与 WowType 模型；并预置签名 `[dux-aarch64]` + `[y900-device]` 源与公钥，首次启动初始化 keyring、信任仓库公钥并通过 USB ACM 串口创建管理员。旧 `y900-rootfs-20270101` 与旧 `rootfs-base-*` 无 pacman 仓库 rootfs 已移除。
 - **内核**：[`KIDult2226/linux`](https://github.com/KIDult2226/linux) 的 [最新内核 release](https://github.com/KIDult2226/linux/releases/latest)（`main` `7ef46c23`，冻结版本 `7.4.0-rc7-tb522fu-loom10`）。
-- **Y900 公开设备支持包**：[最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)（本仓库），含精确版本的公开硬件、服务、桌面适配、DroidLoom 扩展和安装脚本；以 release 内 `SHA256SUMS` 为准。
-- **通用签名 pacman 仓库 `[dux-aarch64]` / `[dux-x86_64]`**：[`dux-kidult226-pacman`](https://github.com/KIDult2226/dux-kidult226-pacman) 的 [最新签名快照](https://github.com/KIDult2226/dux-kidult226-pacman/releases/latest)（当前 `dux-snapshot-2027.01.06`），含双架构 8 个通用/桌面包、索引与全部 `.sig`、双语迁移指南、迁移工具与两把公钥。
+- **Y900 公开设备支持包**：[最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support)（本仓库），含精确版本的公开硬件、服务、桌面适配、DroidLoom 扩展和安装脚本；以 release 内 `SHA256SUMS` 为准。
+- **通用签名 pacman 仓库 `[dux-aarch64]` / `[dux-x86_64]`**：[`dux-kidult226-pacman`](https://github.com/KIDult2226/dux-kidult226-pacman) 的 [最新签名快照](https://github.com/KIDult2226/dux-kidult226-pacman/releases/latest)（当前 `dux-snapshot-2027.01.07`），含双架构 8 个通用/桌面包、索引与全部 `.sig`、双语迁移指南、迁移工具与两把公钥。
 - **Y900 设备签名 pacman 仓库 `[y900-device]`**：[`y900-pacman`](https://github.com/KIDult2226/y900-pacman) 的 [最新签名快照](https://github.com/KIDult2226/y900-pacman/releases/latest)（当前 `y900-device-2027.01.02`），含 18 个设备包、索引与全部 `.sig`。
 - **DroidLoom**：[`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom) 的 [最新正式 release](https://github.com/KIDult2226/droidloom/releases/latest)（当前里程碑 `v0.1.0-75`）：base、runtime、image、GUI、microG 与 Y900 扩展包。
 - **私有本地包仓库**：[`KIDult2226/y900-local-pkgs`](https://github.com/KIDult2226/y900-local-pkgs) 的 [最新里程碑 release](https://github.com/KIDult2226/y900-local-pkgs/releases/latest)（私有仓库），作为完整冻结包集合的归档与构建素材。
@@ -18,7 +18,7 @@
 
 | 源 | 仓库 / 分支 | 内容 | 更新方式 |
 |---|---|---|---|
-| `y900-device-support` | [`y900-porting`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline) `main` | 公开 Y900 硬件/服务/扩展包、固件与运行时、安装脚本与 `SHA256SUMS` | [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)，下载校验后跑 `install-y900-public-support.sh` |
+| `y900-device-support` | [`y900-porting`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline) `main` | 公开 Y900 硬件/服务/扩展包、固件与运行时、安装脚本与 `SHA256SUMS` | [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support)，下载校验后跑 `install-y900-public-support.sh` |
 | `y900-local` 里程碑 | 私有 `y900-local-pkgs` `main` | [最新私有里程碑 release](https://github.com/KIDult2226/y900-local-pkgs/releases/latest)：冻结本地包、桌面包与仓库索引归档 | 仅维护者同步与发布，不配置为板端生产升级源 |
 | `[dux-aarch64]` / `[dux-x86_64]` | [`dux-kidult226-pacman`](https://github.com/KIDult2226/dux-kidult226-pacman) `main` | 双架构 8 个通用/桌面包 + 签名索引 + 双语迁移资产 + 两把公钥 | 生产仓 Release → 更新 `snapshot-sources.json` → 手动 `publish-snapshot.yml` |
 | `[y900-device]` | [`y900-pacman`](https://github.com/KIDult2226/y900-pacman) `main` | 18 个 Y900 设备包 + 签名索引 | 设备 release → 更新固定来源 → 手动 `publish-snapshot.yml` |
