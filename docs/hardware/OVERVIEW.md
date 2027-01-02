@@ -87,7 +87,7 @@
 | `wowtype-npu` 源码/补丁/运行时 | [`npu/wowtype/`](../../npu/wowtype/README.md)；release 对应 tar | 上游 `Gloridust/WowType`；模型权重不随公开仓库分发 |
 | `dux-gallery` TinyCLIP 模型 | `dux-gallery` release `dux-gallery-models-v1` | `65243a9544ee9c942aa60e24f30b08115ea5dd71d0beb69e4912b1247a8dd9f1` |
 
-公开包与固件归档见 [设备支持 Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support)（清单见 [`packages/README.md`](../../packages/README.md)），并已同步至签名源 `[y900-device]`。
+公开包与固件归档见 [`y900-device-support-latest`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-latest)（清单见 [`packages/README.md`](../../packages/README.md)），并已同步至签名源 `[y900-device]`。
 
 ---
 

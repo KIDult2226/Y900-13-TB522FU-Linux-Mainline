@@ -105,7 +105,7 @@
 
 进入 9008：关机（长按电源 15 秒），按住音量加（部分机器音量加+减）再插 USB，主机出现 `05c6:9008`。`fastboot oem edl` / `reboot edl` 不支持。Windows 可用刷机匣/LTBox；下面为 Linux/WSL 的 `qdl-rs`。
 
-`LUN4` 放 boot 系列分区，`LUN0` 是主 LUN（`userdata` 在其中）。使用 `qdl-rs`（从上游 [`qualcomm/qdlrs`](https://github.com/qualcomm/qdlrs) 构建或按 [FULL-ROOTFS.md 4.1](FULL-ROOTFS.md#41-qdl-rs-补丁与构建) 编译 patched 版本；以下 `Q=` 替换为你实际的可执行文件路径）和 loader `TB522_xbl_s_devprg_ns.melf`，4096 字节扇区：
+`LUN4` 放 boot 系列分区，`LUN0` 是主 LUN（`userdata` 在其中）。使用 `qdl-rs`（Linux `x86_64` 可直接下载 `y900-device-support-latest` 中的预编译 `qdl-rs-patched-linux-x86_64.tar.gz`，或按 [FULL-ROOTFS.md 4.1](FULL-ROOTFS.md#41-qdl-rs-补丁与获取) 从上游源码编译；以下 `Q=` 替换为你实际的可执行文件路径）和 loader `TB522_xbl_s_devprg_ns.melf`，4096 字节扇区：
 
 ```bash
 Q=/tmp/qdlrs/target/release/qdl-rs
@@ -507,23 +507,15 @@ grep -A12 'NVTCapacitivePen' /proc/bus/input/devices 2>/dev/null || true
 
 #### 2.8.1 Dux greeter 登录页（greetd + dms-greeter）
 
-`greetd` 已在 2.8 的基础命令中安装；`dux-greeter-git` 包随公开 release `y900-device-support-*` 分发（2.9.0 的 `install-y900-public-support.sh` 会安装它）。下面在 2.9.0 下载 `~/y900-support` 后执行；也可先免登录只下载 `dux-greeter-git-*.pkg.tar.zst` 完成本节：
+`greetd` 已在 2.8 的基础命令中安装；`dux-greeter-git` 包随单一硬件基础 release [`y900-device-support-latest`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-latest) 分发（2.9.0 的 `install-y900-public-support.sh` 会安装它）。下面在 2.9.0 下载 `~/y900-support` 后执行；也可先免登录直接下载 `dux-greeter-git-*.pkg.tar.zst` 完成本节：
 
 ```bash
-# 如尚未执行 2.9.0，免登录按 y900-device-support-* 前缀选最新 tag 下载（不要使用裸 releases/latest，它现指向完整 rootfs）
+# 如尚未执行 2.9.0，免登录直接从固定 tag y900-device-support-latest 下载
 mkdir -p ~/y900-support && cd ~/y900-support
-REPO=KIDult2226/Y900-13-TB522FU-Linux-Mainline
-TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" | python3 -c '
-import json, sys
-rels = [r for r in json.load(sys.stdin)
-        if not r.get("draft") and not r.get("prerelease") and r.get("tag_name", "").startswith("y900-device-support-")]
-assert rels, "no y900-device-support-* release found"
-print(sorted(rels, key=lambda r: r["published_at"])[-1]["tag_name"])
-')
-BASE="https://github.com/$REPO/releases/download/$TAG"
-curl -fL "$BASE/SHA256SUMS" -o SHA256SUMS
+BASE=https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/download/y900-device-support-latest
+curl -fLO "$BASE/SHA256SUMS"
 GREETER=$(awk '/dux-greeter-git-.*\.pkg\.tar\.zst$/ {print $2; exit}' SHA256SUMS)
-curl -fL "$BASE/$GREETER" -o "$GREETER"
+curl -fLO "$BASE/$GREETER"
 sha256sum --ignore-missing -c SHA256SUMS
 sudo pacman -U --noconfirm --needed "./$GREETER"
 sudo systemd-sysusers /usr/lib/sysusers.d/dms-greeter.conf
@@ -612,36 +604,26 @@ sudo pacman -S --needed braun denial-app-camera dux-camera dux-lenovo-extras \
   y900-plymouth-theme y900-porting-services
 ```
 
-**回退 / 补充资产（`y900-device-support-*` release 免登录直装）**：注意仓库 `releases/latest` 现指向完整 rootfs `y900-rootfs-*`，**不要**使用裸 `gh release view`；请按 `y900-device-support-*` 前缀筛选 tag：
+**回退 / 完整硬件基础直装（单一固定 release [`y900-device-support-latest`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-latest)）**：这是仓库唯一保留的硬件基础 release（含 25 个公开 Y900 `.pkg.tar.zst` 包、音频/CDSP/NPU/WowType 固件与 runtime、`tb522fu-camera-loom10.service`、`install-y900-public-support.sh`、`safe_pacman_install.py` 与预编译 `qdl-rs-patched-linux-x86_64.tar.gz`；日常软件升级走 `[y900-device]` / `[dux-aarch64]` 签名源，不再新增日期版设备支持 release）：
 
 ```bash
 mkdir -p ~/y900-support && cd ~/y900-support
 REPO=KIDult2226/Y900-13-TB522FU-Linux-Mainline
-TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" | python3 -c '
-import json, sys
-rels = [r for r in json.load(sys.stdin)
-        if not r.get("draft") and not r.get("prerelease") and r.get("tag_name", "").startswith("y900-device-support-")]
-assert rels, "no y900-device-support-* release found"
-print(sorted(rels, key=lambda r: r["published_at"])[-1]["tag_name"])
-')
-echo "selected support tag: $TAG"
-# 免登录下载 SHA256SUMS、安装脚本、safe_pacman_install.py 与全部 .pkg.tar.zst
+TAG=y900-device-support-latest
+# 免登录下载 SHA256SUMS、安装脚本、safe_pacman_install.py、固件/NPU/WowType、相机 unit 与全部 .pkg.tar.zst
 curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$TAG" | python3 -c '
 import json, sys, urllib.request
 for a in json.load(sys.stdin)["assets"]:
     n = a["name"]
-    if n in ("SHA256SUMS", "install-y900-public-support.sh", "safe_pacman_install.py") or n.endswith(".pkg.tar.zst"):
-        print("downloading", n)
-        urllib.request.urlretrieve(a["browser_download_url"], n)
+    if n.startswith("qdl-rs-"):
+        continue  # 主机端 EDL 刷机工具，平板上不需要
+    print("downloading", n)
+    urllib.request.urlretrieve(a["browser_download_url"], n)
 '
 sha256sum --ignore-missing -c SHA256SUMS
 chmod +x install-y900-public-support.sh
 sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 ```
-
-> **资产分布说明（截至 2027-01-02）**：
-> - `y900-device-support-20270101` 提供更新后的核心 `.pkg.tar.zst` 包（含 `power-profiles-daemon 0.30-18`、`y900-plymouth-theme 1.4.0-1`、`dux-greeter-git` 等）；其中附带的可选闭源/第三方 `.pkg.tar.xz`（如 `wps-office-cn`/`todesk-bin`/`wemeet-bin`/`cmb-firmbank`）不会被 `install-y900-public-support.sh` 自动安装。
-> - `y900-npu-runtime.tar.zst`、`droidloom-gui`/`droidloom-superdrag`/`droidloom-y900-*`、`wowtype-npu-runtime.tar.zst` 等附加资产目前仍在 `y900-device-support-20261230` 中（可单独按 tag 下载校验）；音频/CDSP 固件已由 `make-firmware-overlay.sh bundled` + `y900-audio-firmware` 覆盖，`tb522fu-camera-loom10.service` 已由 `self-update.sh --companions-only` 覆盖。
 
 Release 中包含的 Y900 硬件/服务包（共 23 个预编译包，清单见 [`packages/README.md`](../packages/README.md)）：
 `braun`、`dux-camera`、`y900-fd-3a`、`y900-ipe-3a`、`v4l2loopback-y900`、`y900-porting-services`、
@@ -676,7 +658,7 @@ sudo bash flash/arch/board/self-update.sh --companions-only
 脚本会下载并校验 `SHA256SUMS`，安装：
 
 - userspace 模板（`90-y900-ath12k.conf`、`90-tb522fu-stylus-notify.rules`、`90-y900-zram.conf`、`zram-swap.service`、`00-y900-ath12k-wowlan-disable`、`tb522fu-stylus-notify`、`pen-charge-status`、`y900-zram-setup`、`droidloom-memory-pressure`）；
-- **NPU/CDSP 固件与 helper**：固件 20 文件在公开 `firmware/npu/`，并随公开 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) 的安装资产直接解包到 `/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/`（2.9.0 安装脚本已做；`make-firmware-overlay.sh` 在重做 rootfs 时也会复制）。**已有系统只跑 `self-update.sh` 时不会自动补装 CDSP 固件**，请从最新设备支持 release 解包一次：
+- **NPU/CDSP 固件与 helper**：固件 20 文件在公开 `firmware/npu/`，并随公开 [`y900-device-support-latest`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-latest) 的安装资产直接解包到 `/usr/lib/firmware/qcom/sm8750/lenovo/tb522fu/`（2.9.0 安装脚本已做；`make-firmware-overlay.sh` 在重做 rootfs 时也会复制）。**已有系统只跑 `self-update.sh` 时不会自动补装 CDSP 固件**，请从最新设备支持 release 解包一次：
   `sudo tar --no-same-owner --no-overwrite-dir --zstd -xf y900-cdsp-firmware.tar.zst -C /`
   用户态 `y900-npu` / `y900-npu-app` / `npu-run` / `npu-status` 源码在 `npu/`；二进制 artifacts（`htpctl`/`htp-check`、`libcdsprpc.so*`、`libggml-htp-v79.so`、`fastrpc_shell_unsigned_3`）与 activation units 在公开 release 的 `y900-npu-runtime.tar.zst`，解包到 `/`（仅 Y900/TB522FU，哈希由 release `SHA256SUMS` 校验）。验证：
   `sudo /usr/local/libexec/y900-npu/activate.<tag> verify --no-install`（root 运行时显示 `firmware: ok (20 files)`）、`y900-npu status`；`/dev/fastrpc-cdsp` 存在且对用户有 rw ACL、`remoteproc* name=cdsp state=running` 才算真正可用。
@@ -777,7 +759,7 @@ sudo install -Dm644 packages/gaze-y900/greetd.pam.example /etc/pam.d/greetd
    sh install.sh --gapps
    ```
 
-2. Y900 fork 预编译包与源码：[`KIDult2226/droidloom` Releases](https://github.com/KIDult2226/droidloom/releases/latest)（`v0.1.0-75`）提供平板身份（`/etc/machine-info` 的 `HARDWARE_MODEL`）、Activity Embedding、presenter 返回键/10-bit、hwrng 修复和 `contrib/y900/` 运行时配套。**优先使用预编译 Release 或 `y900-device-support-20261230` 中的 `droidloom-*` 包，不要在 Y900 平板上编译**。若维护者需修改源码，请在工作站或 GitHub-hosted aarch64 runner 按 fork 的 `docs/BUILDING.md` 构建后发布。
+2. Y900 fork 预编译包与源码：[`KIDult2226/droidloom` Releases](https://github.com/KIDult2226/droidloom/releases/latest)（`v0.1.0-75`）提供平板身份（`/etc/machine-info` 的 `HARDWARE_MODEL`）、Activity Embedding、presenter 返回键/10-bit、hwrng 修复和 `contrib/y900/` 运行时配套。**优先使用预编译 Release 或 `y900-device-support-latest` 中的 `droidloom-*` 包，不要在 Y900 平板上编译**。若维护者需修改源码，请在工作站或 GitHub-hosted aarch64 runner 按 fork 的 `docs/BUILDING.md` 构建后发布。
    `/etc/machine-info` 写 `HARDWARE_MODEL=TB522FU`（或由 DroidLoom 包识别）后，cell 自动启用平板属性。
 3. 微信分栏 `libinputflinger.so` 4 字节补丁、`androidx.window.extensions.jar` v4 override 见
    [hardware/DROIDLOOM-Y900.md](hardware/DROIDLOOM-Y900.md)（只影响带 ActivityEmbedding 规则的应用；QQ 无规则）。

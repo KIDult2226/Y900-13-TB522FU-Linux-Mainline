@@ -32,7 +32,7 @@ sudo pacman -S --needed y900-porting-services y900-audio-firmware y900-dolby-dap
 
 - AUR 源码包不要在平板编译；在 GitHub-hosted Action 或维护者工作站编好 `.pkg.tar.zst` 后再 `sudo pacman -U`。
 - 若升级遇到 `.pacnew` 文件（如 `/etc/greetd/config.toml.pacnew`、`/etc/pacman.d/mirrorlist.pacnew`），**不要盲目覆盖现有配置**，人工对比后再合并或删除。
-- 历史 `y900-device-support-*` release 仍保留作直装与回退（见 [REPRODUCE.md 2.9.0](REPRODUCE.md#290-公开硬件服务包安装首选-y900-device-签名源release-直装作回退)）。
+- 单一硬件基础 release [`y900-device-support-latest`](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-latest) 保留作首装基础资产、直装与回退（见 [REPRODUCE.md 2.9.0](REPRODUCE.md#290-公开硬件服务包安装首选-y900-device-签名源release-直装作回退)）。
 - 仅开发者参考机可选保留私有 `[y900-local]`（`/srv/y900-local-repo`），公开设备不需要。
 
 ## 2. 内核与驱动配套自更新（`self-update.sh`）

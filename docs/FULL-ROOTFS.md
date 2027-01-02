@@ -12,7 +12,7 @@
 
 1. 确认平板型号与状态：**TB522FU、原厂 ZUI `2.5.10.076`、活动槽 B、`fastboot getvar unlocked` 为 `yes`、电量高于 60%**。尚未解锁请先按 [REPRODUCE.md 2.2](REPRODUCE.md#22-解锁-bootloaderubl-路线) 完成 UBL 解锁并留存原厂分区备份；刷机前建议先在原厂 Android 中记下本机蓝牙 MAC（**设置 → 关于平板电脑 → 状态信息 → 蓝牙地址**，供首启后配置 [TROUBLESHOOTING.md](TROUBLESHOOTING.md) / `ISSUE-5`）。
 2. 另存个人数据、原厂分区和校验值，保留可回退的原厂启动文件（如 `TB522_xbl_s_devprg_ns.melf` 获取见 [REPRODUCE.md 1.2](REPRODUCE.md#12-需要准备的文件)）。解锁会清空数据且目前没有公开回锁路径；安装器不会替你解锁、切槽、重启进系统或修改 GPT。如何进入 9008 EDL 模式：关机（长按电源键 15 秒）→ 按住音量加键（部分机器音量加+减）插 USB 数据线 → 主机出现 `05c6:9008`。
-3. Linux 工作站（Windows 请用 WSL2 + `usbipd-win` 透传 USB，macOS 请用带 USB 直通的 Linux 虚拟机）需具备：`git`、`curl`、Python 3.11+、`bash`、`coreutils`、`e2fsprogs`、`util-linux`、`zstd`、串口终端（`tio` 或 `screen`），以及编译 patched `qdl-rs` 所需的 Rust/Cargo、`rustfmt`、`clippy`、`pkg-config`、`libudev` 开发头文件（见第 4.1 节）。下载分卷 + 组装 tar + 解压 kit + 32 GiB 镜像 + 刷后 32 GiB 读回校验共建议预留 **65 GiB 以上**可用空间（个人数据备份另计）。请使用普通用户准备镜像。
+3. Linux 工作站（Windows 请用 WSL2 + `usbipd-win` 透传 USB，macOS 请用带 USB 直通的 Linux 虚拟机）需具备：`git`、`curl`、Python 3.11+、`bash`、`coreutils`、`e2fsprogs`、`util-linux`、`zstd`、串口终端（`tio` 或 `screen`），以及 patched `qdl-rs`（Linux `x86_64` glibc ≥ 2.42 可直接下载预编译包，无需装 Rust 工具链；非 `x86_64` 或旧 glibc 需自行编译，见第 4.1 节）。下载分卷 + 组装 tar + 解压 kit + 32 GiB 镜像 + 刷后 32 GiB 读回校验共建议预留 **65 GiB 以上**可用空间（个人数据备份另计）。请使用普通用户准备镜像。
 4. 完整 rootfs 内置：
    - 冻结里程碑的 **1,062 个精确软件包**（含 PPD `0.30-18`、Plymouth `1.4.0-1`、DroidLoom v75 与 WowType 模型）、内核 `7.4.0-rc7-tb522fu-loom10`、完整运行模块树；
    - 机型级固件、SSC runtime/config、31 项工厂传感器校准、已清除已知 OV13B10 16 B serial 字段的三摄 EEPROM/OTP 快照与 7 个静态 WowType 模型（正常 `prepare` **不再需要**原厂 `vendor/` 转储；相机运行时仍读取板上 NVMEM）；
@@ -21,7 +21,7 @@
 
 ## 2. 下载并校验最新完整 rootfs
 
-正式公开发布入口始终见 [完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs)（最新 `y900-rootfs-*` 正式 release，当前首版含签名源镜像为 `y900-rootfs-20270102`）。先克隆本仓库（获取下载与校验脚本），再匿名查询最新 tag 并下载（全程**无需登录 GitHub / 无需 `gh` token**；下载目标目录必须尚不存在）：
+正式公开发布入口始终见 [最新完整 rootfs (`releases/latest`)](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)（最新 `y900-rootfs-*` 正式 release，当前首版含签名源镜像为 `y900-rootfs-20270102`）。先克隆本仓库（获取下载与校验脚本），再匿名查询最新 tag 并下载（全程**无需登录 GitHub / 无需 `gh` token**；下载目标目录必须尚不存在）：
 
 ```bash
 git clone https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline.git y900-porting
@@ -61,7 +61,7 @@ python3 flash/arch/install-full.py prepare --output "$HOME/y900-new.img"
 
 `flash/arch/flash-full.py` 在 Linux 工作站执行，**只写 LUN0 的 `userdata` 与 LUN4 的 `boot_b`**。默认是只读计划；不写 GPT、`boot_a`、vbmeta 或其它分区，也不自动重启。
 
-### 4.1 qdl-rs 补丁与构建
+### 4.1 qdl-rs 补丁与获取
 
 `flash/arch/qdl-rs-patches/0001-verified-gpt-and-bounded-reads.patch` 绑定上游 [`qualcomm/qdlrs`](https://github.com/qualcomm/qdlrs) commit `6f9d0e2435dae819e631b041377ae75073fcb633`，保留原命令并增加：
 
@@ -73,7 +73,21 @@ python3 flash/arch/install-full.py prepare --output "$HOME/y900-new.img"
 
 `qdl-rs write PART FILE` 以 `ceil(file_len / sector_size)` 计算写入 sector 数并检查不超过 GPT 分区长度；安装器强制镜像大小为 4096 B 对齐，写后用 `dump-prefix` 只读回镜像长度做 SHA-256 校验，不会读回整块 `userdata`。
 
-构建 patched qdl-rs（先确保安装 `git`、`rustup`/Cargo、`rustfmt`、`clippy`、`pkg-config` 及 `libudev` 开发头文件，如 Arch 装 `rustup pkgconf systemd-libs`、Ubuntu 装 `pkg-config libudev-dev` 并执行 `rustup component add rustfmt clippy`；不装到系统目录）：
+**方式 A（推荐，Linux `x86_64` 直接下载预编译 `qdl-rs`）**：无需安装 Rust 工具链。要求 Linux `x86_64` 且 **glibc ≥ 2.42**（如 Arch / CachyOS 等滚动发行版；若运行报 `GLIBC_2.42 not found`，请改用下方方式 B 自行编译）：
+
+```bash
+mkdir -p "$HOME/y900-tools" && cd "$HOME/y900-tools"
+BASE=https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/download/y900-device-support-latest
+curl -fLO "$BASE/SHA256SUMS"
+curl -fLO "$BASE/qdl-rs-patched-linux-x86_64.tar.gz"
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf qdl-rs-patched-linux-x86_64.tar.gz
+"$HOME/y900-tools/qdl-rs" verify-gpt --help
+```
+
+解压后二进制位于 `$HOME/y900-tools/qdl-rs`（包内附 `BUILD-INFO.txt` 记录上游 commit、补丁 SHA-256、rustc 版本与 glibc 下限）。
+
+**方式 B（从源码编译，适用于非 `x86_64` / 旧 glibc / 自行审计）**：先确保安装 `git`、`rustup`/Cargo、`rustfmt`、`clippy`、`pkg-config` 及 `libudev` 开发头文件（如 Arch 装 `rustup pkgconf systemd-libs`、Ubuntu 装 `pkg-config libudev-dev` 并执行 `rustup component add rustfmt clippy`；不装到系统目录）：
 
 ```bash
 git clone https://github.com/qualcomm/qdlrs.git qdl-rs-work
@@ -83,7 +97,7 @@ CARGO_TARGET_DIR=/tmp/y900-qdl-patch-cargo \
   bash flash/arch/build-qdl-rs-patched.sh --online ./qdl-rs-work
 ```
 
-若工作站已预缓存 `Cargo.lock` 依赖，可去掉 `--online` 走离线可复现构建。脚本核对 source commit、应用 patch，并依次运行 fmt、release build、tests 和 warnings-as-errors clippy，产物位于 `$CARGO_TARGET_DIR/release/qdl-rs`（上面示例即 `/tmp/y900-qdl-patch-cargo/release/qdl-rs`）。
+若工作站已预缓存 `Cargo.lock` 依赖，可去掉 `--online` 走离线可复现构建。脚本核对 source commit、应用 patch，并依次运行 fmt、release build、tests 和 warnings-as-errors clippy，产物位于 `$CARGO_TARGET_DIR/release/qdl-rs`。
 
 ### 4.2 人工门禁与调用接口
 

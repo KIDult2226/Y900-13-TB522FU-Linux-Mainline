@@ -56,9 +56,9 @@ bash flash/arch/board/publish-host-kernel-release.sh \
 |---|---|---|
 | `[dux-aarch64]` / `[dux-x86_64]` | [`dux-kidult2226-pacman`](https://github.com/KIDult2226/dux-kidult226-pacman/releases/latest) | 双架构 8 个通用/桌面包 + 签名索引 + 双语迁移资产与公钥；生产仓 Release → 更新 `snapshot-sources.json` → 手动 `publish-snapshot.yml` |
 | `[y900-device]` | [`y900-pacman`](https://github.com/KIDult2226/y900-pacman/releases/latest) | 18 个 Y900 设备包 + 签名索引；更新固定来源 tag → 手动 `publish-snapshot.yml` |
-| `y900-device-support` | [本仓库 Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) | 公开硬件/服务/扩展包、固件/runtime 与 `install-y900-public-support.sh`（直装与回退） |
-| 完整 rootfs | [本仓库 Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs) | 预置签名双源的 32 GiB ext4 首装镜像（私有 `y900-full-rootfs` 的 `rootfs-full.yml` 构建） |
-| 内核 Release | [`KIDult2226/linux` Releases](https://github.com/KIDult2226/linux/releases) | `Image`、`modules.tar.gz`、DTB、portable `boot_b`、userspace tar、companion；板端 `self-update.sh` |
+| `y900-device-support-latest` | [单版硬件基础 Release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/tag/y900-device-support-latest) | 单一初始硬件基础 release：25 个公开 `.pkg.tar.zst`、固件/NPU/WowType、`install-y900-public-support.sh` 与预编译 `qdl-rs-patched-linux-x86_64.tar.gz`（日常包升级走 `[y900-device]`） |
+| 完整 rootfs | [最新完整 rootfs (`releases/latest`)](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) | 预置签名双源的 32 GiB ext4 首装镜像（私有 `y900-full-rootfs` 的 `rootfs-full.yml` 构建） |
+| 内核 Release | [`KIDult2226/linux` `releases/latest`](https://github.com/KIDult2226/linux/releases/latest) | `Image`、`modules.tar.gz`、DTB、portable `boot_b`、userspace tar、companion；板端 `self-update.sh` |
 | `[y900-local]`（可选 staging） | 私有 `y900-local-pkgs` | 闭源第三方 repack（WPS/ToDesk 等）与开发 staging；`build-local.yml`（`ubuntu-24.04-arm`）→ `sync_release_repo.py` → `/srv/y900-local-repo`（`y900-local-sync.path`）；不作公开前置 |
 
 ### 3.1 通用桌面栈映射（`desktop-env-forks` + `dux-gallery`）

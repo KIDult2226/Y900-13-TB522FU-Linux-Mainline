@@ -8,7 +8,7 @@
 
 ## 1. 整体流程与正式入口
 
-- 正式完整 rootfs 在私有 `KIDult2226/y900-full-rootfs` 仓库的原生 ARM64 `rootfs-full.yml` 工作流运行，调用 `scripts/full/build-exact.sh` 在经 GPG 验证的 ALARM 容器空目录中安装冻结的 **1,062 个精确软件包**（含 PPD `0.30-18`、Plymouth `1.4.0-1`、DroidLoom v75 与 7 个静态 WowType 模型），叠加匹配内核 release 的完整模块/固件/校准并生成 32 GiB ext4 kit；经草稿回验后转为公开 Release（见 [完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs)）。
+- 正式完整 rootfs 在私有 `KIDult2226/y900-full-rootfs` 仓库的原生 ARM64 `rootfs-full.yml` 工作流运行，调用 `scripts/full/build-exact.sh` 在经 GPG 验证的 ALARM 容器空目录中安装冻结的 **1,062 个精确软件包**（含 PPD `0.30-18`、Plymouth `1.4.0-1`、DroidLoom v75 与 7 个静态 WowType 模型），叠加匹配内核 release 的完整模块/固件/校准并生成 32 GiB ext4 kit；经草稿回验后转为公开 Release（见 [最新完整 rootfs (`releases/latest`)](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)）。
 - 完整镜像与基础镜像（`rootfs-base.yml`）均预置强制签名 `[dux-aarch64]` + `[y900-device]` 管理块、镜像文件与 `/etc/pacman.d/keys/` 公钥；完整镜像在 `y900-full-firstboot` 内完成 keyring 初始化与本地签名，基础镜像由 `y900-pacman-repos-firstboot.service` 完成。
 - **不要用基础流程（`make-rootfs.sh`）重设完整版的口令**。完整版构建在 `configure.sh` 后校验 `power-mode.txt`、`ppd.json`、`packages.json`、`kernel.json`、`packages.txt` 与 `revision.txt`。
 - 本地离线验证：`fakeroot python3 -m pytest -q tests/full`；控制台 PTY 校验：`python3 -m unittest discover -s tests/full -p 'test_configure.py' -k console_pty -v`。
