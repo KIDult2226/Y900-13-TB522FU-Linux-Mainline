@@ -1,6 +1,6 @@
 # pacman 仓库签名方案（已确认并启用密钥）
 
-2027-01-02。配套 [双仓库设计](README.md) · [中英双语迁移指南](MIGRATION.md) · [上线验收](ROLLOUT.md)。正式签名快照 `dux-snapshot-2027.01.02` 与 `y900-device-2027.01.02` 已发布为 `latest`；迁移工具与双语指南随 `dux-snapshot-2027.01.04` 起随附。`candidate-2027.01.01.4` 仅保留为历史预发布验证。
+2027-01-02。配套 [双仓库设计](README.md) · [中英双语迁移指南](MIGRATION.md) · [上线验收](ROLLOUT.md)。正式签名快照 `dux-snapshot-2027.01.02` 与 `y900-device-2027.01.02` 已发布为 `latest`；迁移工具与双语指南随 `dux-snapshot-2027.01.05` 起随附。`candidate-2027.01.01.4` 仅保留为历史预发布验证。
 
 ## 已生成的仓库密钥
 
