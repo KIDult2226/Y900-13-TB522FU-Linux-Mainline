@@ -1,7 +1,7 @@
 # Y900 pacman 分发与更新渠道
 
 
-> **下一阶段双仓库方案（准备中）**：通用软件将迁移到 `KIDult2226/dux-kidult226-pacman`（aarch64 + x86_64，源节 `dux-aarch64` / `dux-x86_64` 尚未开放），Y900 专用软件迁移到 `KIDult2226/y900-pacman`（源节 `y900-device`）。现有 `[y900]` 与设备支持 release 仍是已安装系统的有效源；迁移工具、签名包和正式索引发布前请不要手工切换。设计与迁移预发布说明见 [pacman/README.md](pacman/README.md)。
+> **双仓库已上线**：通用软件与桌面包位于 `KIDult2226/dux-kidult226-pacman`（`dux-aarch64` / `dux-x86_64`），Y900 专用软件位于 `KIDult2226/y900-pacman`（`y900-device`）。两个源已发布签名 `latest` 快照。已安装系统迁移请按**中英双语**指南 [pacman/MIGRATION.md](pacman/MIGRATION.md) 使用 `dux-repo-migrate.py`；旧 `[y900]` / `[y900-local]` 在迁移前继续有效。设计与包候选表见 [pacman/README.md](pacman/README.md)。
 
 [返回 Hub](../README.md) · [打包标准](PACKAGING-STANDARD.md) · [打包矩阵](PACKAGING-MATRIX.md)
 
