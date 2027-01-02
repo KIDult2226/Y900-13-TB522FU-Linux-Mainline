@@ -1,0 +1,21 @@
+[Unit]
+Description=Initialize pacman keyring and trust Dux / Y900 signed repository keys
+Documentation=man:pacman-key(8)
+After=local-fs.target systemd-udev-trigger.service systemd-tmpfiles-setup.service
+Wants=systemd-udev-trigger.service
+Before=network-pre.target NetworkManager.service
+ConditionPathExists=!/var/lib/y900-pacman-repos/complete
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/y900-pacman-repos-firstboot
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

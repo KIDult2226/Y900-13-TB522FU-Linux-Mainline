@@ -2,7 +2,7 @@
 
 适用于 Y900 / TB522FU 的应用落地、本地打包、ARM64 `.deb`/AUR 重打包、源码/fork 包、硬件 overlay 与后续更新。仓库/应用到包的映射见 [PACKAGING-MATRIX.md](PACKAGING-MATRIX.md)；私有 staging 操作细节见 `KIDult2226/y900-local-pkgs` 的 `STANDARD.md`。
 
-> **公开分发优先**：Y900 硬件相关源码和配方进入公开 `packages/`（或独立公开仓库），预编译包、固件和 runtime 随公开 `y900-device-support-*` release 分发，notes 保持中英双语。私有 `y900-local-pkgs` 只是开发 staging，公开教程不依赖它。详见 [PUBLIC-RELEASE-POLICY.md](PUBLIC-RELEASE-POLICY.md)。
+> **公开分发优先**：Y900 硬件相关源码和配方进入公开 `packages/`（或独立公开仓库），预编译包进入签名 `[y900-device]` 源（由公开 `y900-device-support-*` release 聚合），notes 保持中英双语。私有 `y900-local-pkgs` 只是开发 staging，公开教程不依赖它。详见 [PUBLIC-RELEASE-POLICY.md](PUBLIC-RELEASE-POLICY.md) 与 [pacman/MIGRATION.md](pacman/MIGRATION.md)。
 
 ## 编译铁律：Y900 平板绝不编译
 
@@ -22,14 +22,15 @@
 
 - **私有 staging 仓库**：`KIDult2226/y900-local-pkgs`（`main`），包含 `inventory.json`、`packages/`、`scripts/`、`.github/workflows/build-local.yml`（GitHub-hosted `ubuntu-24.04-arm` 原生 ALARM aarch64 容器，无 QEMU，无定时 cron）。闭源/第三方重打包与尚未公开的输入 tar 放在其 prerelease `build-inputs`（保证 `releases/latest` 只指向二进制包 release）。
 - **板端本地缓存源**：`/srv/y900-local-repo`（`[y900-local]`，`file:///srv/y900-local-repo`），只存预编译包；`scripts/sync_release_repo.py` 下载并校验 `SHA256SUMS` 后，`y900-local-sync.path` 事件触发 `pacman -Sy`。
-- **公共桌面栈 `[y900]`**：由 `desktop-env-forks` 的 `build-all.yml` 发布双架构 release（含 `y900.db`）。
+- **公共签名源 `[dux-aarch64]` / `[dux-x86_64]`**：由 `desktop-env-forks` 与 `dux-gallery` 的生产 release 经 `snapshot-sources.json` 固定后，手动触发 `dux-kidult226-pacman` 的 `publish-snapshot.yml` 发布。
+- **Y900 设备签名源 `[y900-device]`**：由 `Y900-13-TB522FU-Linux-Mainline` 的 `y900-device-support-*` release 经 `y900-pacman` 快照流程发布；新安装使用内置签名源的新 rootfs 或迁移后的旧系统，旧 `[y900]`/`Optional TrustAll` 已退役。
 - 禁止把 x86_64-only 的 AUR 配方当成 Y900 aarch64 更新配方；要先重打包或改配方。
 
 ## 上游元数据与验收
 
 - 不设默认定时重建；需刷新 AUR/GitHub release 元数据时，手动触发 `build-local.yml` 并设 `update_upstream=true`（或在工作站跑 `scripts/update_upstream.py` 后提交）。`inventory.json` 的 `update` 字段格式见 `kitty`、`niri-screenshare`。
 - 只有平板本地缓存有输入或绑定当前内核 ABI 的包标 `build: "manual"`（例如 `cmb-firmbank`、`v4l2loopback-y900`、`braun`、`wowtype-npu`），板端已有包保留不重编。
-- 验收要求：workflow 全在 GitHub-hosted 上跑；release 带 `.pkg.tar.zst`、`SHA256SUMS`、changelog 和 `sync_release_repo.py`；板端 `y900-local-sync.path` 活跃且 `pacman -Sl y900-local`、`pacman -Qu` 正常；不泄露凭据、不 force-push、未经授权不触发无关 CI。
+- 验收要求：workflow 全在 GitHub-hosted 上跑；公开快照带全部 `.pkg.tar.*`/索引/`.sig`、`SHA256SUMS`、`snapshot-manifest.json`、双语指南和迁移资产；开发 staging 的 `y900-local-sync.path`/`pacman -Sl y900-local`/`pacman -Qu` 正常；不泄露凭据、不 force-push、未经授权不触发无关 CI。
 
 ## 遗留未归属文件迁移
 

@@ -33,7 +33,22 @@ class FullImageTests(unittest.TestCase):
         self.write("etc/shadow", "root:!:18000:0:99999:7:::\n")
         self.write("etc/tb522fu/board", "lenovo-tb522fu\n")
         self.write("etc/y900-arch-root", "board=lenovo-tb522fu\nroot=arch\n")
-        self.write("etc/pacman.conf", "[options]\n")
+        self.write(
+            "etc/pacman.conf",
+            "[options]\n"
+            "Architecture = aarch64\n"
+            "Include = /etc/pacman.d/tb522fu.conf\n\n"
+            "# BEGIN dux-repo-migrate\n"
+            "[dux-aarch64]\n"
+            "SigLevel = PackageRequired DatabaseRequired TrustedOnly\n"
+            "Include = /etc/pacman.d/dux-aarch64.mirrors\n\n"
+            "[y900-device]\n"
+            "SigLevel = PackageRequired DatabaseRequired TrustedOnly\n"
+            "Include = /etc/pacman.d/y900-device.mirrors\n"
+            "# END dux-repo-migrate\n\n"
+            "[core]\n"
+            "Include = /etc/pacman.d/mirrorlist\n",
+        )
         self.write("usr/lib/modules/test/modules.dep")
         name = "y900-full-firstboot.service"
         link = self.root / "etc/systemd/system/multi-user.target.wants" / name
@@ -73,6 +88,21 @@ class FullImageTests(unittest.TestCase):
                         path.rmdir()
                 else:
                     path.write_text(original)
+
+    def test_audit_rejects_legacy_or_untrusted_repositories(self):
+        conf = self.root / "etc/pacman.conf"
+        original = conf.read_text()
+        conf.write_text(original + "\n[y900]\nSigLevel = Optional TrustAll\n")
+        self.assertIn("legacy or private repository", list(audit.check(self.root)))
+        conf.write_text(original.replace(
+            "SigLevel = PackageRequired DatabaseRequired TrustedOnly",
+            "SigLevel = Optional TrustAll",
+            1,
+        ))
+        self.assertTrue(any("untrusted repository" in item for item in audit.check(self.root)))
+        conf.write_text(original)
+        (self.root / "etc/pacman.d/keys/y900-pacman.asc").unlink()
+        self.assertIn("missing etc/pacman.d/keys/y900-pacman.asc", list(audit.check(self.root)))
 
     def test_firmware_readback(self):
         image = self.dir / "test.img"

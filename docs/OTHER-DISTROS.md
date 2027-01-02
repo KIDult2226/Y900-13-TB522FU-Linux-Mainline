@@ -4,7 +4,7 @@
 
 ## 支持边界（先读）
 
-- **默认官方路线**：使用本项目提供的 Arch Linux ARM64 预置联网底包（由 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml) 在 GitHub-hosted `ubuntu-24.04-arm` 上基于官方 GPG 验签底包构建，预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`），配合 `flash/arch/make-rootfs.sh` 与本地 `make-firmware-overlay.sh`。这条路线可以直接安装 `[y900]` 桌面栈与 `y900-device-support-*` 预编译包，无需自行编译。
+- **默认官方路线**：使用本项目提供的 Arch Linux ARM64 预置联网底包（由 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml) 在 GitHub-hosted `ubuntu-24.04-arm` 上基于官方 GPG 验签底包构建，预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`），配合 `flash/arch/make-rootfs.sh` 与本地 `make-firmware-overlay.sh`。这条路线自 `rootfs-base-20270102-pacman` 起已预置签名源 `[dux-aarch64]` + `[y900-device]`、公钥与首启 keyring 信任服务；也可以从公开 `y900-device-support-*` 或两个 pacman 签名仓库安装预编译包，无需自行编译。旧系统迁移见 [pacman/MIGRATION.md](pacman/MIGRATION.md)。
 - **拉取其它发行版或自选 rootfs**：本项目**只提供 Arch Linux（`.pkg.tar.zst`）预编译包**，不提供 `.deb`、`.rpm`、`.apk`、Nix derivation 或其他发行版的二进制源。如果你改用 Debian、Ubuntu、Fedora、Alpine、NixOS 或自建 rootfs，**需要自己从本仓库及对应子仓库的源码解决依赖、编译并打包用户态组件**；本页只提供更换发行版必须对齐的底层接口与源码入口。
 - **编译地点提醒**：无论目标发行版是什么，**不要在 Y900 平板上编译**，请在本机工作站或 GitHub-hosted runner 上交叉/原生编译后再推到平板。
 

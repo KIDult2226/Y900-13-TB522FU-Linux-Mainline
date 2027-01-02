@@ -22,6 +22,8 @@ ABSENT = (
 NEEDED = (
     "usr/bin/pacman", "usr/bin/niri", "usr/bin/greetd", "usr/bin/sudo", "usr/bin/resize2fs",
     "usr/local/libexec/y900-full-firstboot", "usr/lib/systemd/system/y900-full-firstboot.service",
+    "etc/pacman.d/dux-aarch64.mirrors", "etc/pacman.d/y900-device.mirrors",
+    "etc/pacman.d/keys/dux-kidult226-pacman.asc", "etc/pacman.d/keys/y900-pacman.asc",
     "etc/skel/.local/libexec/tb522fu-power", "etc/skel/.local/libexec/tb522fu-media-key",
     "usr/local/libexec/tb522fu-greeter-light", "usr/local/libexec/tb522fu_display.py",
     "etc/skel/.config/niri/config.kdl", "etc/skel/.config/dms/settings.json",
@@ -72,8 +74,46 @@ def check(root):
         yield "firstboot not enabled"
     if not list(root.glob("usr/lib/modules/*/modules.dep")):
         yield "missing kernel module index"
-    if "[y900-local]" in (root / "etc/pacman.conf").read_text():
+    try:
+        pacman_conf = (root / "etc/pacman.conf").read_text()
+    except OSError:
+        pacman_conf = ""
+    if "[y900-local]" in pacman_conf:
         yield "private repository"
+    sections: list[tuple[str, list[str]]] = []
+    current: tuple[str, list[str]] | None = None
+    for raw in pacman_conf.splitlines():
+        stripped = raw.strip()
+        if stripped.startswith("#"):
+            continue
+        if stripped.startswith("[") and "]" in stripped:
+            name = stripped[1:stripped.index("]")].strip()
+            current = (name, [])
+            sections.append(current)
+        elif current is not None and stripped:
+            current[1].append(stripped)
+    names = [name for name, _ in sections]
+    if "y900" in names or "y900-local" in names:
+        yield "legacy or private repository"
+    if "# BEGIN dux-repo-migrate" not in pacman_conf or "# END dux-repo-migrate" not in pacman_conf:
+        yield "missing dux-repo-migrate markers"
+    bodies = {name: body for name, body in sections}
+    for repo in ("dux-aarch64", "y900-device"):
+        if repo not in bodies:
+            yield f"missing repository {repo}"
+            continue
+        body = bodies[repo]
+        if "SigLevel = PackageRequired DatabaseRequired TrustedOnly" not in body:
+            yield f"untrusted repository {repo}"
+        if f"Include = /etc/pacman.d/{repo}.mirrors" not in body:
+            yield f"missing mirror include for {repo}"
+    official = {"core", "extra", "alarm", "aur", "multilib", "community"}
+    positions = {name: index for index, name in enumerate(names)}
+    for repo in ("dux-aarch64", "y900-device"):
+        if repo in positions:
+            for official_name in official & set(names):
+                if positions[repo] > positions[official_name]:
+                    yield f"repository {repo} after {official_name}"
     passwd = (root / "etc/passwd").read_text().splitlines()
     if not any(line.startswith("root:x:0:") for line in passwd):
         yield "root account"

@@ -10,12 +10,12 @@
 
 ## 快速开始（Release 优先，不编译）
 
-- **完整 rootfs（最新里程碑）**：[完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs) 精确包含冻结平板的 1,062 个软件包、内核 `7.4.0-rc7-tb522fu-loom10`、完整模块/固件/校准与 DroidLoom。下载和校验见 [完整 rootfs 文档](docs/FULL-ROOTFS.md)；安装会覆盖 `userdata`。
-- **pacman 双仓库已正式上线**：通用软件与双架构桌面包发布在 [`dux-kidult226-pacman`](https://github.com/KIDult2226/dux-kidult226-pacman)（aarch64 + x86_64），Y900 专用包发布在 [`y900-pacman`](https://github.com/KIDult2226/y900-pacman)；两个仓库的 `latest` 均为签名快照。迁移工具与**中英双语**指南见 [docs/pacman/MIGRATION.md](docs/pacman/MIGRATION.md)，设计与包表见 [docs/pacman/README.md](docs/pacman/README.md)。
+- **完整 rootfs（最新里程碑，内置签名 pacman 源）**：[完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs) 当前正式版 `y900-rootfs-20270102` 精确包含冻结平板的 1,062 个软件包、内核 `7.4.0-rc7-tb522fu-loom10`、完整模块/固件/校准与 DroidLoom，并预置 `[dux-aarch64]` + `[y900-device]` 签名源与公钥；首次启动自动初始化 keyring 并信任仓库公钥。下载和校验见 [完整 rootfs 文档](docs/FULL-ROOTFS.md)；安装会覆盖 `userdata`。
+- **pacman 双仓库已正式上线**：通用软件与双架构桌面包发布在 [`dux-kidult226-pacman`](https://github.com/KIDult2226/dux-kidult226-pacman)（aarch64 + x86_64），Y900 专用包发布在 [`y900-pacman`](https://github.com/KIDult2226/y900-pacman)；两个仓库的 `latest` 均为签名快照。新 rootfs 已预置签名源并自动建立首启信任；旧系统按**中英双语**指南 [docs/pacman/MIGRATION.md](docs/pacman/MIGRATION.md) 使用 `dux-repo-migrate.py` 迁移。设计与包表见 [docs/pacman/README.md](docs/pacman/README.md)。
 - **先读入口 skill**：[`.agents/skills/y900-porting/SKILL.md`](.agents/skills/y900-porting/SKILL.md)（主机/板端边界、路线 A/B、校验、SKU 约束、验收与回退）。
 - **已有 Arch 平板升级内核**：看 [REPRODUCE.md 2.10](docs/REPRODUCE.md#210-板端自更新release-直装与回退)。联网后跑 `flash/arch/board/self-update.sh --plan`，脚本会从 `KIDult2226/linux` 自动挑选最新完整 release（含 portable `boot_b`、userspace、companion 与 `SHA256SUMS`），支持 `RELEASE_TAG=<tag>` 固定。也可复制 [BOARD-SELF-UPDATE-REQUEST.md](docs/BOARD-SELF-UPDATE-REQUEST.md) 给板端会话。
 - **安装或更新 Y900 硬件与服务包**：下载 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)，校验 `SHA256SUMS` 后跑 `sudo ./install-y900-public-support.sh --assets-dir . --enable-services`（见 [REPRODUCE.md 2.9.0](docs/REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）。**不需要私有 `[y900-local]` 源，Y900 平板绝不编译。**
-- **全新安装**：按 [REPRODUCE.md](docs/REPRODUCE.md) 2.1–2.9。内核、`boot_b`、桌面栈与硬件包全走预编译 release；首启无 `usb0` 网卡（仅 ACM 串口 `1d6b:0104`），可用 [`.github/workflows/rootfs-base.yml`](.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包构建预装 `NetworkManager` / `wpa_supplicant` / `iwd` / `wireless-regdb` 的 Arch 底包，再用仓库内固件、SSC runtime、工厂传感器校准和脱敏三摄 EEPROM/OTP 快照拼装完整 rootfs（不要求用户注入厂商数据）。只清除已识别的 OV13B10 serial 字段；运行期 state、密钥、人脸模板与用户数据不带入，camera runtime 仍读板上 NVMEM/OTP。若拉取其它发行版 rootfs，需自用本仓库源码编译打包，详见 [docs/OTHER-DISTROS.md](docs/OTHER-DISTROS.md)。
+- **全新安装**：优先按 [FULL-ROOTFS.md](docs/FULL-ROOTFS.md) 刷入带签名 pacman 源的新完整 rootfs（`y900-rootfs-20270102` 起）；或按 [REPRODUCE.md](docs/REPRODUCE.md) 2.1–2.9 使用重建的 `rootfs-base-20270102-pacman` 底包（[`.github/workflows/rootfs-base.yml`](.github/workflows/rootfs-base.yml)，GitHub-hosted `ubuntu-24.04-arm`）拼装基础 rootfs。新底包预装 `NetworkManager` / `wpa_supplicant` / `iwd` / `wireless-regdb`，预置 `[dux-aarch64]` + `[y900-device]` 签名源、公钥与首启 keyring 服务；再用仓库内固件、SSC runtime、工厂传感器校准和脱敏三摄 EEPROM/OTP 快照拼装（不要求用户注入厂商数据）。首启无 `usb0` 网卡（仅 ACM 串口 `1d6b:0104`）；旧的无 pacman 仓库 rootfs Release 已被新构建替代并移除。只清除已识别的 OV13B10 serial 字段；运行期 state、密钥、人脸模板与用户数据不带入，camera runtime 仍读板上 NVMEM/OTP。若拉取其它发行版 rootfs，需自用本仓库源码编译打包，详见 [docs/OTHER-DISTROS.md](docs/OTHER-DISTROS.md)。
 - **8+128 / 12+256 / 16+512 通用**：`y900/check-root` 动态发现 `PARTNAME=userdata`，不写死 `sda16`/起始扇区/PARTUUID；ZRAM、`vm.min_free_kbytes` 与 DroidLoom memory-pressure 阈值按 `MemTotal` 缩放。不同容量 SKU 必须用 `flash/arch/gpt-part-info.py` 解析自己的 GPT。
 
 ## 两条线
@@ -58,7 +58,7 @@
 | 项目 | 状态 |
 |---|---|
 | 启动 | 解锁 BL；原厂 `boot_a` 留 Android，`boot_b` 跑 Linux；整个 `userdata` ext4 首启扩满（portable root-id 兼容 8+128/12+256/16+512） |
-| 完整 rootfs | [完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs)：32 GiB ext4 镜像，精确安装 1,062 个软件包，含完整内核、模块、固件、校准、DroidLoom 与 WowType 模型；首次启动通过 USB ACM 串口创建管理员账户 |
+| 完整 rootfs | [完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs)：当前 `y900-rootfs-20270102` 为 32 GiB ext4 镜像，精确安装 1,062 个软件包，含完整内核、模块、固件、校准、DroidLoom 与 WowType 模型；预置签名 `[dux-aarch64]`/`[y900-device]` 源并在首启信任公钥、通过 USB ACM 串口创建管理员账户。旧无 pacman 仓库 rootfs 已移除 |
 | 内核 | `7.4.0-rc7-tb522fu-loom10`（`KIDult2226/linux` `main` `7ef46c23`，[最新内核 release](https://github.com/KIDult2226/linux/releases/latest)）：含 DSI AHB suspend 修复、GPU EM/cooling、80/85°C `power_allocator` trip、相机、ath12k WoWLAN/s2idle、原生手写笔/CPS8601 充电 |
 | 桌面栈（线 B） | [最新桌面 release](https://github.com/KIDult2226/desktop-env-forks/releases/latest)（`desktop-env-forks` `main`）；双架构包与 `y900.db`、`stack.json` |
 | 硬件与服务包 | [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest)；含 PPD `0.30-18`、Plymouth `1.4.0-1`、`y900-porting-services 1.0.0-26`、相机/音频/NPU/电源/DroidLoom 扩展包与安装脚本 |
@@ -93,7 +93,8 @@
 │   ├── ANDROID-HARDWARE-EVIDENCE.md  原厂硬件证据与跟进
 │   ├── KNOWN-ISSUES.md       已知问题与规避
 │   ├── RESTORE-PITFALLS.md   还原踩坑对照
-│   ├── PACMAN-REPO-Y900.md   [y900] 与可选 [y900-local] 源
+│   ├── PACMAN-REPO-Y900.md   签名 pacman 源（[dux-aarch64]/[dux-x86_64]/[y900-device]）与迁移入口
+│   ├── pacman/               设计、签名、上线验收与中英双语迁移指南
 │   ├── PACKAGING-STANDARD.md 打包标准与铁律
 │   ├── PACKAGING-MATRIX.md   仓库/应用到包映射
 │   ├── PUBLIC-RELEASE-POLICY.md      公开发布策略

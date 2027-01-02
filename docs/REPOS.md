@@ -20,7 +20,7 @@
 | [dux-camera](https://github.com/KIDult2226/dux-camera) | 自建（已公开） | `main`（`8cf420e4`） | Dux 原生 Y900 相机：异步 broker、Iris 硬件录像、qcom-jenc、FD/IPE/Braun hook、Meishe NV21 4 字节宽度补齐防御（r47）；预编译包随 `最新设备支持 release` 发布 |
 | [y900-porting](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline) | 自建 hub（本仓库） | `main` | 文档、硬件矩阵、`configs/y900/` 模板、`flash/arch/` 刷机与自更新套件、23 个公开硬件/服务包配方（`packages/`）、`audio/dolby-dap/`、`audio/firmware/`、`firmware/npu/`、`npu/` |
 | `y900-local-pkgs`（私有） | 自建 staging | `main`（`05cdc021`） | `inventory.json`、闭源第三方 repack（WPS/ToDesk 等）、`build-local.yml`；公开安装不再依赖它 |
-| [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | 自建构建/源仓库 | `main`（`2b84252`） | 桌面栈 `stacks/desktop.json`、双架构 PKGBUILD、`build-all.yml`、`[y900]` `y900.db`、AUR 配方 |
+| [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) | 自建构建/源仓库 | `main`（`2b84252`） | 桌面栈 `stacks/desktop.json`、双架构 PKGBUILD、`build-all.yml`、AUR 配方；Release 经 `dux-kidult226-pacman/snapshot-sources.json` 进入签名 `[dux-aarch64]`/`[dux-x86_64]` 快照 |
 
 ## 线 B · Universal 通用仓库
 

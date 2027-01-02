@@ -86,7 +86,11 @@ jobs:
             -e OUT_NAME="$out_name" \
             -e MANIFEST_NAME="$manifest_name" \
             -e EXTRA_PACKAGES="$EXTRA_PACKAGES" \
+            -e KEYS_DIR=/input/keys \
+            -e OVERLAY_DIR=/input/overlay \
             -v "$ALARM_ARCHIVE:/input/ArchLinuxARM-aarch64-latest.tar.gz:ro" \
+            -v "$GITHUB_WORKSPACE/docs/pacman/keys:/input/keys:ro" \
+            -v "$GITHUB_WORKSPACE/scripts/rootfs-base-overlay:/input/overlay:ro" \
             -v "$out_dir:/out" \
             -v "$GITHUB_WORKSPACE/scripts/build-rootfs-base.sh:/build-rootfs-base.sh:ro" \
             archlinuxarm:latest \
@@ -156,14 +160,14 @@ jobs:
               "## First-boot note / 首启说明",
               "",
               "- 首启 USB gadget 仅提供 ACM 串口（`1d6b:0104`），不提供 `usb0` 网卡；使用本底包配合 `flash/arch/make-rootfs.sh` 与本机 `make-firmware-overlay.sh` 即可在首启后直接使用 `nmcli device wifi connect` 联网。",
-              "- 底包不含共享 `pacman-key` 私钥；首启后安装其他包前，请先执行：",
-              "",
-              "```bash",
-              "pacman-key --init",
-              "pacman-key --populate archlinuxarm",
-              "```",
+              "- 底包已预配置签名软件源 `[dux-aarch64]` 与 `[y900-device]`（`SigLevel = PackageRequired DatabaseRequired TrustedOnly`；不启用旧 `[y900]`/`[y900-local]`）。仓库公钥在 `/etc/pacman.d/keys/`，镜像文件在 `/etc/pacman.d/dux-aarch64.mirrors` 与 `/etc/pacman.d/y900-device.mirrors`。",
+              "- 底包不含共享 `pacman-key` 私钥；首启时 `y900-pacman-repos-firstboot.service` 会初始化本机 keyring、导入并本地签名两个仓库公钥。首启完成后联网即可直接使用 `pacman -Sy` / `pacman -Syu`。旧系统或其他 rootfs 的迁移步骤见主仓库 `docs/pacman/MIGRATION.md`。",
               "",
               "- 若换用 Debian/Ubuntu/Fedora 等其他发行版 rootfs，本项目不提供对应二进制包，需自行使用本仓库及子仓库源码编译打包，详见 `docs/OTHER-DISTROS.md`。",
+              "",
+              "This archive preconfigures the signed repositories `[dux-aarch64]` and `[y900-device]` (`SigLevel = PackageRequired DatabaseRequired TrustedOnly`; legacy `[y900]`/`[y900-local]` are not enabled). Public keys are under `/etc/pacman.d/keys/` and mirror files under `/etc/pacman.d/{dux-aarch64,y900-device}.mirrors`.",
+              "",
+              "No shared `pacman-key` master key is included. On first boot `y900-pacman-repos-firstboot.service` initializes the per-machine keyring, imports both repository public keys and locally signs them. After first boot, use `pacman -Sy` / `pacman -Syu` normally; migration steps for existing systems or other rootfs images are in `docs/pacman/MIGRATION.md`.",
               "",
               "- This archive omits vendor firmware; merge your own stock dump via `flash/arch/make-firmware-overlay.sh` before flashing. For non-Arch rootfs/distros, build userspace packages from source per `docs/OTHER-DISTROS.md`.",
               "",

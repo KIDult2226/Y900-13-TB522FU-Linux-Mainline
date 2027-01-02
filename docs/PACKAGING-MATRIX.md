@@ -3,22 +3,23 @@
 [返回 Hub](../README.md) · [打包标准](PACKAGING-STANDARD.md) · [复现教程](REPRODUCE.md) · [子仓库](REPOS.md)
 
 这份矩阵把**每个仓库/应用**映射到实际分发路径，避免“源码在 repo、安装靠手工、更新靠记忆”的断层。
-两条 pacman 源并存，职责不同：
+三个 pacman 源并存，职责不同（旧 `[y900]` 已退役）：
 
 | 源 | 仓库 | 配置 | 内容 |
 |---|---|---|---|
-| `[y900]` | [`desktop-env-forks`](https://github.com/KIDult2226/desktop-env-forks) Release（`releases/latest/download`） | 双架构桌面栈的 `y900.db` | 7 个栈包:niri-dux-touch / dux-shell-touch / dux-files-touch / dux-qt-runtime-git / quickshell-git / dux-plugin-zones / dux-plugin-virtualkeyboard |
-| `[y900-local]` | 私有 [`y900-local-pkgs`](https://github.com/KIDult2226/y900-local-pkgs)（**开发/参考机 staging**；公开设备安装用 `y900-porting` 的公开 `y900-device-support-*` release 中预编译二进制包；规则见 [PUBLIC-RELEASE-POLICY.md](PUBLIC-RELEASE-POLICY.md)） | 板端 `/srv/y900-local-repo`（可选），`sync_release_repo.py` 同步 + `y900-local-sync.path` 事件刷新 | 开发 staging；公开硬件/服务包源码在 `packages/`，预编译包在公开 release（**Y900 绝不编译**） |
+| `[dux-aarch64]` / `[dux-x86_64]` | [`dux-kidult226-pacman`](https://github.com/KIDult2226/dux-kidult226-pacman) 签名快照（`releases/latest/download`） | `SigLevel = PackageRequired DatabaseRequired TrustedOnly` | 8 个通用/桌面包：`niri-dux-touch`、`dux-shell-touch`、`dux-files-touch`、`dux-qt-runtime-git`、`quickshell-git`、`dux-plugin-zones`、`dux-plugin-virtualkeyboard`、`dux-gallery` |
+| `[y900-device]` | [`y900-pacman`](https://github.com/KIDult2226/y900-pacman) 签名快照（`releases/latest/download`） | `SigLevel = PackageRequired DatabaseRequired TrustedOnly` | 18 个 Y900 设备包（`y900-porting-services`、`power-profiles-daemon`、`dux-camera`、音频/NPU/相机/策略等） |
+| `[y900-local]` | 私有 [`y900-local-pkgs`](https://github.com/KIDult2226/y900-local-pkgs)（**开发/参考机 staging**；规则见 [PUBLIC-RELEASE-POLICY.md](PUBLIC-RELEASE-POLICY.md)） | 板端 `/srv/y900-local-repo`（可选），`sync_release_repo.py` 同步 + `y900-local-sync.path` 事件刷新 | 开发 staging；公开硬件/服务包源码在 `packages/`，预编译包由 `publish-snapshot.yml` 进入 `y900-device`（**Y900 绝不编译**） |
 
-> `y900-porting` 负责文档、配置模板、刷机套件与内核/固件；内核与刷机镜像不进 pacman。公开硬件/服务包的源码在 `packages/`，预编译包随公开 `y900-device-support-*` release 发布；`y900-local-pkgs` 的 `inventory.json` 仅作开发 staging 清单，不得作为公开教程的唯一来源。
+> `y900-porting` 负责文档、配置模板、刷机套件与内核/固件；内核与刷机镜像不进 pacman。新系统直接使用已预置签名源的新 rootfs，或按 [pacman/MIGRATION.md](pacman/MIGRATION.md) 迁移旧系统；公开硬件/服务包的源码在 `packages/`，公开 release `y900-device-support-*` 保留作直装与回退。`y900-local-pkgs` 的 `inventory.json` 仅作开发 staging 清单，不得作为公开教程的唯一来源。
 
-## 1. 桌面栈（`[y900]`，`desktop-env-forks`）
+## 1. 通用桌面栈（`[dux-aarch64]` / `[dux-x86_64]`，`desktop-env-forks` + `dux-gallery`）
 
-`desktop-env-forks/stacks/desktop.json` 是 `[y900]` 的唯一 pin 源；当前里程碑固定版本见 [最新桌面 release](https://github.com/KIDult2226/desktop-env-forks/releases/latest)（含 `aarch64`/`x86_64` 包、`y900.db`、`stack.json` 与 `SHA256SUMS`）。`niri-dux-touch` 与 `dux-shell-touch` 使用上游基线加 git 提交格式。
+`desktop-env-forks/stacks/desktop.json` 是桌面栈源码 pin 源，`dux-kidult226-pacman/snapshot-sources.json` 固定进入正式源的 Release tag；当前正式快照见 [通用仓库 latest](https://github.com/KIDult2226/dux-kidult226-pacman/releases/latest)（含双架构包、`dux-aarch64.db`/`dux-x86_64.db`、`SHA256SUMS`、迁移工具与公钥）。`niri-dux-touch` 与 `dux-shell-touch` 使用上游基线加 git 提交格式。
 
 | 组件 | 源仓库 | 栈 pin（`stacks/desktop.json`） | 包名 | 更新方式 |
 |---|---|---|---|---|
-| niri | `KIDult2226/niri` | `92b29e3e` | `niri-dux-touch` | 改 pin 后手动 `build-all.yml`（`arch=both|arm64`，传 `release_tag`）；板端 `pacman -Syu` 从 `[y900]` 更新 |
+| niri | `KIDult2226/niri` | `92b29e3e` | `niri-dux-touch` | 改 pin 后手动 `build-all.yml`（`arch=both|arm64`，传 `release_tag`），再更新 `duc-kidult226-pacman/snapshot-sources.json` 并手动 `publish-snapshot.yml`；板端 `pacman -Syu` 从 `[dux-aarch64]`/`[dux-x86_64]` 更新 |
 | Dux Shell | `KIDult2226/DankMaterialShell` | `d20b9a06` | `dux-shell-touch` | 同上（Dux Shell v2.3-beta 基线） |
 | Dux Files | `KIDult2226/dux-files` | `305119aa` | `dux-files-touch` | 同上 |
 | Dux qml-common | `KIDult2226/dux-qml-common` | `8ce0ac1`（repo `main` `8ce0ac1`） | 随 Dux Shell/Files 内嵌 | 同上 |
@@ -26,10 +27,10 @@
 | Quickshell | `quickshell-mirror/quickshell` | `9b0f339b` | `quickshell-git` | 上游 pin；随桌面栈构建 |
 | Dux Zones | `KIDult2226/dux-zones` | `8c16a423`（repo `main` `07d805e8`） | `dux-plugin-zones` | 同上 |
 | Dux 虚拟键盘 | `KIDult2226/dux-virtualkeyboard` | `b4a8e78b` | `dux-plugin-virtualkeyboard` | 含隐藏后重开修复（首次打开才建 board）与空格滑移光标 |
-| VAAPI 驱动 | `radxa-pkg/qcom-va-driver` | `1.2.0` | `qcom-va-driver` | 配方在 `desktop-env-forks/aur/qcom-va-driver`，不在 `[y900]` release；`IgnorePkg` 保护本地 ABI |
+| VAAPI 驱动 | `radxa-pkg/qcom-va-driver` | `1.2.0` | `qcom-va-driver` | 配方在 `desktop-env-forks/aur/qcom-va-driver`，不在签名 pacman 快照；`IgnorePkg` 保护本地 ABI |
 | Greeter | `duxlabs-dev/dux-greeter` | 上游 `master` `ba31180c`（`QTRUNTIME=0`） | `dux-greeter-git`（provides/conflicts `dux-greeter`） | 配方在 `packages/dux-greeter-git/` 与 `y900-local-pkgs`，预编译包 `2.2.0.r19.gba31180c-1` 随公开 `最新设备支持 release` 分发 |
 
-`build-all.yml` 仍为手动 `workflow_dispatch`（遵循“不擅自触发公开 fork CI”）；`publish-pacman-repo.yml` 可在已有 release 上重建 `y900.db`。板端 `[y900]` 的 `Server = .../releases/latest/download` 直接以最新 release 作为更新源。
+`desktop-env-forks/build-all.yml` 与 `dux-gallery/release.yml` 仍为手动 `workflow_dispatch`（遵循“不擅自触发公开 fork CI”）。生产 Release 生成后不会自动进入 pacman 源：需更新 `dux-kidult226-pacman/snapshot-sources.json` 固定 tag 并手动触发 `publish-snapshot.yml`，由现有签名子密钥生成并发布新的 `latest` 快照。
 
 ## 2. 本地包（`[y900-local]`，`y900-local-pkgs`）
 
@@ -52,7 +53,7 @@
 | 包 | 来源/状态 | 更新触发 | 说明 |
 |---|---|---|---|
 | `gnome-clocks` | [`KIDult2226/gnome-clocks`](https://github.com/KIDult2226/gnome-clocks) fork（`master` `70d24ffa`，已合并原 `y900` 分支，源自 `GNOME/gnome-clocks` 51.0） | 刷新 `gnome-clocks-src.tar.zst` 缓存 | 法定节假日跳过 + RTC alarm 唤醒 |
-| `dux-gallery` | [`KIDult2226/dux-gallery`](https://github.com/KIDult2226/dux-gallery/releases/tag/dux-wayland-v0.1.2) release `dux-wayland-v0.1.2`（`master` `c034ce7b`；双架构 pacman 包 + 源码包）；模型在 `dux-gallery-models-v1`（SHA-256 `65243a95…`） | 跟随公开 release | NPU→GPU→CPU 识图设备选择、按需 HDR、中英文 UI（板端冻结装 `0.1.1-1`） |
+| `dux-gallery` | [`KIDult2226/dux-gallery`](https://github.com/KIDult2226/dux-gallery/releases) 最新正式 release（当前 `dux-wayland-v0.1.3`；双架构 pacman 包 + 源码包）；模型在 `dux-gallery-models-v1`（SHA-256 `65243a95…`） | 生产 release 更新 `snapshot-sources.json` 后手动触发 `publish-snapshot.yml` | NPU→GPU→CPU 识图设备选择、按需 HDR、中英文 UI；已在 `[dux-aarch64]` / `[dux-x86_64]` 提供 |
 | `dux-camera` | 公开仓库 [`KIDult2226/dux-camera`](https://github.com/KIDult2226/dux-camera)（`main` `8cf420e4`）与 `packages/dux-camera/` | 刷新源码包并 bump pkgver | 预编译包 `0.1.0.r47.g8cf420e-1` 已随 `最新设备支持 release` 发布并在参考机安装验证 |
 | `mark-shot-dux` | `KIDult2226/mark-shot` fork `main` | 更新 `build-inputs` 源包后 GitHub-hosted 构建 | VAAPI H.264/GIF/尺寸回退修复（板端冻结装 `0.2.9.r433.g2763594c-2`） |
 | `cmb-firmbank` | `build: "manual"`；app tar 只在平板缓存 | 平板已有包保留不重编 | 需内核 `CONFIG_HIDRAW=y`；无后台服务 |
@@ -73,25 +74,25 @@
 
 ## 3. 板端标准安装顺序（复现本机）
 
-1. 按 [REPRODUCE.md](REPRODUCE.md) 刷入、扩盘、联网、建用户；
-2. `/etc/pacman.conf` 同时配置 `[y900]`（以上 `/releases/latest/download`）与 `[y900-local]`（`file:///srv/y900-local-repo`）；
-3. 用 `pacman -S` 安装桌面栈 `[y900]` 包与官方仓库常用依赖（不跑 `yay`/`makepkg` 编译）；
-4. 安装本地包（按需）：
+1. 按 [REPRODUCE.md](REPRODUCE.md) 刷入新的完整 rootfs 或 `rootfs-base-20270102-pacman` 基础 rootfs，扩盘、联网、建用户；新镜像已预置 `[dux-aarch64]` + `[y900-device]` 签名源与首启 keyring 信任。旧系统先按 [pacman/MIGRATION.md](pacman/MIGRATION.md) 迁移；
+2. 公开设备只需两个签名源（`/etc/pacman.d/dux-aarch64.mirrors` 与 `/etc/pacman.d/y900-device.mirrors`）；只有开发/参考机已有 `/srv/y900-local-repo` 时才额外配置 `[y900-local]`（`file:///srv/y900-local-repo`）；
+3. 用 `pacman -S` 安装 `[dux-aarch64]` / `[y900-device]` 包与官方仓库常用依赖（不跑 `yay`/`makepkg` 编译）；
+4. 公开设备按需从签名源或公开设备支持 release 安装：
    ```bash
    sudo pacman -Sy
-   sudo pacman -S --needed kitty niri-screenshare wemeet-bin gnome-clocks \
-     dux-gallery dux-camera mark-shot-dux dux-plugin-transfer-shelf \
-     dux-handwriting dux-imefocus y900-porting-services \
-     cmb-firmbank denial-wine denial-fex-wine wps-office-cn todesk-bin
+   sudo pacman -S --needed dux-gallery y900-porting-services dux-camera \
+     y900-audio-firmware y900-dolby-dap y900-plymouth-theme
+   # 开发/参考机已有 /srv/y900-local-repo 时再按需安装本地 staging 包
    ```
-   `y900-porting-services` 的版本以 `[y900-local]` 为准，不要再从 `configs/.../porting-services` 手工 `makepkg`；
-5. 启用板端服务、`y900-local-sync.path`（安装脚本/包自带）与模板；验证：
+   `y900-porting-services` 在公开 `[y900-device]` 中维护，不要再从 `configs/.../porting-services` 手工 `makepkg`；
+5. 启用板端服务与模板；开发/参考机额外验证 `y900-local-sync.path`、`pacman -Sl y900-local`；公开设备验证：
    ```bash
-   systemctl is-active y900-local-sync.path
-   pacman -Sl y900-local
+   pacman-conf --repo-list
+   pacman -Sl dux-aarch64
+   pacman -Sl y900-device
    pacman -Qu
    ```
-6. 日常更新：先在维护者侧触发 GitHub-hosted 构建发布 release，Y900 运行 `sync_release_repo.py` 接收预编译包，再用 CachyOS Package Installer → Updates → **Update all**；不自动替用户升级，绝不在 Y900 编译。
+6. 日常更新：维护者侧生产仓构建 → 更新 `snapshot-sources.json` → 手动触发 `publish-snapshot.yml` 发布签名快照；板端先看 `pacman -Qu` 再 `sudo pacman -Syu`。`[y900-local]` 只用于开发 staging：`sync_release_repo.py` 接收预编译包再由 `y900-local-sync.path` 刷新；不自动替用户升级，绝不在 Y900 编译。
 
 ## 4. 复核命令（维护者）
 

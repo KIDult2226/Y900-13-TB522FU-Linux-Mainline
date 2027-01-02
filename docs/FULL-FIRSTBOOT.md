@@ -24,7 +24,7 @@ bash /workspace/scripts/full/configure.sh /rootfs
 
 ## Locale 与首启服务
 
-rootfs 的 `/etc/locale.gen` 启用 `en_US.UTF-8`、`zh_CN.UTF-8`，`/etc/locale.conf` 使用脱敏仓库基线。首启服务在启动桌面、NetworkManager 与 getty 前运行 `locale-gen`、动态验证根设备后扩展 `userdata` ext4，再初始化每机 pacman keyring。
+rootfs 的 `/etc/locale.gen` 启用 `en_US.UTF-8`、`zh_CN.UTF-8`，`/etc/locale.conf` 使用脱敏仓库基线。首启服务在启动桌面、NetworkManager 与 getty 前运行 `locale-gen`、动态验证根设备后扩展 `userdata` ext4，再初始化每机 pacman keyring，并从 `/etc/pacman.d/keys/` 导入、本地签名 `dux-kidult226-pacman` 与 `y900-pacman` 两把仓库公钥。完成首启后，系统使用的 `[dux-aarch64]`/`[y900-device]` 仓库已受 `TrustedOnly` 保护；联网后直接运行 `pacman -Sy` 或按指南执行 `pacman -Syu`。该阶段不运行 `pacman -Sy`，因为首启发生在联网之前。基础 rootfs 由独立的 `y900-pacman-repos-firstboot.service` 完成同样的每机 keyring 初始化与公钥信任。
 
 交互通过可重开的 USB ACM `/dev/ttyGS0`，复用单一 FD，不会每次输出都重新打开。USB 串口断开时输入/输出循环会关闭旧 FD、等待重连并重显当前提示；桌面登录保持阻塞，直到本地设置完成。独立的 serial-getty drop-in 也要求 `complete` 标记，避免首启服务失败/重启时 getty 抢占串口。密码输入关闭终端回显，要求两次相同且至少 12 个 UTF-8 字符；随后由 `chpasswd` 交给系统 PAM，PAM 若有更严格规则会拒绝并允许在同一账号上重试。冒号不接受，避免 `chpasswd` 输入歧义。
 

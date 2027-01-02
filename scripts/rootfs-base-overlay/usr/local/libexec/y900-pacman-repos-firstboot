@@ -1,0 +1,37 @@
+#!/usr/bin/bash
+# One-time per-machine pacman keyring initialization for the prebuilt base rootfs.
+# Installs no shared private key; generates the local master key on the device.
+set -euo pipefail
+PATH=/usr/bin:/usr/sbin
+export PATH
+export LC_ALL=C
+
+state=/var/lib/y900-pacman-repos
+[[ ! -L $state ]] || exit 1
+mkdir -p -m 0700 "$state" /run/lock
+chown root:root "$state"
+chmod 0700 "$state"
+exec 9>/run/lock/y900-pacman-repos-firstboot.lock
+flock -n 9 || exit 0
+[[ -e "$state/complete" ]] && exit 0
+
+echo 'Y900 base rootfs: initializing per-machine pacman keyring'
+pacman-key --init
+pacman-key --populate archlinuxarm
+
+for repo_key in dux-kidult226-pacman y900-pacman; do
+  key_file="/etc/pacman.d/keys/$repo_key.asc"
+  [[ -f $key_file && ! -L $key_file ]] || {
+    echo "Y900 base rootfs: missing repository key $repo_key" >&2
+    exit 1
+  }
+  pacman-key --add "$key_file"
+done
+pacman-key --lsign-key 9EF89E1A74CF61579F5C2D1A8A1D43BE97D62A27
+pacman-key --lsign-key FA4AD3B58D3840EC887B830A17631ED838728863
+
+date -u +%FT%TZ > "$state/complete.tmp"
+chown root:root "$state/complete.tmp"
+chmod 0600 "$state/complete.tmp"
+mv -Tf "$state/complete.tmp" "$state/complete"
+echo 'Y900 base rootfs: signed pacman repositories ready (dux-aarch64, y900-device)'

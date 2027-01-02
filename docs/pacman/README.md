@@ -56,7 +56,7 @@ Server = https://github.com/KIDult2226/y900-pacman/releases/latest/download
 | dux-virtualkeyboard、dux-zones、dux-transfer-shelf、dux-camera、dux-lenovo-extras | 已被上述包消费，按源码修订追踪，禁止二次发布同名包 |
 | dms-wifi-qr-scanner、video-touch-enhancer-dux 等未打包项目 | 先核实独立安装需求和依赖，通用插件优先；板级功能单拆。源码库、文档、课程项目、仅作为构建依赖的 fork 无需逐个发包 |
 | 私有 y900-local-pkgs | 保留配方、输入和权限清单；仅导出逐项批准的干净二进制。清单中旧 dux-imefocus、droidloom-gapps 只作迁移识别，不能强换 microG。私有库不做公开镜像 |
-| 完整 rootfs / 基础 rootfs | 保留全新安装镜像和救援工具。下一次构建从已验收快照生成锁定清单，预装公钥与对应源；已发镜像走迁移工具 |
+| 完整 rootfs / 基础 rootfs | 保留全新安装镜像和救援工具。新镜像已预置签名 `[dux-aarch64]` + `[y900-device]` 源、公钥与首启 keyring 信任（`y900-rootfs-20270102`、`rootfs-base-20270102-pacman` 起）；旧镜像可按 [MIGRATION.md](MIGRATION.md) 迁移 |
 
 归属判定：通用库只可依赖官方包和通用库，设备库可依赖两者。CI 在不挂载设备库的干净环境解析通用包，扫描板级路径、udev、权限、服务默认行为。无法证明通用的包先暂缓。第三方应用、模型、固件和二进制重建包逐项记录再分发权、源码提供义务与隐私审核。历史上公开过也须重审。无授权不镜像，不自动卸载用户已装版本。关键依赖未获准时阻断对应组合上线。
 

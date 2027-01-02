@@ -120,18 +120,12 @@ bash scripts/full/configure.sh "$root"
 bash scripts/full/helpers.sh "$root" /workspace/helper-source/power
 install -Dm755 flash/arch/board/self-update.sh "$root/usr/local/sbin/y900-kernel-update"
 test -s "$root/etc/pacman.d/tb522fu.conf"
-cat > /stage/desktop.conf <<'REPO'
-
-# Public desktop repository. No private build source is needed by end users.
-[y900]
-SigLevel = Optional TrustAll
-Server = https://github.com/KIDult2226/desktop-env-forks/releases/latest/download
-REPO
+bash scripts/full/configure-pacman-repos.sh "$root"
 grep -qx '\[options\]' "$root/etc/pacman.conf"
-# Insert policy in [options]; the repository must follow all global options.
+# Insert policy in [options]; signed repositories go before official repositories.
 sed -i '/^\[options\]$/a Include = /etc/pacman.d/tb522fu.conf' "$root/etc/pacman.conf"
-cat /stage/desktop.conf >> "$root/etc/pacman.conf"
-chroot "$root" pacman-conf --repo-list | grep -x y900
+chroot "$root" pacman-conf --repo-list | grep -qx dux-aarch64
+chroot "$root" pacman-conf --repo-list | grep -qx y900-device
 systemctl --root="$root" enable NetworkManager.service bluetooth.service
 [[ $(pacman "${db[@]}" -Q "$ppd" | awk '{print $2}') == "$ppd_ver" ]]
 pacman "${db[@]}" -Qlq "$ppd" | grep -Ex '(.*/)?etc/power-profiles-daemon.conf.d/90-y900-power.conf'

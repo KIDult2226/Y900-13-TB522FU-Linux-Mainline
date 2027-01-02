@@ -1,6 +1,6 @@
 # 迁移实现与上线验收清单
 
-状态（2027-01-02）：正式签名源快照与迁移工具第一版已落地。配套 [设计](README.md) 与 [中英双语用户指南](MIGRATION.md)。真机升级验收、离线完整回退演练仍按本清单逐项记录，不因源上线而自动视为通过。
+状态（2027-01-02）：正式签名源快照、迁移工具第一版、新的签名源 rootfs 构建链路已落地。配套 [设计](README.md) 与 [中英双语用户指南](MIGRATION.md)。真机升级验收、离线完整回退演练仍按本清单逐项记录，不因源上线而自动视为通过。
 
 ## 已完成的隔离验证
 
@@ -14,19 +14,19 @@
 
 - 本次核对时，移植主仓库 GitHub `latest` 返回完整 rootfs。此前设备支持文档中的无 tag 下载可能误取整套镜像。设备支持与 rootfs 各自按 tag 前缀分页查询正式发布、按发布时间选择，先检查预期资产再下载。网页入口使用[设备支持发布列表](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support)和[rootfs 发布列表](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-rootfs)，自动化不得解析网页。新版 pacman 专仓才使用独占 latest。
 - 现有 desktop-env-forks 正式发行有 8 份 ARM 包；实际下载 `y900.db` 只有 `dux-plugin-virtualkeyboard`、`dux-plugin-zones` 两条 desc。不可据此推断用户只安装过两个包。先冻结旧通道、保留原资产，另建候选核对历史各架构与已安装内容；不可把新设备库发布到旧地址。旧地址不能被直接重定向到新数据库。
-- `scripts/full/build-exact.sh`、`scripts/full/build.sh` 写入旧 `[y900]`，另在 options 引用 `tb522fu.conf`。同步检查基础镜像及其安装指南、私有构建工作流、桌面仓库示例、主仓库 README、REPRODUCE、UNIVERSAL、PACMAN-REPO-Y900、FULL-ROOTFS、旧安装器与 NPU 文档；迁移期入口均指向同一份中文指南。严禁重写历史镜像内容或替换同名已发布包。
+- 已完成：`scripts/full/build-exact.sh`、`scripts/full/build.sh`、`build-rootfs-base.sh` 及私有 `rootfs-full.yml` 改为写入签名 `[dux-aarch64]` + `[y900-device]` 管理块、公钥与镜像文件，首次启动自动初始化 keyring 并本地签名仓库公钥；旧的 `[y900]` / `Optional TrustAll` 与旧无 pacman 仓库 rootfs 不再作为新安装入口。主仓库 README、REPRODUCE、PACMAN-REPO-Y900、FULL-ROOTFS、FULL-FIRSTBOOT、OTHER-DISTROS、PACKAGING-MATRIX/STANDARD 与双语 MIGRATION 已统一；严禁重写历史镜像内容或替换同名已发布包。
 
-## 拟实现的迁移工具
+## 迁移工具与落地记录
 
-入口放在通用分发仓库，随稳定快照附带签名引导包、独立签名和中文说明；工具可离线运行，无需预先启用新源。另提供 `dux-keyring`、`dux-mirrorlist`、`y900-device-mirrorlist`。首次信任通过原有可信签名渠道或用户核对独立指纹建立，不能假设旧 Optional TrustAll 是可信根。引导包只带迁移程序和必要信任材料，不能把系统更新塞进安装脚本。镜像列表由对应包管理，自定义地址放独立 include。旧脚本只显示迁移提示，不静默改配置。
+第一版迁移工具 `dux-repo-migrate.py` 已随通用仓库最新快照（`dux-snapshot-2027.01.06` 起）发布，与双语 `MIGRATION.md`、两把公钥和对应 `.sig` 一起分发；工具无需预先启用新源即可运行。首次信任由用户核对完整指纹后导入公钥建立，不能假设旧 `Optional TrustAll` 是可信根。新 rootfs 在首启自动完成相同的公钥信任，无需运行迁移工具。当前实现范围如下；完整升级与包级回滚继续作为独立人工步骤，不塞进迁移脚本。
 
-| 提议接口（未实现） | 契约 |
+| 已实现/后续接口 | 当前契约 |
 |---|---|
-| `dux-repo-migrate plan` | 无需 root；临时目录中检查，输出人类可读说明和脱敏 JSON、计划摘要、有效期 |
-| `apply --plan <摘要>` | 提权后重新检查输入，先备份，再只切源；允许必要的已验证引导材料，禁止更改任何现有业务包 |
-| `verify` | 复核配置、信任、数据库、包状态、IgnorePkg 和源归属，输出恢复编号 |
-| `upgrade-plan` / `upgrade` | 首次完整升级独立授权，先下载、校验、准备还原集再提交；禁止部分升级 |
-| `rollback --id <编号>` | 离线恢复换源前配置与对应缓存，检测后续变更；业务升级后转到人工整组恢复 |
+| `dux-repo-migrate.py plan` | 无需 root；只读检查并生成脱敏计划 JSON、计划摘要和有效期，不泄露原始 `pacman.conf` |
+| `apply --plan <摘要>` | 提权后重新检查输入，先备份配置，再只切源；不升级、不删除、不降级任何软件包 |
+| `verify` | 复核配置、密钥信任与同步索引/签名；索引需在联网 `pacman -Sy` 后存在 |
+| `rollback --id <编号>` | 恢复换源前配置与镜像文件，检测后续变更；不降级已升级包，升级后按发布说明整组恢复 |
+| `upgrade-plan` / `upgrade` | 未纳入迁移脚本；首次完整升级按 MIGRATION.md 先看 `pacman -Qu` 并单独确认 `pacman -Syu` |
 
 ### 只读规划
 

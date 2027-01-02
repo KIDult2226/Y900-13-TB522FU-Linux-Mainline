@@ -90,15 +90,11 @@ bash scripts/full/configure.sh "$root"
 bash scripts/full/helpers.sh "$root" /workspace/helper-source/power
 install -Dm755 flash/arch/board/self-update.sh "$root/usr/local/sbin/y900-kernel-update"
 test -s "$root/etc/pacman.d/tb522fu.conf"
-cat >> "$root/etc/pacman.conf" <<'REPO'
-
-# Public package repositories used by the dated full rootfs.
-[y900]
-SigLevel = Optional TrustAll
-Server = https://github.com/KIDult2226/desktop-env-forks/releases/latest/download
-REPO
+bash scripts/full/configure-pacman-repos.sh "$root"
 grep -qx '\[options\]' "$root/etc/pacman.conf"
 sed -i '/^\[options\]$/a Include = /etc/pacman.d/tb522fu.conf' "$root/etc/pacman.conf"
+chroot "$root" pacman-conf --repo-list | grep -qx dux-aarch64
+chroot "$root" pacman-conf --repo-list | grep -qx y900-device
 python3 scripts/full/config-delta/apply-config-delta.py --rootfs "$root" --apply --target-kernel-no-landlock
 python3 scripts/full/config-delta/apply-config-delta.py --rootfs "$root" --verify --target-kernel-no-landlock
 systemctl --root="$root" enable NetworkManager.service bluetooth.service power-profiles-daemon.service

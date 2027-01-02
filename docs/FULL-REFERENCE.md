@@ -31,7 +31,7 @@ python3 scripts/full/reference.py candidates reference-inventory.json \
   --output official-candidates.txt
 ```
 
-输出为每行一个包名，只包含精确匹配 `core`、`extra`、`community`、`multilib` 或 `alarm` 的包；不确定来源和 `[y900]` / `[y900-local]` 包不进入列表。候选不是安装指令：脚本不会自动预装、生成安装命令或上传清单。维护者需按目标发行版与 rootfs 策略逐项审核。
+输出为每行一个包名，只包含精确匹配 `core`、`extra`、`community`、`multilib` 或 `alarm` 的包；不确定来源和 `[dux-aarch64]` / `[dux-x86_64]` / `[y900-device]` / `[y900-local]` 包不进入列表。候选不是安装指令：脚本不会自动预装、生成安装命令或上传清单。维护者需按目标发行版与 rootfs 策略逐项审核。
 
 ## 验证
 

@@ -121,6 +121,24 @@ locale-gen || { console_msg 'locale-gen 失败；重启后会重试。'; exit 1;
 console_msg '正在初始化本机 pacman keyring……'
 pacman-key --init || { console_msg 'pacman-key --init 失败；重启后会重试。'; exit 1; }
 pacman-key --populate archlinuxarm || { console_msg 'pacman-key --populate 失败；重启后会重试。'; exit 1; }
+console_msg '正在导入并信任 Dux / Y900 签名软件源公钥……'
+for repo_key in dux-kidult226-pacman y900-pacman; do
+  key_file="/etc/pacman.d/keys/$repo_key.asc"
+  if [[ ! -f $key_file || -L $key_file ]]; then
+    console_msg "缺少仓库公钥：$repo_key；重启后会重试。"
+    exit 1
+  fi
+  pacman-key --add "$key_file" || {
+    console_msg "导入仓库公钥失败：$repo_key；重启后会重试。"; exit 1;
+  }
+done
+pacman-key --lsign-key 9EF89E1A74CF61579F5C2D1A8A1D43BE97D62A27 || {
+  console_msg '信任 dux-kidult226-pacman 公钥失败；重启后会重试。'; exit 1;
+}
+pacman-key --lsign-key FA4AD3B58D3840EC887B830A17631ED838728863 || {
+  console_msg '信任 y900-pacman 公钥失败；重启后会重试。'; exit 1;
+}
+console_msg '签名软件源已就绪：dux-aarch64、y900-device。联网后请先运行 pacman -Sy（或按指南执行 pacman -Syu）。'
 
 valid_name() { [[ $1 =~ ^[a-z][a-z0-9_-]{0,31}$ && $1 != alarm && $1 != root ]]; }
 pending="$state/pending-user"

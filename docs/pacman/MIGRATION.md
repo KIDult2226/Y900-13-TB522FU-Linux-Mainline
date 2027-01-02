@@ -9,6 +9,12 @@
 
 ## 中文
 
+### 0. 先选路径：新安装还是旧系统迁移
+
+- **新安装（推荐）**：直接使用内置签名软件源的完整 rootfs（`y900-rootfs-20270102` 起）或重建后的基础 rootfs（`rootfs-base-20270102-pacman`）。镜像已预置 `[dux-aarch64]` 与 `[y900-device]`（`SigLevel = PackageRequired DatabaseRequired TrustedOnly`）、镜像文件和 `/etc/pacman.d/keys/` 公钥，不再启用旧 `[y900]`。完整 rootfs 在首次启动初始化本机 keyring 时导入并本地签名两把公钥；基础底包由 `y900-pacman-repos-firstboot.service` 完成同等初始化。首启完成并联网后直接执行 `sudo pacman -Sy` / `sudo pacman -Syu` 即可，无需再运行 `dux-repo-migrate.py`。安装步骤见 [FULL-ROOTFS.md](../FULL-ROOTFS.md) 与 [REPRODUCE.md](../REPRODUCE.md)。
+- **已安装系统**：按下面第 1–9 节使用 `dux-repo-migrate.py` 完成一次迁移（`plan` → 信任公钥 → `apply` → `verify`），再单独执行 `pacman -Syu`。旧镜像 `y900-rootfs-20270101`、`rootfs-base-20270102`、`rootfs-base-20261230` 不含新签名源；可安装后按本指南迁移，或直接改用新 rootfs。新 rootfs 构建与校验通过后，这些旧的无 pacman 仓库 rootfs Release 会被移除。
+- 无论哪条路径，都保持强制签名验证：不添加 `Optional TrustAll` / `Never`，不覆盖已发布 Release，不删除 `/var/lib/pacman/db.lck`，不使用 `--overwrite '*'`。
+
 ### 1. 先确认你会得到什么
 
 迁移只改变 **pacman 从哪里查找未来的更新**，不会：
@@ -191,6 +197,12 @@ sudo python3 dux-repo-migrate.py rollback --id <Backup ID>
 ---
 
 ## English
+
+### 0. Choose your path: fresh install or existing system
+
+- **Fresh installation (recommended)**: use the full rootfs with the signed repositories built in (`y900-rootfs-20270102` and later) or the rebuilt base rootfs (`rootfs-base-20270102-pacman`). The image ships `[dux-aarch64]` and `[y900-device]` (`SigLevel = PackageRequired DatabaseRequired TrustedOnly`), mirror files, and public keys under `/etc/pacman.d/keys/`; legacy `[y900]` is not enabled. The full rootfs imports and locally signs both public keys while initializing the per-machine keyring on first boot; the base rootfs performs the same initialization through `y900-pacman-repos-firstboot.service`. After first boot and network setup, run `sudo pacman -Sy` / `sudo pacman -Syu` directly; `dux-repo-migrate.py` is not needed. See [FULL-ROOTFS.md](../FULL-ROOTFS.md) and [REPRODUCE.md](../REPRODUCE.md).
+- **Existing installed system**: follow sections 1–9 below with `dux-repo-migrate.py` (`plan` → trust keys → `apply` → `verify`), then run `pacman -Syu` separately. Old images `y900-rootfs-20270101`, `rootfs-base-20270102`, and `rootfs-base-20261230` do not include the new signed repositories; either migrate them with this guide after installation or switch to the new rootfs. These obsolete rootfs Releases without pacman repositories are removed after the replacement rootfs is built and verified.
+- Both paths keep signature verification mandatory: never add `Optional TrustAll` / `Never`, never overwrite published Releases, never delete `/var/lib/pacman/db.lck`, and never use `--overwrite '*'`.
 
 ### 1. What this migration does
 

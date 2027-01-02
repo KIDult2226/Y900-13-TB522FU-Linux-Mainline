@@ -9,9 +9,9 @@
 
 **两条路线，优先使用 Release，不需要编译内核/应用源码：**
 
-- **A. 已经有 Arch 系统的平板升级/修复** → 直接执行 [2.10 板端自更新](#210-板端自更新release-直装与回退)。从 `KIDult2226/linux` 的最新合适 Release 下载 `Image`、`modules.tar.gz`、DTB、portable `boot_b` 与 userspace tar；脚本按资产自动发现 release（可用 `RELEASE_TAG` 固定）并自动校验 SHA-256、备份、安装及回读核验 `boot_b`。
-- **B. 全新安装** → 按 2.1–2.9；内核、`boot_b`、模块、DTB 直接取自 `KIDult2226/linux` 的最新合适 Release（资产名见 [2.10](#210-板端自更新release-直装与回退)；脚本自动选择），桌面栈取自 `[y900]` Release 包；本机使用仓库内的固件和 SSC runtime inputs 生成完整 rootfs overlay（`make-rootfs.sh`，不编译）。不需要用户另行提供 stock dump；只有维护者改内核/发新 release 时才看 [BUILD.md](BUILD.md)。
-- **C. 只更新用户态（不换内核）**：Release 的 userspace tar（`y900-*userspace-*.tar.gz`，文件名随 release 变化）与 `configs/y900/` 模板可直接安装；`y900-porting-services` 也可从 `[y900-local]`/模板更新。
+- **A. 已经有 Arch 系统的平板升级/修复** → 先按 [pacman/MIGRATION.md](pacman/MIGRATION.md) 把软件源迁移到签名仓库 `[dux-aarch64]` + `[y900-device]`（需要 root；旧系统也可继续按原配置工作，但新包与文档以双仓库为准），再执行 [2.10 板端自更新](#210-板端自更新release-直装与回退)。从 `KIDult2226/linux` 的最新合适 Release 下载 `Image`、`modules.tar.gz`、DTB、portable `boot_b` 与 userspace tar；脚本按资产自动发现 release（可用 `RELEASE_TAG` 固定）并自动校验 SHA-256、备份、安装及回读核验 `boot_b`。
+- **B. 全新安装（推荐）** → 直接使用内置签名 pacman 仓库的[完整 rootfs](FULL-ROOTFS.md)（`y900-rootfs-20270102` 起；首启自动初始化 keyring、导入并信任仓库公钥），按 [FULL-ROOTFS.md](FULL-ROOTFS.md) 准备和刷入并在首启完成账户设置；或按 2.1–2.9 用新的 `rootfs-base-20270102-pacman` 底包制作基础 rootfs（同样已预置签名源与首启 keyring 信任服务）。内核、`boot_b`、模块、DTB 取自 `KIDult2226/linux` 的合适 Release（资产名见 [2.10](#210-板端自更新release-直装与回退)）；本机使用仓库内的固件和 SSC runtime inputs 生成 rootfs overlay（`make-rootfs.sh`，不编译）。不需要用户另行提供 stock dump；只有维护者改内核/发新 release 时才看 [BUILD.md](BUILD.md)。
+- **C. 只更新用户态（不换内核）**：Release 的 userspace tar（`y900-*userspace-*.tar.gz`，文件名随 release 变化）与 `configs/y900/` 模板可直接安装；`y900-porting-services` 也可从 `[y900-device]` 或 `[y900-local]`/模板更新。
 
 | 步 | 目的 | 做什么 | 判据 |
 |---|---|---|---|
@@ -19,7 +19,7 @@
 | 2 | 准备固件 | 从自己的设备/原厂包提取 vendor 固件，生成 firmware overlay | 108 个文件对上 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)（其中 20 个 CDSP、ACF 与 bc25 topology 来自仓库） |
 | 3 | 生成 rootfs（不编译） | `make-rootfs.sh` 拼装 Arch base + overlay + 固件；`boot_b` 直接下载 Release 的 universal 镜像 | ext4 标签 `arch`、`/etc/y900-arch-root` 含 board/root 标记 |
 | 4 | 写入并首启 | 从**本机 GPT** 解析 `boot_b` 与 `userdata` 的 LBA，9008 写入并回读核验 | 串口 `1d6b:0104`，`root/arch` 登录，`resize2fs` 扩满 |
-| 5 | 桌面与 Y900 配置 | 联网，配 `[y900]` Release 源，装预编译桌面包/插件/模板；安装自适应 ZRAM 与内存策略 | `niri-session` + DMS 进入桌面；`niri validate` 通过；`df -h /` 显示实际 userdata 大小 |
+| 5 | 桌面与 Y900 配置 | 联网，使用已预置的签名 `[dux-aarch64]` + `[y900-device]` 源（旧系统先按 MIGRATION.md 迁移），装预编译桌面包/插件/模板；安装自适应 ZRAM 与内存策略 | `niri-session` + DMS 进入桌面；`niri validate` 通过；`df -h /` 显示实际 userdata 大小 |
 | 6 | 后续更新/验收 | 之后用 2.10 的板端自更新脚本/请求；无需再编译 | `uname -r` 为 loom10；模块/服务/UPower/输入设备正常 |
 
 每一步先写“目的”，再给命令；不适用于你的情况的可选步骤可以跳过。命令按 Linux / WSL2 / 容器 / macOS 终端写，Windows 原生工具做同一件事，对照 1.1 表操作即可。
@@ -68,17 +68,17 @@
 
 | 文件 | 来源 | 参考机路径（换成自己的目录即可） | 是否已推到 repo |
 |---|---|---|---|
-| `y900-arch-base-*.tar.gz`（推荐）或 `ArchLinuxARM-aarch64-latest.tar.gz` + `.sig` | 推荐用 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包生成的预置联网底包（预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`，不含厂商固件与共享 `pacman-key`）；离线场景仍可用 [Arch Linux ARM 官方](https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz) + `archlinuxarm.gpg` 验签 | `~/Y900/private/build/y900-arch-base.tar.gz`（或 `ArchLinuxARM-aarch64-latest.tar.gz`） | workflow 已入库（`workflow_dispatch` 手动触发，未随仓库存大文件）；若换用其它发行版 rootfs，需自用本仓库源码编译用户态包，见 [OTHER-DISTROS.md](OTHER-DISTROS.md) |
+| `y900-arch-base-*.tar.gz`（推荐）或 `ArchLinuxARM-aarch64-latest.tar.gz` + `.sig` | 推荐用 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包生成的预置联网底包（预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`；自 `rootfs-base-20270102-pacman` 起已预置签名 `[dux-aarch64]`/`[y900-device]` 源、公钥与首启 keyring 服务，不含厂商固件与共享 `pacman-key`）；离线场景仍可用 [Arch Linux ARM 官方](https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz) + `archlinuxarm.gpg` 验签并按迁移指南补配置 | `~/Y900/private/build/y900-arch-base.tar.gz`（或 `ArchLinuxARM-aarch64-latest.tar.gz`） | workflow 已入库（`workflow_dispatch` 手动触发，未随仓库存大文件）；若换用其它发行版 rootfs，需自用本仓库源码编译用户态包，见 [OTHER-DISTROS.md](OTHER-DISTROS.md) |
 | UBL 解锁包（`TB522_xbl_s_devprg_ns.melf`、`B_GPT_main4.bin`、`Unlock_8E_UEFI.img` 等） | 酷安 [74842401](https://www.coolapk.com/feed/74842401)（作者 `@啊对对对6`）；哈希见 `~/Y900/private/ubl-restore/README.md` | `~/Y900/TB522_UBL_酷安@啊对对对6/` | 否（第三方文件，按哈希核对） |
 | 原厂固件包 | ZUI 全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（仅作恢复/参考，别拿它的 GPT 当 2.5.10.076）；设备实际运行 2.5.10.076 | `~/Y900/TB522_ZUXOS_2.0.15.026_Tool.7z` | 否（13 GB，超过 GitHub 限制） |
 | 内核 Image / 模块 / 脚本 / boot_b | [linux](https://github.com/KIDult2226/linux) 默认分支 `y900/loom10`（head 随提交更新）；最新合适 release 从 [Releases](https://github.com/KIDult2226/linux/releases) 按资产自动选择（选最新含 `Image`、`modules.tar.gz`、`sm8750-lenovo-y900-acm.dtb`、`boot_b-*.img`、`y900-*userspace-*.tar.gz` 与 `SHA256SUMS` 的非草稿 release；具体 tag/资产名会变） | 板端联网用 `flash/arch/board/self-update.sh` 直接拉取并选择（见 2.10），或维护者本机 `y900/build-kernel.sh` 编译后用 `flash/arch/board/publish-host-kernel-release.sh` 发布 | 板端安装/更新不需要编译；发版优先 GitHub-hosted `loom10-build.yml`，GitHub 无法编译时主机编译通过后直接发布完整 release |
-| 桌面栈包 | [desktop-env-forks](https://github.com/KIDult2226/desktop-env-forks) `releases/latest/download`（latest 以 Releases 为准，不写死 tag；含 `y900.db` 与 aarch64/x86_64 各 7 个包）或按 `stacks/desktop.json` 当前 pin 构建 | 配 `[y900]` 后 `pacman -S`，或下载后 `pacman -U` | 最新版已进 release；需要更新栈时手动 `workflow_dispatch` 或本地构建 |
+| 桌面栈与通用包 | 已发布在通用签名源 `[dux-aarch64]`（x86_64 为 `[dux-x86_64]`），来源固定于 `dux-kidult226-pacman` 的 `snapshot-sources.json` | 新 rootfs 首启后直接 `pacman -S`；旧系统按 [pacman/MIGRATION.md](pacman/MIGRATION.md) 迁移后安装 | 生产仓新构建后更新 `snapshot-sources.json` 并手动触发 `publish-snapshot.yml`；Y900 不编译 |
 | 刷机套件 | 本仓库 [`flash/arch/`](../flash/arch/)（overlay/manifest、`make-rootfs.sh`、`gpt-part-info.py`、`board/self-update.sh`）；portable `boot_b` 从 `KIDult2226/linux` 最新合适 release 取（脚本自动选择） | 克隆本仓库；或下载 release | 是；旧 `arch-kit-*` release 已清理废弃，不再使用 |
 | 配置模板 | 本仓库 [`configs/y900/`](../configs/y900/README.md)：niri/DMS/EasyEffects/ambient/system | 同上 | 是 |
 | 固件（108 文件）、SSC runtime 与 factory calibration | 86 个非公开源固件在 `firmware/device-inputs/tb522fu-firmware-overlay.tar.gz`；20 个 CDSP、ACF 与 bc25 topology 由仓库公开输入补齐；SSC runtime/config、31 项 sensor factory calibration 和脱敏三摄 EEPROM/OTP 快照在 `firmware/device-inputs/` | 两个 overlay builder 做 manifest/hash/member-path 校验；仅清除已识别的 OV13B10 serial field，运行期 gyro learning state/logs、MAC、密钥、人脸模板和用户数据不分发 |
 | Magisk v30.7 APK | [topjohnwu/Magisk](https://github.com/topjohnwu/Magisk/releases/tag/v30.7) | `~/Y900/private/magisk/Magisk-v30.7.apk` | 否（第三方） |
 | `dux-lenovo-extras` | <https://github.com/KIDult2226/dux-lenovo-extras> `main` `7a976af9` | git clone | 是 |
-| 其它应用包 | `dux-gallery` / `mark-shot` / `PiliPlus` / `mpv-dux-y900` / `media-kit` release；Y900 硬件/服务包从公开 `y900-device-support-*` release 直装（2.9.0）；SPlayer、WPS 等按各自来源 | 按第 2.9 节 | Y900 硬件/服务（相机、音频、NPU、PPD、充电旁路）、Gaze/HWKM 与 Dux greeter 已公开 release；SPlayer/WPS 等为应用侧来源 |
+| 其它应用包 | `dux-gallery` 已进入 `[dux-aarch64]`/`[dux-x86_64]`；Y900 硬件/服务包进入 `[y900-device]`（也可继续从公开 `y900-device-support-*` release 直装或回退，2.9.0）；`mark-shot` / `PiliPlus` / `mpv-dux-y900` / `media-kit` 按各自 release；SPlayer、WPS 等按各自来源 | 新系统用 pacman 源；旧系统先迁移或按第 2.9 节 | Y900 硬件/服务、Gaze/HWKM 与 Dux greeter 已进入 `y900-pacman` 签名快照并保留公开设备支持 release；SPlayer/WPS 等为应用侧来源 |
 
 > 刷机脚本以本仓库 `main` 为准；内核/`boot_b`/DTB/modules/userspace 统一从 `KIDult2226/linux` 最新合适 Release（脚本按资产自动发现，或用 `RELEASE_TAG` 固定）下载。旧 `arch-kit-*` release 已清理废弃，不再使用。
 
@@ -169,8 +169,10 @@ cd ~/Y900/repos/y900-porting
 ./flash/arch/make-device-runtime-overlay.sh /tmp/y900-runtime-overlay
 
 # 3) Arch rootfs 镜像（默认 32GiB 便于先写入，首启后 resize2fs 扩满 userdata）
-# 推荐传入 .github/workflows/rootfs-base.yml 产出的 y900-arch-base-*.tar.gz（已预装并启用 NetworkManager/wpa_supplicant/iwd/wireless-regdb）；
-# 离线场景也可继续传入官方 ArchLinuxARM-aarch64-latest.tar.gz（首启需自备离线包才能联网）。
+# 推荐传入 .github/workflows/rootfs-base.yml 产出的 y900-arch-base-*.tar.gz；
+# 自 rootfs-base-20270102-pacman 起已预装 NetworkManager/wpa_supplicant/iwd/wireless-regdb、
+# 签名 [dux-aarch64]/[y900-device] 源与首启 keyring 信任服务。
+# 离线场景也可继续传入官方 ArchLinuxARM-aarch64-latest.tar.gz（首启需联网后按 MIGRATION.md 配置新源）。
 DEVICE_OVERLAY_DIR=/tmp/y900-runtime-overlay ./flash/arch/make-rootfs.sh \
   ~/Y900/private/build/y900-arch-base.tar.gz \
   ./flash/arch/overlay /tmp/y900-fw-overlay /tmp/arch.img 32G
@@ -273,27 +275,18 @@ df -hT /                                  # 应显示本机 userdata 大小：51
 
 首启 USB gadget 只提供 ACM 串口（`1d6b:0104`，`/dev/ttyACM0`），**不提供 `usb0` 网卡**。
 
-- **如果使用了 `.github/workflows/rootfs-base.yml` 产出的 `y900-arch-base-*.tar.gz`**：`NetworkManager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 已预装且 `NetworkManager.service` 已启用；因底包刻意剔除了共享 `pacman-key` 私钥，首启后先初始化本机 keyring，再直接连 Wi-Fi：
+- **如果使用新的 `.github/workflows/rootfs-base.yml` 产出的 `y900-arch-base-*.tar.gz`（`rootfs-base-20270102-pacman` 起）**：`NetworkManager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 已预装且 `NetworkManager.service` 已启用；底包已预置 `[dux-aarch64]` + `[y900-device]` 签名源与 `/etc/pacman.d/keys/` 公钥。底包不含共享 `pacman-key` 私钥；首启时 `y900-pacman-repos-firstboot.service` 会自动初始化本机 keyring、导入并本地签名两把公钥，然后才进入网络阶段。联网并核对源后直接刷新：
 
 ```bash
-pacman-key --init
-pacman-key --populate archlinuxarm
 nmcli device wifi list
 nmcli device wifi connect "<SSID>" password "<密码>"
-pacman -Syu
+pacman-conf --repo-list          # 应含 dux-aarch64、y900-device、官方源
+pacman-key --list-keys 9EF89E1A74CF61579F5C2D1A8A1D43BE97D62A27 FA4AD3B58D3840EC887B830A17631ED838728863
+sudo pacman -Sy
+# 确认事务后再执行 sudo pacman -Syu
 ```
 
-- **如果使用原始 `ArchLinuxARM-aarch64-latest.tar.gz`**：Wi-Fi 固件已装，但用户态 supplicant 需要自行离线放进 rootfs 或装包后才能连网：
-
-```bash
-pacman-key --init
-pacman-key --populate archlinuxarm
-pacman -Syu
-pacman -S --needed networkmanager wpa_supplicant iwd wireless-regdb
-systemctl enable --now NetworkManager
-nmcli device wifi list
-nmcli device wifi connect "<SSID>" password "<密码>"
-```
+- **如果使用旧的 `y900-arch-base-*.tar.gz` 或原始 `ArchLinuxARM-aarch64-latest.tar.gz`**：先按 [pacman/MIGRATION.md](pacman/MIGRATION.md) 完成 `pacman-key` 初始化、公钥核对/信任与 `plan`/`apply`（或改用新 rootfs），再更新软件。使用原始底包时 Wi-Fi 固件已装，但用户态 supplicant 需要自行离线放进 rootfs 或装包后才能连网；旧底包可先按原流程初始化 keyring 后安装联网组件，再迁移源。
 
 建日常用户（与 greetd/服务门禁兼容，示例用户名 `y900`，自己换成需要的名字）：
 
@@ -304,13 +297,19 @@ passwd y900
 # 需要 sudo 时编辑 visudo 给 wheel 组；串口仍可用 root 恢复
 ```
 
-`/etc/pacman.conf` 在 `[core]` 前加公共桌面栈源（全新公共安装只需要这一段）：
+新 rootfs 已由构建/首启流程写入下面的签名源管理块（位于 `[core]` 之前，设备包优先于官方同名包）；旧系统用 `dux-repo-migrate.py` 生成同样的块：
 ```ini
-[y900]
-SigLevel = Optional TrustAll
-Server = https://github.com/KIDult2226/desktop-env-forks/releases/latest/download
+# BEGIN dux-repo-migrate
+[dux-aarch64]
+SigLevel = PackageRequired DatabaseRequired TrustedOnly
+Include = /etc/pacman.d/dux-aarch64.mirrors
+
+[y900-device]
+SigLevel = PackageRequired DatabaseRequired TrustedOnly
+Include = /etc/pacman.d/y900-device.mirrors
+# END dux-repo-migrate
 ```
-`[y900]` 是 `desktop-env-forks` 双架构桌面栈的公共 Release 源（当前 release 见 [RELEASES.md](RELEASES.md)）。`[y900-local]` 是私有 `y900-local-pkgs` 由 GitHub-hosted `build-local.yml` 构建预编译 GitHub release，再由 `sync_release_repo.py` 下载同步到 `/srv/y900-local-repo` 的本地源（由 `y900-local-sync.path` 事件刷新；**Y900 绝不编译**）。**公开机器不需要配置 `[y900-local]`**：Y900 硬件/服务包由下文 2.9.0 的公开 `y900-device-support-*` release 直接安装；只有你的机器已有 `/srv/y900-local-repo`（开发机/参考机）时才把下面这段作为可选缓存源：
+镜像文件由构建/迁移工具写入 `/etc/pacman.d/dux-aarch64.mirrors` 与 `/etc/pacman.d/y900-device.mirrors`，内容见 [PACMAN-REPO-Y900.md](PACMAN-REPO-Y900.md)。旧 `[y900]`（`Optional TrustAll`）已被这两个强制签名源替代；详情与公钥指纹见 [pacman/MIGRATION.md](pacman/MIGRATION.md)。`[y900-local]` 是私有 `y900-local-pkgs` 由 GitHub-hosted `build-local.yml` 构建预编译 GitHub release，再由 `sync_release_repo.py` 下载同步到 `/srv/y900-local-repo` 的本地源（由 `y900-local-sync.path` 事件刷新；**Y900 绝不编译**）。**公开机器不需要配置 `[y900-local]`**：Y900 硬件/服务包已进入公开 `[y900-device]` 源并保留 `y900-device-support-*` release 直装作为回退；只有你的机器已有 `/srv/y900-local-repo`（开发机/参考机）时才把下面这段作为可选缓存源：
 
 ```ini
 # 可选：仅已有 /srv/y900-local-repo 时加入
@@ -325,7 +324,7 @@ Server = file:///srv/y900-local-repo
 ```bash
 sudo pacman -Sy
 sudo pacman -S --needed niri-dux-touch dux-shell-touch dux-files-touch \
-  dux-qt-runtime-git quickshell-git dux-plugin-zones dux-plugin-virtualkeyboard
+  dux-qt-runtime-git quickshell-git dux-plugin-zones dux-plugin-virtualkeyboard dux-gallery
 systemctl --user enable --now niri-rotate.service
 
 if [ -d /srv/y900-local-repo ] && grep -q '^\[y900-local\]' /etc/pacman.conf; then
@@ -346,7 +345,7 @@ sudo pacman -S --needed greetd fcitx5 fcitx5-chinese-addons fcitx5-rime librime 
 
 > 首次还原遇到的现场问题（关机、串口、UPower/s2idle、旁路、音频、相机/FD/NPU、fcitx/Rime、图标主题、locale、网络/自更新等）及其仓库覆盖状态见 [RESTORE-PITFALLS.md](RESTORE-PITFALLS.md)；其中新增或修改的模板在 `configs/y900/system/`、`configs/y900/niri/` 与 `configs/y900/dms/`，按对应 README 安装。
 >
-> 桌面栈的 pin 以 `desktop-env-forks/stacks/desktop.json`（pin 源为 `main` 的 `stacks/desktop.json`，具体 commit 随提交更新，不写死分支哈希）为准；`[y900]` 的 `releases/latest/download` 跟随最新桌面栈 release（aarch64 7 个 + x86_64 7 个包，具体 pin 以该 release 的 `stack.json` 为准）。需要改 pin 时用 `desktop-env-forks` 手动 `workflow_dispatch`（`build-all.yml`）或按 `packages/*/PKGBUILD.in` 自行构建对应架构桌面包后发布；AUR 配方在 `desktop-env-forks/aur/`。
+> 桌面栈与通用包的版本由 `desktop-env-forks` / `dux-gallery` 生产 Release 固定到 `dux-kidult226-pacman/snapshot-sources.json`，再通过 `publish-snapshot.yml` 签名聚合为 `[dux-aarch64]` / `[dux-x86_64]` 的 `latest`；`[y900-device]` 由 `y900-pacman` 的同类快照发布。生产仓新构建不会自动进入 pacman 仓库：必须更新 `snapshot-sources.json` 的固定 tag 并手动触发快照 workflow。需要改 pin 时在对应生产仓手动触发 `workflow_dispatch`（`desktop-env-forks/build-all.yml`、`dux-gallery/release.yml` 等），具体流程见 [pacman/README.md](pacman/README.md) 与 [pacman/ROLLOUT.md](pacman/ROLLOUT.md)。
 
 **插件**（在 `~/.config/dms/plugins/`）：
 

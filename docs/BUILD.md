@@ -113,7 +113,7 @@ Y900_PORTABLE_ROOT_ID=0 Y900_ROOT_ID_FILE=/tmp/y900-root-id bash y900/build-kern
 - 目标包：`niri-dux-touch`、`dux-shell-touch`、`dux-files-touch`、`dux-plugin-zones`、
   `dux-plugin-virtualkeyboard`、`dux-qt-runtime-git`、`quickshell-git`（旧 release 中
   dux-qt-base-git 与 dux-qt-runtime-git 为同一依赖提供）。
-- `[y900]` 的 `releases/latest/download` 跟随最新桌面栈 release（含 `y900.db`、`stack.json`、aarch64 7 个 + x86_64 7 个包；具体 tag/pin 以 release 与 `stacks/desktop.json` 为准，不写死）；旧 dated release 已清理废弃。改 pin 后需用 `gh workflow run build-all.yml`（需自己 fork/权限，手动）或本地按 PKGBUILD 构建并发布；遵循“攒 commit 不自动发 release，发 release 时带 changelog 触发 GitHub-hosted Action（`build-all.yml`/`loom10-build.yml`/`build-local.yml`）”。普通 push 不应触发 kernel/desktop release 构建。
+- 桌面栈通过 `[dux-aarch64]` / `[dux-x86_64]` 的签名 `latest` 快照分发：生产仓 `desktop-env-forks/build-all.yml` 与 `dux-gallery/release.yml` 的 Release 必须先固定到 `dux-kidult226-pacman/snapshot-sources.json` 的 tag，再手动触发 `publish-snapshot.yml` 才会更新 `latest`；普通 push 和单独生产构建不会自动回流到 pacman 源。旧 `[y900]` 的 `releases/latest/download` 渠道已退役；历史快照与旧无 pacman 仓库 rootfs Release 不覆盖、不重打 tag。完整发布规则见 `dux-pacman-release-pipeline` 流程及 [pacman/README.md](pacman/README.md)。
 - 内核/面板/触控/音频/相机等硬件专属代码不进桌面包；只通过 linux 内核、DTB、
   板端 rootfs 与固件生效。
 

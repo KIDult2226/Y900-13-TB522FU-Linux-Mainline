@@ -1,88 +1,107 @@
 # Y900 pacman 分发与更新渠道
 
+> **双仓库已上线并启用强制签名**：通用软件与桌面包位于 `KIDult2226/dux-kidult226-pacman`（`dux-aarch64` / `dux-x86_64`），Y900 专用软件位于 `KIDult2226/y900-pacman`（`y900-device`）。新完整 rootfs / 基础 rootfs 已预置这两个签名源并在首启建立公钥信任；已安装系统按**中英双语**指南 [pacman/MIGRATION.md](pacman/MIGRATION.md) 使用 `dux-repo-migrate.py` 迁移。设计与包候选表见 [pacman/README.md](pacman/README.md)，签名与密钥见 [pacman/SIGNING.md](pacman/SIGNING.md)。
 
-> **双仓库已上线**：通用软件与桌面包位于 `KIDult2226/dux-kidult226-pacman`（`dux-aarch64` / `dux-x86_64`），Y900 专用软件位于 `KIDult2226/y900-pacman`（`y900-device`）。两个源已发布签名 `latest` 快照。已安装系统迁移请按**中英双语**指南 [pacman/MIGRATION.md](pacman/MIGRATION.md) 使用 `dux-repo-migrate.py`；旧 `[y900]` / `[y900-local]` 在迁移前继续有效。设计与包候选表见 [pacman/README.md](pacman/README.md)。
-
-[返回 Hub](../README.md) · [打包标准](PACKAGING-STANDARD.md) · [打包矩阵](PACKAGING-MATRIX.md)
+[返回 Hub](../README.md) · [完整 rootfs](FULL-ROOTFS.md) · [打包标准](PACKAGING-STANDARD.md) · [打包矩阵](PACKAGING-MATRIX.md)
 
 > **Y900 绝不编译**：平板只安装二进制 pacman 源包或预编译 `.pkg.tar.*`，不跑 `makepkg`、`yay` 源码构建或内核编译。编译首选 GitHub-hosted Actions，次选维护者工作站。
 
-公开安装只需要 `[y900]` 桌面源与 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases/latest) 公开 release（见 [REPRODUCE.md 2.9.0](REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）；私有 `[y900-local]` 只作开发机可选缓存源：
+## 新安装与旧系统
+
+- **新安装**：直接使用 [完整 rootfs](FULL-ROOTFS.md)（`y900-rootfs-20270102` 起）或重建后的基础 rootfs（`rootfs-base-20270102-pacman`）。首次启动会初始化每机 keyring、导入并本地签名两把仓库公钥；联网后直接执行 `sudo pacman -Sy` / `sudo pacman -Syu`，无需再迁移旧源。
+- **已安装系统**：按 [pacman/MIGRATION.md](pacman/MIGRATION.md) 下载 `dux-repo-migrate.py`、核对公钥指纹、执行 `plan` → `apply` → `verify`，再单独执行 `pacman -Syu`。迁移只切源，不自动升级软件包。
+- 旧 `[y900]`（`Optional TrustAll`）已被签名双源替代；旧的无 pacman 仓库 rootfs Release 在新 rootfs 验证通过后会移除。
+
+## 源与包
 
 | 源 | 仓库 / 构建方式 | 内容 | 配置 |
 |---|---|---|---|
-| `[y900]` | [`desktop-env-forks`](https://github.com/KIDult2226/desktop-env-forks) `build-all.yml` 发布的双架构 Release | 7 个桌面栈包：`niri-dux-touch`、`dux-shell-touch`、`dux-files-touch`、`dux-qt-runtime-git`、`quickshell-git`、`dux-plugin-zones`、`dux-plugin-virtualkeyboard` | `Server = .../releases/latest/download`，`y900.db` 索引 |
-| `[y900-local]`（可选 staging） | 私有 `y900-local-pkgs` `build-local.yml` 构建的预编译 release，经 `sync_release_repo.py` 同步到平板 | 开发阶段应用、闭源第三方 repack（WPS/ToDesk 等）和硬件包预发布 | `Server = file:///srv/y900-local-repo` |
+| `[dux-aarch64]` / `[dux-x86_64]` | [`dux-kidult226-pacman`](https://github.com/KIDult2226/dux-kidult226-pacman) `publish-snapshot.yml` 签名快照 | 双架构 8 个通用包：`dux-files-touch`、`dux-gallery`、`dux-plugin-virtualkeyboard`、`dux-plugin-zones`、`dux-qt-runtime-git`、`dux-shell-touch`、`niri-dux-touch`、`quickshell-git` | `SigLevel = PackageRequired DatabaseRequired TrustedOnly`，`releases/latest/download` |
+| `[y900-device]` | [`y900-pacman`](https://github.com/KIDult2226/y900-pacman) 签名快照 | 18 个 Y900 设备包：`braun`、`denial-app-camera`、`dux-camera`、`dux-lenovo-extras`、`gaze-y900`、`gaze-y900-camera-gui`、`power-profiles-daemon`、`scx-scheds-y900`、`tb522fu-camera-isp`、`tb522fu-desktop-policy`、`v4l2loopback-y900`、`wowtype-npu`、`y900-audio-firmware`、`y900-dolby-dap`、`y900-fd-3a`、`y900-ipe-3a`、`y900-plymouth-theme`、`y900-porting-services` | `SigLevel = PackageRequired DatabaseRequired TrustedOnly`，`releases/latest/download` |
+| `[y900-local]`（可选 staging） | 私有 [`y900-local-pkgs`](https://github.com/KIDult2226/y900-local-pkgs) `build-local.yml` 预编译 release | 开发/参考机 staging；公开机器不需要 | `Server = file:///srv/y900-local-repo`，`Optional TrustAll` 仅限本地私有 staging |
 
 ## 板端 `/etc/pacman.conf`
 
-```ini
-[y900]
-SigLevel = Optional TrustAll
-Server = https://github.com/KIDult2226/desktop-env-forks/releases/latest/download
+新 rootfs 由构建流程写入下面管理块，放在官方仓库之前（设备包优先）：
 
+```ini
+# BEGIN dux-repo-migrate
+[dux-aarch64]
+SigLevel = PackageRequired DatabaseRequired TrustedOnly
+Include = /etc/pacman.d/dux-aarch64.mirrors
+
+[y900-device]
+SigLevel = PackageRequired DatabaseRequired TrustedOnly
+Include = /etc/pacman.d/y900-device.mirrors
+# END dux-repo-migrate
+```
+
+镜像文件由构建/迁移工具写入：
+
+```ini
+# /etc/pacman.d/dux-aarch64.mirrors
+# Managed by dux-repo-migrate
+Server = https://github.com/KIDult2226/dux-kidult226-pacman/releases/latest/download
+```
+
+```ini
+# /etc/pacman.d/y900-device.mirrors
+# Managed by dux-repo-migrate
+Server = https://github.com/KIDult2226/y900-pacman/releases/latest/download
+```
+
+板端 `[y900-local]` 仅在已有 `/srv/y900-local-repo` 的开发/参考机上可选保留：
+
+```ini
 [y900-local]
 SigLevel = Optional TrustAll
 Server = file:///srv/y900-local-repo
 ```
 
-> `y900-porting-services` 等包更新到含旁路/充电后端的新版本后，把 `y900-porting-services` 的 `.pkg.tar.zst` 由 `sync_release_repo.py` 放入 `/srv/y900-local-repo` 再 `pacman -S` 安装即可。
+## 公钥与首次信任
 
-## 安装与更新（全部只装预编译包）
+两把公钥已随通用仓库最新快照发布，并在主仓库 [`docs/pacman/keys/`](pacman/keys/) 保存副本：
+
+| 仓库 | 公钥文件 | 主密钥指纹（手动核对） |
+|---|---|---|
+| `dux-kidult226-pacman` | `dux-kidult226-pacman.asc` | `9EF89E1A74CF61579F5C2D1A8A1D43BE97D62A27` |
+| `y900-pacman` | `y900-pacman.asc` | `FA4AD3B58D3840EC887B830A17631ED838728863` |
+
+新 rootfs 在首启自动执行 `pacman-key --add` 与 `pacman-key --lsign-key`；旧系统按 [MIGRATION.md](pacman/MIGRATION.md) 核对指纹后手动信任。禁止用 `SigLevel = Never` 或 `Optional TrustAll` 作为新仓库的绕过方案。
+
+## 安装与更新（只装预编译包）
 
 ```bash
 sudo pacman -Sy
+# 桌面栈 / 通用包
 sudo pacman -S --needed niri-dux-touch dux-shell-touch dux-files-touch \
-  dux-qt-runtime-git quickshell-git dux-plugin-zones dux-plugin-virtualkeyboard
-
-# 本地包按需（[y900-local] 已有预编译包时）
-sudo pacman -S --needed kitty niri-screenshare wemeet-bin gnome-clocks \
-  dux-gallery dux-camera mark-shot-dux dux-plugin-transfer-shelf \
-  dux-handwriting dux-imefocus y900-porting-services \
-  cmb-firmbank denial-wine denial-fex-wine wps-office-cn todesk-bin
-
+  dux-qt-runtime-git quickshell-git dux-plugin-zones dux-plugin-virtualkeyboard dux-gallery
+# Y900 设备包（按需）
+sudo pacman -S --needed y900-porting-services y900-audio-firmware y900-dolby-dap \
+  dux-camera y900-plymouth-theme
 pacman -Qu                    # 查看待更新
-# GUI：CachyOS Package Installer → Updates → Update all
+sudo pacman -Syu              # 确认事务后完整升级
 ```
 
-不在 `[y900]`/`[y900-local]` 里的包：
-- 官方 ALARM 仓库包直接用 `sudo pacman -S <pkg>`（仓库提供预编译 aarch64 包）。
-- AUR 源码包**不要在 Y900 上用 `yay`/`makepkg` 编译**；在 GitHub-hosted Action 或本机工作站编成 `.pkg.tar.zst` 后传到平板 `sudo pacman -U`（或登记到 `y900-local-pkgs` 走 release 流程）。AUR `-bin` 包也要先核对有 aarch64 预编译二进制再装。
+- 官方 ALARM 仓库包可用 `sudo pacman -S <pkg>`。
+- AUR 源码包**不要在 Y900 上用 `yay`/`makepkg` 编译**；在 GitHub-hosted Action 或工作站编成 `.pkg.tar.zst` 后传到平板 `sudo pacman -U`，或经公开设备支持 release 分发。
+- 当前旧系统仍可直接安装历史 `y900-device-support-*` release 中的预编译包作为回退；推荐先迁移到 `[y900-device]` 后由 pacman 管理。
 
-## `[y900-local]` GitHub-hosted 构建 → 板端同步流水线
+## `[y900-local]` 与维护者发布
 
-仓库：`KIDult2226/y900-local-pkgs`（正式 release 为累积式：继承上一稳定 release 中未重建的包；板端只需同步 `releases/latest`），workflow `.github/workflows/build-local.yml`（`runs-on: ubuntu-24.04-arm`（GitHub-hosted 原生 arm64），**无定时 schedule**）。
-
-- 触发：`workflow_dispatch`，输入 `package`（`auto` 或包名）、`release_tag`（非空才发布 release）、`changelog`（写入 release notes）、`rebuild`、`allow_manual`、`update_upstream`（需要刷新上游配方元数据时才设 `true`）。
-- 构建：GPG 校验 ALARM aarch64 rootfs 容器内原生 arm64 `makepkg`（GitHub-hosted `ubuntu-24.04-arm`，无 QEMU）（`scripts/build_container.sh` → `scripts/build_local.py`），缺源时从私有 prerelease `build-inputs` 拉取工作站打包的源码/模型输入；runner 上 `repo-add` 生成 `y900-local.db.tar.gz` 与 `SHA256SUMS`。
-- 板端接收（零编译）：
-  ```sh
-  # 板端（有 token 时直接下载；脚本在 release 资产或 build-inputs release 中）
-  sudo --preserve-env=GH_TOKEN python3 ./sync_release_repo.py --tag y900-local-YYYYMMDD
-  # 或本机 gh release download 后 scp 到板端：sudo python3 ./sync_release_repo.py --from-dir ./rel
-  ```
-  `sync_release_repo.py` 校验 `SHA256SUMS`，放入新预编译包、清理同包旧版本（保留 release 之外的 manual 包如 `cmb-firmbank`）并 `repo-add` 索引预编译包（仅建库，不编译），更新 `y900-local.db.tar.gz` 后由 `y900-local-sync.path` 自动 `pacman -Sy` 刷新 `[y900-local]`。
-
-```bash
-gh workflow run build-local.yml -R KIDult2226/y900-local-pkgs \
-  -f package=kitty -f rebuild=true -f release_tag=y900-local-<date> -f changelog="- kitty 更新"
-
-# 板端核查
-systemctl is-active y900-local-sync.path
-journalctl -u y900-local-sync.service -n 20 --no-pager -o cat
-pacman -Sl y900-local
-pacman -Qu
-```
-
-## 桌面栈 `[y900]` 发布（`desktop-env-forks`）
-
-`stacks/desktop.json` 是 pin 源。`build-all.yml` 为 GitHub-hosted 手动 `workflow_dispatch`（`ubuntu-24.04` / `ubuntu-24.04-arm`），输入 `stack`/`arch`/`project`/`release_tag`/`changelog`；传非空 `release_tag` 时生成 `y900.db` 并发布包含双架构包、`stack.json`、`SHA256SUMS` 和 changelog 的 GitHub Release。每次 release 包含 `stacks/desktop.json` 当前 pin 对应的 7 个双架构包（具体版本以 release 资产与 `stack.json` 为准，不写死）；旧 dated release 与旧 `arch-kit` 已清理。板端 `[y900]` 用 `releases/latest/download` 自动跟随最新 release，无需在板端编译。
+`[y900-local]` 仅作开发/参考机 staging：`y900-local-pkgs` 的 `build-local.yml` 在 GitHub-hosted 原生 arm64 构建，`sync_release_repo.py` 校验 `SHA256SUMS` 后同步到 `/srv/y900-local-repo` 并 `repo-add` 建索引（只建库不编译）。公开设备不需要它；公开桌面/设备包由 `publish-snapshot.yml` 聚合生产仓 Release 并签名发布到两个正式 pacman 仓库。快照流程固定 `snapshot-sources.json` 的来源 tag，生产仓构建不会自动进入 `latest`，必须更新清单并手动触发 `publish-snapshot.yml`。
 
 ## 板端残留 runner 清理
 
-GitHub 上 Y900 的 self-hosted runner 注册已全部删除。平板联网后执行一次：
+GitHub 上 Y900 的 self-hosted runner 注册已全部删除。平板联网后执行一次（从 `build-inputs` release 或仓库 checkout 获取 `remove-y900-runner.sh`）：
 
 ```sh
-# 从 build-inputs release 或仓库 checkout 获取 remove-y900-runner.sh
 sudo bash remove-y900-runner.sh
 ```
+
+## English summary
+
+- **Two signed repositories are live**: `KIDult2226/dux-kidult226-pacman` (`dux-aarch64`, `dux-x86_64`) for the eight universal/Dux packages and `KIDult2226/y900-pacman` (`y900-device`) for 18 Y900 device packages. Both use `SigLevel = PackageRequired DatabaseRequired TrustedOnly`; legacy `[y900]` (`Optional TrustAll`) is retired.
+- **Fresh installs** use the new full rootfs (`y900-rootfs-20270102` and later) or rebuilt base rootfs (`rootfs-base-20270102-pacman`), which preconfigure both repositories and trust their public keys on first boot. Run `sudo pacman -Sy` / `sudo pacman -Syu` after network setup.
+- **Existing systems** migrate with the bilingual guide [pacman/MIGRATION.md](pacman/MIGRATION.md) and `dux-repo-migrate.py` (`plan` → trust keys → `apply` → `verify` → `pacman -Syu`). Obsolete rootfs Releases without pacman repositories are removed once the replacements are verified.
+- Never compile on the Y900 tablet; install prebuilt packages only. Keep `[y900-local]` for private developer staging only; public machines do not configure it.
