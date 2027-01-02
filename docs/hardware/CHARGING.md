@@ -14,10 +14,10 @@ Y900 / TB522FU and the boundary between firmware, kernel and userspace.
 - Stock firmware remains authoritative for charger FV/ITERM, charge-control
   thresholds, JEITA and the full-charge/recharge policy.
 
-## 2. Kernel default (mainline `y900/loom10`)
+## 2. Kernel default (`KIDult2226/linux` `main`)
 
 The complete stock Lenovo charging property surface is merged into the
-mainline `y900/loom10` branch (`drivers/power/supply/qcom_battmgr.c`):
+`KIDult2226/linux` `main` branch (`drivers/power/supply/qcom_battmgr.c`):
 
 - `lenovo_usb_identity` (RO): raw `adapter7` / `real11` identities for
   diagnostics; raw adapter values are normalised in the

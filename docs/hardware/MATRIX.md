@@ -30,7 +30,7 @@
 | D2 | 30/60/90/120/144 Hz 多档刷新率 | 在机 | 🟡 | 等待 | NT36536 新模块实测 30/60/89.919/120/143.928 Hz，各两窗无双路欠载，日常 120 Hz。 | 五档补触摸四角、坏帧及高刷长稳和冷启。 | R/cp91/touch/modes.log |
 | D3 | 双背光亮度控制 | 在机 | ✅ | — | 两路绑定、4095 级、历史亮度保存与恢复。 | 自动亮度见 SN1；面板或背光驱动升级重验。 | R/receipts/installed-board.log |
 | D4 | NT36536 手指触摸 | 在机 | ✅ | — | 实机 `int_trigger_type=2`（下降沿），日常响应正常。 | 风暴恢复见 PM4；高刷长稳见 D2。 | E/touch-wdt/source-audit.txt |
-| D5 | NVT 手写笔 | 在机 | 🟡 | P1 | `sm8750-lenovo-y900-acm.dts` 与 `nt36536.c` 已原生化分辨率（`183×275 mm`，约 140 units/mm，`ABS_TILT_X/Y=57`）；CPS8601/OCH1909 充电与 UPower `tb522fu_stylus` 已合入 `y900/loom10`（旧 hwdb 已废弃）。 | 新镜像上板复验压力/倾斜/侧键、吸附充电与 UPower 上下线。 | CP368; `4a16c234f` |
+| D5 | NVT 手写笔 | 在机 | 🟡 | P1 | `sm8750-lenovo-y900-acm.dts` 与 `nt36536.c` 已原生化分辨率（`183×275 mm`，约 140 units/mm，`ABS_TILT_X/Y=57`）；CPS8601/OCH1909 充电与 UPower `tb522fu_stylus` 已合入 `KIDult2226/linux` `main`（旧 hwdb 已废弃）。 | 新镜像上板复验压力/倾斜/侧键、吸附充电与 UPower 上下线。 | CP368; `4a16c234f` |
 | D6 | HDR10：应用至面板 | 在机 | 🟡 | P1 | EDID 10 bpc、PQ、BT.2020；mpv/Firefox/dux-gallery 有 KMS PQ 信号（1207/604 为声明值，非测光）。 | 核实 REGDMA/DSPP 实载与面板输出（测光不阻塞日常 HDR 播放）。 | CP39 |
 | D7 | 逐机出厂色彩 | 在机 | 🟡 | P2 | 三份逐机表已解出；niri 全桌面 SDR 3D LUT + Dux 下拉及四档 profile 实机切换通过（AR30→AB30 10-bit 修正）。 | 区分 SDR 逐机表与 HDR QDCM，避免 mpv/桌面双重套用。 | CP268 |
 | I1 | 磁吸键盘 UART | 在机 | ✅ | — | 有键码、触摸及持续心跳。 | 自动弹屏与插拔见 UX3。 | E/cover-installed.log |
@@ -69,7 +69,7 @@
 | S3 | USB 外设模式与调试 | 在机 | ✅ | — | UDC configured、high-speed，ACM 传输有回执。 | 改 Type-C 前保留独立回程。 | CP187 |
 | S4 | USB Host/OTG | 在机 | ✅ | — | 修复 `qcom,select-utmi-as-pipe-clk` 与 QMP 冷启动竞态后，冷启即枚举 USB3 Hub（5000M）与 1TB 外置盘（5000M）；`CONFIG_HIDRAW=y` 下 `/dev/hidraw0` 识别 Watchdata UKey。 | 后续顺带补普通 USB HID 键鼠与热插拔回退回归（非阻塞）。 | CP322; CP346 |
 | S5 | USB-C DP 外屏 | 在机 | ✅ | — | `DP-1` 8.1 Gbps×2 lanes 3840×2160@60 与内置 DSI 120 Hz 同亮，热插拔同 boot 恢复无复位，逐 CRTC 色彩与 `DP-*` GPU gamma shader（`niri 758ee1bb`）均已实测。 | 后续按需补 HDMI 音频与长稳（非阻塞）。 | CP311; CP317; CP322 |
-| S6 | 无线充电（磁吸手写笔） | 在机 | 🟡 | P1 | DTS 声明 CPS8601 `charger@41` 与 `CONFIG_CHARGER_TB522FU_PEN=m`，已合入 `y900/loom10`；尚无实笔满电截止复验。 | 新镜像上板复验吸附充电、满电 3 s/低电流截止与 24 h 复检。 | CP368; `e2539e91c` |
+| S6 | 无线充电（磁吸手写笔） | 在机 | 🟡 | P1 | DTS 声明 CPS8601 `charger@41` 与 `CONFIG_CHARGER_TB522FU_PEN=m`，已合入 `KIDult2226/linux` `main`；尚无实笔满电截止复验。 | 新镜像上板复验吸附充电、满电 3 s/低电流截止与 24 h 复检。 | CP368; `e2539e91c` |
 | S7 | 电量、充放电方向与有线充电 | 在机 | 🟡 | P1 | 基础有线充放电与 UPower 正常；`battmgr -110` 根因（`&i2c5`/SE5）已由 `#178` 修复；`y900-porting-services 1.0.0-26` 已含 `usb_input_limit()`、重协商 hold 存活与按实测供/电池反馈判断的旁路，配合 Dux 充电上限（50–100%，5 点回差）；`flash/arch/overlay/etc/modules-load.d/tb522fu.conf` 已把 `i2c_qcom_geni`/`wcd939x_usbss`/`pmic_glink*`/`ucsi_glink`/`qcom_battmgr` 移至 `qcom_q6v5_pas` 前（`ISSUE-2` 缓解）；ADSP 满电 PPS 循环重协商根因仍未闭合。 | 补 `1.0.0-26` 非 PD/5 V 与物理拔线、`PD_PPS` 实插回归；内核侧继续跟进 `ISSUE-2` 竞态与 ADSP 满电 PPS 重协商策略（[CHARGING.md](CHARGING.md)）。 | CP187; CP459; CP478; CP626; CP660; CP662; CP674 |
 | S8 | 断电后硬件 RTC | 在机 | ✅ | — | PMK8550 SDAM `rtc-offset@60` nvmem offset + `RTC_HCTOSYS/SYSTOHC=rtc0`；`hwclock --systohc` 与跨重启硬件持久读回一致（非 NTP）。 | 变更 RTC DT/驱动后复验。 | CP319 |
 | S9 | 温度监测与降频 | 在机 | ✅ | — | 54 个热区；`#190`（`最新内核 release`）接入 16 个单核 80/85 °C `power_allocator` hard cap 与 GPU EM，满载热控正常（旧 102–105 °C 消除）。 | 保留热保护；长烤对比见 PF3。 | CP653 |

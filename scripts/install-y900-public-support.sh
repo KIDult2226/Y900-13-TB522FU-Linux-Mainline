@@ -91,6 +91,14 @@ for p in "$assets_dir"/*.pkg.tar.zst; do
   fi
   pkgs+=("$p")
 done
+xz_pkgs=("$assets_dir"/*.pkg.tar.xz)
+if ((${#xz_pkgs[@]})); then
+  echo "== note: ${#xz_pkgs[@]} optional .pkg.tar.xz package(s) are not auto-installed =="
+  for xp in "${xz_pkgs[@]}"; do
+    echo "  optional: $(basename "$xp")"
+  done
+  echo "  install explicitly with: sudo pacman -U --needed <file.pkg.tar.xz>"
+fi
 if ((${#pkgs[@]})); then
   echo "== install ${#pkgs[@]} prebuilt pacman package(s) =="
   if (( dry_run )); then
@@ -136,7 +144,7 @@ Done. Next (as the desktop user, not root):
   systemctl --user daemon-reload
   systemctl --user enable --now tb522fu-ambient.service  # after graphical login
 Notes:
-  - Packages covered by 最新设备支持 release include hardware/camera/audio/power
+  - Packages covered by y900-device-support-* releases include hardware/camera/audio/power
     services, scx-scheds-y900, y900-plymouth-theme, droidloom-gui, droidloom-superdrag,
     droidloom-y900-{icon-overlay,inputflinger,notification-sound}, dux-handwriting,
     gaze-y900, gaze-y900-camera-gui, tb522fu-camera-isp, and dux-greeter-git.

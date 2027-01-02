@@ -361,7 +361,8 @@ def promote(args) -> None:
             raise DistError("draft changed since the supplied verification report")
     release = find_release(args.repo, args.tag, draft=True)
     subprocess.run(["gh", "api", f"repos/{args.repo}/releases/{release['id']}",
-                    "-X", "PATCH", "-f", "draft=false", "-f", "prerelease=false"], check=True)
+                    "-X", "PATCH", "-f", "draft=false", "-f", "prerelease=false",
+                    "-f", "make_latest=true"], check=True)
 
 
 def main() -> None:

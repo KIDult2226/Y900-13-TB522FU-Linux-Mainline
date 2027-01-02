@@ -13,7 +13,7 @@
 - **现象**：`wlp1s0`（`ath12k` / WCN7850 PEACH）在 2 小时 22 分钟 `s2idle` 唤醒后报 `mhi0 ... SYS ERROR` / `RAMDUMP`、`failed to set mhi state: RESUME(7)`、`failed to wakeup from wow: -108`，NetworkManager 重试后放弃，只能重启。之后每次挂起恢复还会多等约 20 秒（`ATH12K_RESET_TIMEOUT_HZ`）。
 - **根因**：休眠时若 `wiphy.wowlan_config` 非空，`ath12k` 走 `ath12k_wow_op_suspend` 保留 WoW；该卡在 SM8750 上无法靠 WoWLAN 魔术包唤醒，长时间休眠后固件 RAMDUMP。恢复失败时 `ath12k_core_restart()` 没调 `complete(&ab->restart_completed)`，下一次 `resume` 在 `ath12k_hif_power_up()` 失败后仍会等满 20 秒。
 - **修复与规避**：
-  - 内核 `KIDult2226/linux` `y900/loom10` 提交 `ffd85b64a`：新增 `ath12k.wowlan_enable` 参数（设为 `0` 时拒绝 WoWLAN 并回退普通挂起），并在 power-up/recovery 失败时立即 complete `restart_completed`。
+  - 内核 `KIDult2226/linux` `main` 提交 `ffd85b64a`：新增 `ath12k.wowlan_enable` 参数（设为 `0` 时拒绝 WoWLAN 并回退普通挂起），并在 power-up/recovery 失败时立即 complete `restart_completed`。
   - `y900-porting-services` 和内核 release 的 userspace tar 都包含 `/etc/modprobe.d/90-y900-ath12k.conf`（`options ath12k wowlan_enable=0`）与 `/usr/lib/systemd/system-sleep/00-y900-ath12k-wowlan-disable`（挂起前清空运行时 WoWLAN 配置的兜底钩子）。
   - 日常保持 WoWLAN 关闭；临时试验可写 `/sys/module/ath12k/parameters/wowlan_enable=1` 并重载模块。
 - **验收命令**：

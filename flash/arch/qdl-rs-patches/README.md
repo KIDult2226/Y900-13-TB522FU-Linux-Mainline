@@ -33,20 +33,32 @@ It separately reads back exactly the written number of sectors with
 
 ## Build
 
-Use a disposable source copy at the pinned commit. The build script never
-fetches or changes system-installed software:
+Prerequisites on the Linux workstation:
+
+- `git`, Rust/Cargo toolchain with `rustfmt` and `clippy` (`rustup component add rustfmt clippy`), `pkg-config`, and `libudev` development headers (e.g. `systemd-libs` on Arch, `libudev-dev` on Debian/Ubuntu).
+
+Use a disposable source copy of upstream [`qualcomm/qdlrs`](https://github.com/qualcomm/qdlrs) pinned to the exact commit:
+
+```bash
+git clone https://github.com/qualcomm/qdlrs.git qdl-rs-work
+git -C qdl-rs-work checkout 6f9d0e2435dae819e631b041377ae75073fcb633
+TMPDIR=/tmp/y900-qdl-patch-tmp \
+CARGO_TARGET_DIR=/tmp/y900-qdl-patch-cargo \
+  bash flash/arch/build-qdl-rs-patched.sh --online ./qdl-rs-work
+```
+
+For reproducible offline builds when Cargo's locked dependencies are already cached locally (default mode omits network access):
 
 ```bash
 git clone --no-hardlinks /path/to/local/qdl-rs-source qdl-rs-work
 git -C qdl-rs-work checkout 6f9d0e2435dae819e631b041377ae75073fcb633
 TMPDIR=/tmp/y900-qdl-patch-tmp \
 CARGO_TARGET_DIR=/tmp/y900-qdl-patch-cargo \
-  flash/arch/build-qdl-rs-patched.sh /path/to/qdl-rs-work
+  bash flash/arch/build-qdl-rs-patched.sh ./qdl-rs-work
 ```
 
-The clone line above is only an example for an available local source. No
-network is needed if Cargo's locked dependencies are already cached. The
-result is `.../cargo-target/release/qdl-rs`; bundle that executable with
+The build script never changes system-installed software. The result is
+`.../cargo-target/release/qdl-rs`; bundle that executable with
 `flash/arch/flash-full.py`, the EDL loader, `root-image`, and `boot-image`.
 Do not bundle GPT snapshots: the installer reads and backs up the live GPT.
 

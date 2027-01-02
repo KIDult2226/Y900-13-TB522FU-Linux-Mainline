@@ -2,9 +2,9 @@
 
 [返回 Y900 线](OVERVIEW.md) · [硬件能力矩阵](MATRIX.md)
 
-SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已合入 `KIDult2226/linux` 分支 `y900/loom10`，配套用户态 3A/标定工具与三摄切换 smoke 位于公开仓库 [`packages/y900-fd-3a/`](../../packages/y900-fd-3a/README.md)（`0.1.11-1`，与公开 release [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) 一致）。Qualcomm IPE 常驻预览与全分辨率 still 前端位于 [`packages/y900-ipe-3a/`](../../packages/y900-ipe-3a/README.md)（`0.3.8-1`，安装后默认启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD；预编译包同样随该 release 分发）。
+SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已合入 `KIDult2226/linux` 默认分支 `main`（历史开发分支 `y900/loom10`），配套用户态 3A/标定工具与三摄切换 smoke 位于公开仓库 [`packages/y900-fd-3a/`](../../packages/y900-fd-3a/README.md)（`0.1.11-1`，与公开 release [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) 一致）。Qualcomm IPE 常驻预览与全分辨率 still 前端位于 [`packages/y900-ipe-3a/`](../../packages/y900-ipe-3a/README.md)（`0.3.8-1`，安装后默认启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD；预编译包同样随该 release 分发）。
 
-## 内核侧（`y900/loom10`）
+## 内核侧（`main`）
 
 - **`qcom-jenc`**：SM8750 硬件 JPEG M2M 编码器驱动（`CONFIG_VIDEO_QCOM_JENC=m`，`/dev/video0` `qcom-jpeg-enc`），独立于 IFE980 FD，不打开时无副作用。
 - **IFE980 FD 捕获路径**（`camss-vfe-gen4.c` / `camss-vfe-980-fd.c`）：VFE0/1/2 的 PIX 输出经 CSID IPP pad、动态 NV12 写主；前端支持 LSC502、ABF451、CC131、GLUT160、CST120（BT.601 full-range）。没有 ASF/GTM/LTM（属于 IPE），锐化需 provider/GPU 后处理或未来 IPE 路径。
@@ -12,7 +12,7 @@ SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已合入 `KIDult2226
 
 ### 实验开关与安全默认
 
-合并后的 `y900/loom10` 模块参数默认值仍为 `ife980_fd=0` / `y900_bggr=0`，保持单独装内核时与 Braun RDI 兼容；`y900-fd-3a 0.1.2-1` 包会安装 `/etc/modprobe.d/90-y900-camera-fd.conf` 和 `/etc/systemd/system/y900-camera-broker.service.d/10-fd.conf`，重启后把 IFE980 FD 设为 broker 默认后端。模块参数仍可用 `ife980_fd=0` / `y900_bggr=0` 覆盖调试。
+合并后的 `main` 模块参数默认值仍为 `ife980_fd=0` / `y900_bggr=0`，保持单独装内核时与 Braun RDI 兼容；`y900-fd-3a 0.1.2-1` 包会安装 `/etc/modprobe.d/90-y900-camera-fd.conf` 和 `/etc/systemd/system/y900-camera-broker.service.d/10-fd.conf`，重启后把 IFE980 FD 设为 broker 默认后端。模块参数仍可用 `ife980_fd=0` / `y900_bggr=0` 覆盖调试。
 
 | 模块参数 | 内核默认 | FD 后端启用值 |
 |---|---|---|

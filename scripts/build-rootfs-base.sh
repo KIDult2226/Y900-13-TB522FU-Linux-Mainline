@@ -177,6 +177,18 @@ chown 0:0 "$conf.y900-new"
 mv -Tf "$conf.y900-new" "$conf"
 rm -f "$block"
 
+# Ensure DisableSandbox is present under [options] because the Y900 loom10
+# kernel does not enable Landlock.
+if ! grep -qx 'DisableSandbox' "$conf"; then
+  awk '
+    /^\[options\]$/ && !added { print; print "DisableSandbox"; added=1; next }
+    { print }
+  ' "$conf" > "$conf.y900-sandbox"
+  chmod --reference="$conf" "$conf.y900-sandbox"
+  chown 0:0 "$conf.y900-sandbox"
+  mv -Tf "$conf.y900-sandbox" "$conf"
+fi
+
 [[ -f "$OVERLAY_DIR/usr/local/libexec/y900-pacman-repos-firstboot" ]] || {
   echo "missing base overlay firstboot helper" >&2
   exit 1
@@ -217,6 +229,7 @@ for req in \
   [[ -e "$req" || -L "$req" ]] || { echo "missing required path in rootfs: $req" >&2; exit 1; }
 done
 
+grep -qx 'DisableSandbox' "$ROOTFS/etc/pacman.conf" || { echo "missing DisableSandbox option in pacman.conf" >&2; exit 1; }
 grep -qx '\[dux-aarch64\]' "$ROOTFS/etc/pacman.conf" || { echo "missing dux-aarch64 section" >&2; exit 1; }
 grep -qx '\[y900-device\]' "$ROOTFS/etc/pacman.conf" || { echo "missing y900-device section" >&2; exit 1; }
 grep -qx 'SigLevel = PackageRequired DatabaseRequired TrustedOnly' "$ROOTFS/etc/pacman.conf" || { echo "missing TrustedOnly repo policy" >&2; exit 1; }

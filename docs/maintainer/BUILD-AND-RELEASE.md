@@ -15,18 +15,18 @@
 3. **Release notes 中英双语**：写明版本、资产清单、安装/回退命令、适用机型、许可/不担保声明与已知限制。
 4. **硬件资源公开优先**：驱动、服务、固件、runtime、udev/systemd 与内核 companion 不得只留在私有 `y900-local-pkgs`；教程只依赖公开源。
 5. **隐私与设备范围边界**：注明 `Lenovo Y900 13 / TB522FU / SM8750`；可包含经字节级审查的功能性工厂校准，严禁纳入序列号/MAC、运行期 state、人脸模板、密钥、令牌、聊天或位置数据。
-6. **流程纪律**：主机已验代码/配方/文档直接合入 `main`，未上板项标 `pending-board`；多个 ready 包攒批触发一次累积 release；未经用户明确授权不 `force-push`、不发布、不触发 CI。旧 `y900-tablet` runner 残留用 `remove-y900-runner.sh` 清理。
+6. **流程纪律**：主机已验代码/配方/文档直接合入 `main`，未上板项标 `pending-board`；多个 ready 包攒批触发一次累积 release；未经用户明确授权不 `force-push`、不发布、不触发 CI。旧 `y900-tablet` runner 残留用私有 `y900-local-pkgs` 中的 `scripts/remove-y900-runner.sh` 清理。
 7. **未归属遗留文件迁移**：遇到旧手工文件报 `exists in filesystem` 时禁用 `--overwrite '*'`，改用 release 自带 `safe_pacman_install.py`（仅对 `pacman -Qqo` 确认为无归属的普通文件追加精确 `--overwrite`）。
 
 ---
 
 ## 2. 内核与模块构建、发布与 root-id 契约
 
-内核源码位于 [`KIDult2226/linux`](https://github.com/KIDult2226/linux) 默认分支 `y900/loom10`，入口 `y900/build-kernel.sh`；`loom10-build.yml` 仅支持 `workflow_dispatch`：
+内核源码位于 [`KIDult2226/linux`](https://github.com/KIDult2226/linux) 默认分支 `main`，入口 `y900/build-kernel.sh`；`loom10-build.yml` 仅支持 `workflow_dispatch`：
 
 ```bash
 # 首选：GitHub-hosted Action 发布完整内核 release（默认 portable root-id，全 SKU 通用）
-gh workflow run loom10-build.yml -R KIDult2226/linux --ref y900/loom10 \
+gh workflow run loom10-build.yml -R KIDult2226/linux --ref main \
   -f release_tag=y900-loom10-$(date +%Y%m%d)-universal \
   -f changelog="- 内核更新说明"
 
@@ -94,7 +94,7 @@ python3 -m py_compile scripts/build_local.py scripts/update_upstream.py scripts/
 
 ## 4. 全部子仓库索引
 
-账号：[`KIDult2226`](https://github.com/KIDult2226)。默认分支绝大多数为 `main`，例外：`linux`（`y900/loom10`）、`kitty`/`gnome-clocks`/`dux-gallery`/`video-touch-enhancer-dux`（`master`）、`packageinstaller`（`develop`）。具体 HEAD 随提交滚动，发布前用 `gh` 实查。
+账号：[`KIDult2226`](https://github.com/KIDult2226)。默认分支绝大多数为 `main`，例外：`kitty`/`gnome-clocks`/`dux-gallery`/`video-touch-enhancer-dux`（`master`）、`packageinstaller`（`develop`）。具体 HEAD 随提交滚动，发布前用 `gh` 实查。
 
 **保留的 3 条外部 PR / Issue 引用分支（切勿静默删除）**：
 - `KIDult2226/canvas_danmaku:y900-60fps`（PR `bggRGjQaUbCoE/canvas_danmaku#21`）
@@ -102,7 +102,7 @@ python3 -m py_compile scripts/build_local.py scripts/update_upstream.py scripts/
 
 | 分类 | 仓库 | 作用 |
 |---|---|---|
-| **线 A · Y900** | [linux](https://github.com/KIDult2226/linux) (`y900/loom10`) | TB522FU 内核、DT/overlay、A8xx、NT36536、音频/相机/Wi-Fi/手写笔/NPU/IRIS/Gaze/AON |
+| **线 A · Y900** | [linux](https://github.com/KIDult2226/linux) (`main`) | TB522FU 内核、DT/overlay、A8xx、NT36536、音频/相机/Wi-Fi/手写笔/NPU/IRIS/Gaze/AON |
 | 线 A | [dux-lenovo-extras](https://github.com/KIDult2226/dux-lenovo-extras) | 键盘 RGB、灯环、手电筒、AON 注视、`power/` 策略 |
 | 线 A | [droidloom](https://github.com/KIDult2226/droidloom) | Android 容器通用补丁 + Y900 平板身份/分栏/superdrag/Monet/PSI/Mesa 修复 |
 | 线 A | [dux-camera](https://github.com/KIDult2226/dux-camera) | Dux 原生 Y900 相机与异步 broker |

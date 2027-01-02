@@ -26,7 +26,7 @@
 | 项目 | 入口与说明 |
 |---|---|
 | 完整 rootfs | [完整 rootfs Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=rootfs) — 32 GiB ext4、1,062 个精确包、完整内核/模块/固件/校准/DroidLoom/WowType；预置 `[dux-aarch64]` + `[y900-device]` 签名源与首启信任（旧无 pacman 仓库 rootfs 已移除） |
-| 内核（`y900/loom10`） | [`KIDult2226/linux` Releases](https://github.com/KIDult2226/linux/releases) — `7.4.0-rc7-tb522fu-loom10`（portable `boot_b`，兼容 8+128 / 12+256 / 16+512 全 SKU） |
+| 内核（`main`） | [`KIDult2226/linux` Releases](https://github.com/KIDult2226/linux/releases) — `7.4.0-rc7-tb522fu-loom10`（portable `boot_b`，兼容 8+128 / 12+256 / 16+512 全 SKU） |
 | 通用签名 pacman 源 | [`dux-kidult226-pacman` latest](https://github.com/KIDult2226/dux-kidult226-pacman/releases/latest) — `[dux-aarch64]` / `[dux-x86_64]`（8 个桌面/触控包 + 迁移工具 + 公钥 + `.sig`） |
 | Y900 设备签名 pacman 源 | [`y900-pacman` latest](https://github.com/KIDult2226/y900-pacman/releases/latest) — `[y900-device]`（18 个设备驱动/服务/扩展包 + `.sig`） |
 | 设备支持包（直装/回退） | [设备支持 Releases](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) — 含 23 个预编译包、固件/runtime 与 `install-y900-public-support.sh` |

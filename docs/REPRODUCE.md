@@ -16,7 +16,7 @@
 | 步 | 目的 | 做什么 | 判据 |
 |---|---|---|---|
 | 1 | 解锁并留回退底牌 | 9008 EDL 备份 LUN4/LUN0，UBL 解锁，恢复原厂 LUN4 GPT 与 `boot_a/boot_b` | `fastboot getvar unlocked` 为 `yes` |
-| 2 | 准备固件 | 从自己的设备/原厂包提取 vendor 固件，生成 firmware overlay | 108 个文件对上 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv)（其中 20 个 CDSP、ACF 与 bc25 topology 来自仓库） |
+| 2 | 准备固件 | 直接使用仓库内置 `bundled` 输入生成 firmware 与 runtime overlay（无需提取原厂 `vendor/` 或 root Android） | 108 个文件对上 [firmware-manifest.tsv](../flash/arch/firmware-manifest.tsv) |
 | 3 | 生成 rootfs（不编译） | `make-rootfs.sh` 拼装 Arch base + overlay + 固件；`boot_b` 直接下载 Release 的 universal 镜像 | ext4 标签 `arch`、`/etc/y900-arch-root` 含 board/root 标记 |
 | 4 | 写入并首启 | 从**本机 GPT** 解析 `boot_b` 与 `userdata` 的 LBA，9008 写入并回读核验 | 串口 `1d6b:0104`，`root/arch` 登录，`resize2fs` 扩满 |
 | 5 | 桌面与 Y900 配置 | 联网，使用已预置的签名 `[dux-aarch64]` + `[y900-device]` 源（旧系统先按 MIGRATION.md 迁移），装预编译桌面包/插件/模板；安装自适应 ZRAM 与内存策略 | `niri-session` + DMS 进入桌面；`niri validate` 通过；`df -h /` 显示实际 userdata 大小 |
@@ -71,7 +71,7 @@
 | `y900-arch-base-*.tar.gz`（推荐）或 `ArchLinuxARM-aarch64-latest.tar.gz` + `.sig` | 推荐用 [`.github/workflows/rootfs-base.yml`](../.github/workflows/rootfs-base.yml)（GitHub-hosted `ubuntu-24.04-arm`）基于官方 GPG 验签底包生成的预置联网底包（预装 `networkmanager`、`wpa_supplicant`、`iwd`、`wireless-regdb` 并启用 `NetworkManager.service`；自 `rootfs-base-20270102-pacman` 起已预置签名 `[dux-aarch64]`/`[y900-device]` 源、公钥与首启 keyring 服务，不含厂商固件与共享 `pacman-key`）；离线场景仍可用 [Arch Linux ARM 官方](https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz) + `archlinuxarm.gpg` 验签并按迁移指南补配置 | `~/Y900/private/build/y900-arch-base.tar.gz`（或 `ArchLinuxARM-aarch64-latest.tar.gz`） | workflow 已入库（`workflow_dispatch` 手动触发，未随仓库存大文件）；若换用其它发行版 rootfs，需自用本仓库源码编译用户态包，见 [§3 更换其它发行版 / 自选 Rootfs](#3-更换其它发行版--自选-rootfs) |
 | UBL 解锁包（`TB522_xbl_s_devprg_ns.melf`、`B_GPT_main4.bin`、`Unlock_8E_UEFI.img` 等） | 酷安 [74842401](https://www.coolapk.com/feed/74842401)（作者 `@啊对对对6`）；哈希见 `~/Y900/private/ubl-restore/README.md` | `~/Y900/TB522_UBL_酷安@啊对对对6/` | 否（第三方文件，按哈希核对） |
 | 原厂固件包 | ZUI 全量包 `TB522_ZUXOS_2.0.15.026_Tool.7z`（仅作恢复/参考，别拿它的 GPT 当 2.5.10.076）；设备实际运行 2.5.10.076 | `~/Y900/TB522_ZUXOS_2.0.15.026_Tool.7z` | 否（13 GB，超过 GitHub 限制） |
-| 内核 Image / 模块 / 脚本 / boot_b | [linux](https://github.com/KIDult2226/linux) 默认分支 `y900/loom10`（head 随提交更新）；最新合适 release 从 [Releases](https://github.com/KIDult2226/linux/releases) 按资产自动选择（选最新含 `Image`、`modules.tar.gz`、`sm8750-lenovo-y900-acm.dtb`、`boot_b-*.img`、`y900-*userspace-*.tar.gz` 与 `SHA256SUMS` 的非草稿 release；具体 tag/资产名会变） | 板端联网用 `flash/arch/board/self-update.sh` 直接拉取并选择（见 2.10），或维护者本机 `y900/build-kernel.sh` 编译后用 `flash/arch/board/publish-host-kernel-release.sh` 发布 | 板端安装/更新不需要编译；发版优先 GitHub-hosted `loom10-build.yml`，GitHub 无法编译时主机编译通过后直接发布完整 release |
+| 内核 Image / 模块 / 脚本 / boot_b | [linux](https://github.com/KIDult2226/linux) 默认分支 `main`（head 随提交更新）；最新合适 release 从 [Releases](https://github.com/KIDult2226/linux/releases) 按资产自动选择（选最新含 `Image`、`modules.tar.gz`、`sm8750-lenovo-y900-acm.dtb`、`boot_b-*.img`、`y900-*userspace-*.tar.gz` 与 `SHA256SUMS` 的非草稿 release；具体 tag/资产名会变） | 板端联网用 `flash/arch/board/self-update.sh` 直接拉取并选择（见 2.10），或维护者本机 `y900/build-kernel.sh` 编译后用 `flash/arch/board/publish-host-kernel-release.sh` 发布 | 板端安装/更新不需要编译；发版优先 GitHub-hosted `loom10-build.yml`，GitHub 无法编译时主机编译通过后直接发布完整 release |
 | 桌面栈与通用包 | 已发布在通用签名源 `[dux-aarch64]`（x86_64 为 `[dux-x86_64]`），来源固定于 `dux-kidult226-pacman` 的 `snapshot-sources.json` | 新 rootfs 首启后直接 `pacman -S`；旧系统按 [pacman/MIGRATION.md](pacman/MIGRATION.md) 迁移后安装 | 生产仓新构建后更新 `snapshot-sources.json` 并手动触发 `publish-snapshot.yml`；Y900 不编译 |
 | 刷机套件 | 本仓库 [`flash/arch/`](../flash/arch/)（overlay/manifest、`make-rootfs.sh`、`gpt-part-info.py`、`board/self-update.sh`）；portable `boot_b` 从 `KIDult2226/linux` 最新合适 release 取（脚本自动选择） | 克隆本仓库；或下载 release | 是；旧 `arch-kit-*` release 已清理废弃，不再使用 |
 | 配置模板 | 本仓库 [`configs/y900/`](../configs/y900/README.md)：niri/DMS/EasyEffects/ambient/system | 同上 | 是 |
@@ -105,7 +105,7 @@
 
 进入 9008：关机（长按电源 15 秒），按住音量加（部分机器音量加+减）再插 USB，主机出现 `05c6:9008`。`fastboot oem edl` / `reboot edl` 不支持。Windows 可用刷机匣/LTBox；下面为 Linux/WSL 的 `qdl-rs`。
 
-`LUN4` 放 boot 系列分区，`LUN0` 是主 LUN（`userdata` 在其中）。使用 `qdl-rs` 和 loader `TB522_xbl_s_devprg_ns.melf`，4096 字节扇区：
+`LUN4` 放 boot 系列分区，`LUN0` 是主 LUN（`userdata` 在其中）。使用 `qdl-rs`（从上游 [`qualcomm/qdlrs`](https://github.com/qualcomm/qdlrs) 构建或按 [FULL-ROOTFS.md 4.1](FULL-ROOTFS.md#41-qdl-rs-补丁与构建) 编译 patched 版本；以下 `Q=` 替换为你实际的可执行文件路径）和 loader `TB522_xbl_s_devprg_ns.melf`，4096 字节扇区：
 
 ```bash
 Q=/tmp/qdlrs/target/release/qdl-rs
@@ -160,7 +160,24 @@ UBL 包内文件哈希（参考机）：`TB522_xbl_s_devprg_ns.melf` `ba48ef98�
 **目的**：做出新内核能校验、能挂载的根文件系统。overlay 补首启配置（fstab、串口登录、模块自动加载含 `tb522fu_sd`、面板 `keep_panel_on=1`、UCM/音频拓扑）；固件 overlay 决定 GPU/音频/Wi-Fi/BT/触控能否加载；`/etc/y900-arch-root` 的 `board=lenovo-tb522fu` / `root=arch` 标记让 `y900/init` 拒绝把别的分区当根挂载。
 
 ```bash
-cd ~/Y900/repos/y900-porting
+# 0) 克隆本仓库，并免登录下载最新的预置签名源基础底包（当前为 rootfs-base-20270102-pacman）
+git clone https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline.git y900-porting
+cd y900-porting
+mkdir -p /tmp/y900-base
+REPO=KIDult2226/Y900-13-TB522FU-Linux-Mainline
+BASE_TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" | python3 -c '
+import json, sys
+rels = [r for r in json.load(sys.stdin)
+        if not r.get("draft") and not r.get("prerelease") and r.get("tag_name", "").startswith("rootfs-base-")]
+assert rels, "no stable rootfs-base-* release found"
+print(sorted(rels, key=lambda r: r["published_at"])[-1]["tag_name"])
+')
+BASE_URL="https://github.com/$REPO/releases/download/$BASE_TAG"
+curl -fL "$BASE_URL/SHA256SUMS" -o /tmp/y900-base/SHA256SUMS
+BASE_TAR=$(awk '/\.tar\.gz$/ {print $2; exit}' /tmp/y900-base/SHA256SUMS)
+curl -fL "$BASE_URL/$BASE_TAR" -o "/tmp/y900-base/$BASE_TAR"
+(cd /tmp/y900-base && sha256sum --ignore-missing -c SHA256SUMS)
+
 # 1) 固件 overlay（108 个目标；均由仓库的机型级 input /公开固件构成）
 ./flash/arch/make-firmware-overlay.sh bundled /tmp/y900-fw-overlay
 
@@ -169,12 +186,11 @@ cd ~/Y900/repos/y900-porting
 ./flash/arch/make-device-runtime-overlay.sh /tmp/y900-runtime-overlay
 
 # 3) Arch rootfs 镜像（默认 32GiB 便于先写入，首启后 resize2fs 扩满 userdata）
-# 推荐传入 .github/workflows/rootfs-base.yml 产出的 y900-arch-base-*.tar.gz；
-# 自 rootfs-base-20270102-pacman 起已预装 NetworkManager/wpa_supplicant/iwd/wireless-regdb、
+# 自 rootfs-base-20270102-pacman 起已预装 NetworkManager/wpa_supplicant/iwd/wireless-regdb/sudo、
 # 签名 [dux-aarch64]/[y900-device] 源与首启 keyring 信任服务。
 # 离线场景也可继续传入官方 ArchLinuxARM-aarch64-latest.tar.gz（首启需联网后按 MIGRATION.md 配置新源）。
 DEVICE_OVERLAY_DIR=/tmp/y900-runtime-overlay ./flash/arch/make-rootfs.sh \
-  ~/Y900/private/build/y900-arch-base.tar.gz \
+  "/tmp/y900-base/$BASE_TAR" \
   ./flash/arch/overlay /tmp/y900-fw-overlay /tmp/arch.img 32G
 ```
 
@@ -193,11 +209,24 @@ root=arch
 
 **目的**：把内核 `Image` 装进 bootloader 认识的 96 MiB `boot_b` 分区格式。Release 镜像已经内置 initramfs 和匹配的 `modules.tar.gz`，**不需要编译内核，也不需要自己打包**。
 
-**推荐（Release 直装/升级）**：从 [`KIDult2226/linux` Releases](https://github.com/KIDult2226/linux/releases) 选择最新且同时含下列资产的 Release（`cd y900-porting && sudo bash flash/arch/board/self-update.sh --plan` 会自动发现并打印实际 tag 与资产名）：
+**推荐（Release 直装/升级）**：从 [`KIDult2226/linux` Releases](https://github.com/KIDult2226/linux/releases) 选择最新且同时含下列资产的 Release（`cd y900-porting && bash flash/arch/board/self-update.sh --plan` 免登录即可自动发现并打印实际 tag 与资产名）：
 
 - `boot_b-*.img`（96 MiB，可直接写入 `boot_b`；具体文件名含 release tag）
 - `Image`、`modules.tar.gz`、`sm8750-lenovo-y900-acm.dtb`、`y900-*userspace-*.tar.gz`
 - `SHA256SUMS`
+
+在主机上免登录下载并校验 `/tmp/boot_b.img`：
+
+```bash
+PLAN=$(bash flash/arch/board/self-update.sh --plan)
+echo "$PLAN"
+KTAG=$(awk '/^release:/ {print $3}' <<<"$PLAN")
+BOOT_ASSET=$(awk '/^boot_b asset:/ {print $3}' <<<"$PLAN")
+KURL="https://github.com/KIDult2226/linux/releases/download/$KTAG"
+curl -fL "$KURL/SHA256SUMS" -o /tmp/kernel.SHA256SUMS
+curl -fL "$KURL/$BOOT_ASSET" -o /tmp/boot_b.img
+(cd /tmp && grep -E "  (\\./)?${BOOT_ASSET//./\\.}$" kernel.SHA256SUMS | sed "s#${BOOT_ASSET}#boot_b.img#" | sha256sum -c -)
+```
 
 验证后即可在 2.6 写入；`boot_b` 的 initramfs 使用 `portable` root-id，**8+128、12+256、16+512 等 SKU 与任意自建 rootfs 都可首启**（仍校验 `PARTNAME=userdata`、ext4 标签 `arch`、`/etc/y900-arch-root`、文件系统健康）。其它发行/自定义内核可用：
 
@@ -216,7 +245,7 @@ root=arch
 **目的**：把 `boot_b` 与 Arch 根镜像写进 UFS 正确位置。**不同容量 SKU 的 GPT 起点/大小可能不同**：不要复制示例数字；在 2.1 已 dump 本机 LUN0/LUN4 GPT，用 `gpt-part-info.py` 读取自己的 LBA：
 
 ```bash
-cd ~/Y900/repos/y900-porting
+cd y900-porting   # 2.4 已克隆的仓库目录
 python3 flash/arch/gpt-part-info.py ~/Y900/evidence/stock-20261213-110929/edl-backup/gpt-lun4/gpt.primary.bin boot_b
 python3 flash/arch/gpt-part-info.py ~/Y900/evidence/stock-20261213-110929/edl-backup/gpt-lun0/gpt.primary.bin userdata
 # 设置上面命令输出的变量（下面以 16+512 参考值举例，8+128/12+256 必须用自己输出）
@@ -280,6 +309,8 @@ df -hT /                                  # 应显示本机 userdata 大小：51
 ```bash
 nmcli device wifi list
 nmcli device wifi connect "<SSID>" password "<密码>"
+# 若使用的是 rootfs-base-20270102-pacman 且 pacman 报 Landlock/sandbox 错误，先在 /etc/pacman.conf 的 [options] 下加一行 DisableSandbox：
+grep -qx 'DisableSandbox' /etc/pacman.conf || sudo sed -i '/^\[options\]$/a DisableSandbox' /etc/pacman.conf
 pacman-conf --repo-list          # 应含 dux-aarch64、y900-device、官方源
 pacman-key --list-keys 9EF89E1A74CF61579F5C2D1A8A1D43BE97D62A27 FA4AD3B58D3840EC887B830A17631ED838728863
 sudo pacman -Sy
@@ -294,7 +325,7 @@ sudo pacman -Sy
 useradd -m -u 1001 -G wheel,video,render,input,audio -s /bin/bash y900
 # Gaze 密码会话当前按 UID 1001 绑定本地单用户；如 1001 已占用，跳过 Gaze 或改源码重建
 passwd y900
-# 需要 sudo 时编辑 visudo 给 wheel 组；串口仍可用 root 恢复
+# make-rootfs.sh 已预装 sudo 与 /etc/sudoers.d/10-y900-wheel（wheel 组需输密码提权）；串口仍可用 root 恢复
 ```
 
 新 rootfs 已由构建/首启流程写入下面的签名源管理块（位于 `[core]` 之前，设备包优先于官方同名包）；旧系统用 `dux-repo-migrate.py` 生成同样的块：
@@ -334,9 +365,11 @@ if [ -d /srv/y900-local-repo ] && grep -q '^\[y900-local\]' /etc/pacman.conf; th
     cmb-firmbank denial-wine denial-fex-wine wps-office-cn todesk-bin
 fi
 
-# 中文输入、音频/主题/系统服务、greetd 等（ALARM 官方仓库预编译 aarch64 包）
-sudo pacman -S --needed greetd fcitx5 fcitx5-chinese-addons fcitx5-rime librime fcitx5-gtk fcitx5-qt \
-  easyeffects python3-dbus python3-gobject
+# 中文输入、音频/主题/系统服务、greetd、git 等（ALARM 官方仓库预编译 aarch64 包）
+sudo pacman -S --needed git greetd fcitx5 fcitx5-chinese-addons fcitx5-rime librime fcitx5-gtk fcitx5-qt \
+  easyeffects python-dbus python-gobject
+# 在平板端克隆本仓库（供下方配置模板、系统单元与 self-update.sh 使用）
+[ -d ~/y900-porting ] || git clone https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline.git ~/y900-porting
 ```
 
 其余不在上述源中的包，在工作站或 GitHub-hosted Action 构建好 `.pkg.tar.zst` 后传到平板执行 `sudo pacman -U ./<pkg>-*.pkg.tar.zst`；平板只负责运行测试和抓日志。
@@ -380,7 +413,7 @@ git clone https://github.com/KIDult2226/dms-wifi-qr-scanner ~/.config/dms/plugin
 # 4b) powerUsagePlugin 的 Y900 旁路供电 overlay：先安装上游插件，再覆盖本仓库文件。
 #     需要 polkit（pkexec）与 inotify-tools（inotifywait）。
 mkdir -p ~/.config/dms/plugins/powerUsagePlugin
-cp -a ~/Y900/repos/y900-porting/configs/y900/dms/plugins/powerUsagePlugin/. \
+cp -a ~/y900-porting/configs/y900/dms/plugins/powerUsagePlugin/. \
   ~/.config/dms/plugins/powerUsagePlugin/
 sudo systemctl enable --now y900-bypass-bar.socket
 # 1.0.0-26：配合新版 Dux 的“电池 → 保护 → 充电上限”，默认 100%。
@@ -395,8 +428,8 @@ sudo systemctl enable --now y900-bypass-bar.socket
 # 复制前先备份现有 ~/.config/niri 和 ~/.config/dms
 cp -a ~/.config/niri ~/.config/niri.bak-$(date +%Y%m%d-%H%M%S) 2>/dev/null || true
 cp -a ~/.config/dms ~/.config/dms.bak-$(date +%Y%m%d-%H%M%S) 2>/dev/null || true
-cp -a ~/Y900/repos/y900-porting/configs/y900/niri/. ~/.config/niri/
-cp -a ~/Y900/repos/y900-porting/configs/y900/dms/. ~/.config/dms/
+cp -a ~/y900-porting/configs/y900/niri/. ~/.config/niri/
+cp -a ~/y900-porting/configs/y900/dms/. ~/.config/dms/
 sed -i "s#/home/USER#$HOME#g" ~/.config/niri/config.kdl ~/.config/niri/cfg/gestures.kdl
 chmod +x ~/.config/niri/scripts/*
 niri validate
@@ -406,8 +439,8 @@ niri validate
 [`configs/y900/README.md`](../configs/y900/README.md)：
 
 ```bash
-cd ~/Y900/repos/y900-porting
-# root: 板型文件 + 系统服务/udev（AON 模块与服务在 2.10 安装后 enable）
+cd ~/y900-porting
+# root: 板型文件（self-update.sh 与 install-y900-public-support.sh 的前置门禁）+ 系统服务/udev（AON 模块与服务在 2.10 安装后 enable）
 sudo install -Dm644 configs/y900/system/etc/tb522fu/board /etc/tb522fu/board
 sudo install -Dm644 configs/y900/system/etc/pacman.d/tb522fu.conf /etc/pacman.d/tb522fu.conf
 sudo install -Dm644 configs/y900/system/etc/y900-local-sync.conf /etc/y900-local-sync.conf
@@ -474,19 +507,29 @@ grep -A12 'NVTCapacitivePen' /proc/bus/input/devices 2>/dev/null || true
 
 #### 2.8.1 Dux greeter 登录页（greetd + dms-greeter）
 
-`greetd` 已在 2.8 的基础命令中安装；`dux-greeter` 包随公开 release `y900-device-support-*` 分发（2.9.0 的 `install-y900-public-support.sh` 会安装它）。下面在 2.9.0 下载 `~/y900-support` 后执行；也可先只下载 `dux-greeter-*.pkg.tar.zst` 完成本节：
+`greetd` 已在 2.8 的基础命令中安装；`dux-greeter-git` 包随公开 release `y900-device-support-*` 分发（2.9.0 的 `install-y900-public-support.sh` 会安装它）。下面在 2.9.0 下载 `~/y900-support` 后执行；也可先免登录只下载 `dux-greeter-git-*.pkg.tar.zst` 完成本节：
 
 ```bash
-# 如尚未执行 2.9.0，先取这个包；完整 2.9.0 会取全部资产
+# 如尚未执行 2.9.0，免登录按 y900-device-support-* 前缀选最新 tag 下载（不要使用裸 releases/latest，它现指向完整 rootfs）
 mkdir -p ~/y900-support && cd ~/y900-support
 REPO=KIDult2226/Y900-13-TB522FU-Linux-Mainline
-TAG=$(gh release view --repo "$REPO" --json tagName -q .tagName)  # 最新设备支持 release
-gh release download "$TAG" -R "$REPO" \
-  -p 'dux-greeter-*.pkg.tar.zst' -p 'SHA256SUMS' -D . --clobber
-sudo pacman -U --noconfirm --needed ./dux-greeter-*.pkg.tar.zst
+TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" | python3 -c '
+import json, sys
+rels = [r for r in json.load(sys.stdin)
+        if not r.get("draft") and not r.get("prerelease") and r.get("tag_name", "").startswith("y900-device-support-")]
+assert rels, "no y900-device-support-* release found"
+print(sorted(rels, key=lambda r: r["published_at"])[-1]["tag_name"])
+')
+BASE="https://github.com/$REPO/releases/download/$TAG"
+curl -fL "$BASE/SHA256SUMS" -o SHA256SUMS
+GREETER=$(awk '/dux-greeter-git-.*\.pkg\.tar\.zst$/ {print $2; exit}' SHA256SUMS)
+curl -fL "$BASE/$GREETER" -o "$GREETER"
+sha256sum --ignore-missing -c SHA256SUMS
+sudo pacman -U --noconfirm --needed "./$GREETER"
 sudo systemd-sysusers /usr/lib/sysusers.d/dms-greeter.conf
 sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/dms-greeter.conf
 
+cd ~/y900-porting
 sudo install -Dm644 configs/y900/system/etc/greetd/config.toml.example /etc/greetd/config.toml
 sudo install -Dm644 configs/y900/system/etc/greetd/niri/config.kdl /etc/greetd/niri/config.kdl
 sudo install -Dm644 configs/y900/system/etc/greetd/niri/dms.kdl /etc/greetd/niri/dms.kdl
@@ -496,7 +539,7 @@ sudo systemctl disable getty@tty1.service 2>/dev/null || true   # 避免 getty �
 sudo systemctl enable greetd.service
 ```
 
-模板 `config.toml.example` 引用 `/usr/bin/dms-greeter` 和 `/etc/greetd/niri/config.kdl`，`greeter` 用户由包内 `sysusers.d` 创建。确认 SSH/串口仍可登录后再重启验证登录页；若 `dms-greeter` 不在 PATH，核对 `pacman -Ql dux-greeter`。不需要 greeter 时可跳过本节，仍可从 tty 运行 `niri-session`。若使用 `tuigreet` 替代 `dms-greeter`，`config.toml.example` 的 command 改成对应的 `tuigreet --cmd niri-session`，并同样 disable `getty@tty1.service`。
+模板 `config.toml.example` 引用 `/usr/bin/dms-greeter` 和 `/etc/greetd/niri/config.kdl`，`greeter` 用户由包内 `sysusers.d` 创建。确认 SSH/串口仍可登录后再重启验证登录页；若 `dms-greeter` 不在 PATH，核对 `pacman -Ql dux-greeter-git`。不需要 greeter 时可跳过本节，仍可从 tty 运行 `niri-session`。若使用 `tuigreet` 替代 `dms-greeter`，`config.toml.example` 的 command 改成对应的 `tuigreet --cmd niri-session`，并同样 disable `getty@tty1.service`。
 
 没有 greeter 时也可以直接 tty 登录后运行 `niri-session`：
 
@@ -510,9 +553,9 @@ niri-session        # 从 tty1 普通用户会话启动 niri + DMS（或 greetd 
 公共 DTS 不硬编码 `local-bd-address`（避免多台设备撞地址）；若跳过配置，`hci0` 的 `public_addr` 会保持全 0 并被内核关闭，导致 `btmgmt info` 为空、`bluetoothctl show` 报 `No default controller available`（见 issue [#5](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/issues/5)）。
 也可改用 `configs/y900/system/etc/systemd/system/tb522fu-bluetooth-address@.service` + `/etc/tb522fu/bluetooth-address`（`root:root 0600`）经 MGMT `0x0039` 注入。
 
-#### 2.8.2 本机日常配置模板（参考机同步，按需安装）
+#### 2.8.2 本机日常配置模板（前 3 项强烈建议必装，其余按需）
 
-`2.8.1` 之外，参考机日常使用的系统模板已全部放在 `configs/y900/system/`、`configs/y900/niri/`、`configs/y900/dms/`；`REPRODUCE` 不自动把它们全部写进系统，按需复制（`USER` 替换成你的日常用户名；这些改动会影响电源、登录或显示，先备份）：
+`2.8.1` 之外，参考机日常使用的系统模板已全部放在 `configs/y900/system/`、`configs/y900/niri/`、`configs/y900/dms/`。其中 **`90-y900-power.conf`（防按电源键直接关机）、`90-y900-lowbat.conf`（防插 PC 直接关机）和 `y900-s2idle.conf`（防休眠一晚掉电 60%）强烈建议必装**；其余按需复制（`USER` 替换成你的日常用户名；先备份）：
 
 | 模板 | 用途 |
 |---|---|
@@ -534,7 +577,7 @@ niri-session        # 从 tty1 普通用户会话启动 niri + DMS（或 greetd 
 安装前先看对应 `configs/y900/system/README.md`，其中每个 unit/脚本都列出了用途、依赖和是否可选。常见安装片段：
 
 ```bash
-cd ~/Y900/repos/y900-porting
+cd ~/y900-porting
 sudo install -Dm644 configs/y900/system/etc/systemd/logind.conf.d/90-y900-power.conf /etc/systemd/logind.conf.d/90-y900-power.conf
 sudo install -Dm644 configs/y900/system/etc/locale.conf /etc/locale.conf
 sudo install -Dm644 configs/y900/system/etc/UPower/UPower.conf.d/90-y900-lowbat.conf /etc/UPower/UPower.conf.d/90-y900-lowbat.conf
@@ -556,30 +599,49 @@ sudo systemctl daemon-reload
 
 **目的**：在内核/桌面已经能启动的基础上，装上 Y900 专有模块、服务、音频配置和 Android 运行时。
 
-#### 2.9.0 公开 release 硬件/服务包直装（推荐；无需私有 `[y900-local]`）
+#### 2.9.0 公开硬件/服务包安装（首选 `[y900-device]` 签名源；release 直装作回退）
 
-**其它 Y900 设备按公开教程安装时，从这里直接拿预编译资产，不在平板上编译。**
-每个 `KIDult2226/Y900-13-TB522FU-Linux-Mainline` 的 `y900-device-support-*` release 同时提供中英文
-notes、`SHA256SUMS`、预编译 aarch64 pacman 包、固件/NPU runtime tar、修复后的相机
-unit 和安装脚本；源码/配方在公开仓库 `packages/`。
+**新系统（已启用 `[y900-device]` 签名源，推荐直接走 pacman 安装 18 个核心设备包，不在平板编译）**：
 
 ```bash
-# 1) 下载最新 y900-device-support-* 全部资产到同一目录（示例用当前 release tag；也可在 Releases 页面下载）
+sudo pacman -Sy
+sudo pacman -S --needed braun denial-app-camera dux-camera dux-lenovo-extras \
+  gaze-y900 gaze-y900-camera-gui power-profiles-daemon scx-scheds-y900 \
+  tb522fu-camera-isp tb522fu-desktop-policy v4l2loopback-y900 wowtype-npu \
+  y900-audio-firmware y900-dolby-dap y900-fd-3a y900-ipe-3a \
+  y900-plymouth-theme y900-porting-services
+```
+
+**回退 / 补充资产（`y900-device-support-*` release 免登录直装）**：注意仓库 `releases/latest` 现指向完整 rootfs `y900-rootfs-*`，**不要**使用裸 `gh release view`；请按 `y900-device-support-*` 前缀筛选 tag：
+
+```bash
 mkdir -p ~/y900-support && cd ~/y900-support
 REPO=KIDult2226/Y900-13-TB522FU-Linux-Mainline
-TAG=$(gh release view --repo "$REPO" --json tagName -q .tagName)  # 最新设备支持 release
-gh release download "$TAG" -R "$REPO" -D . --clobber
-# 或手动下载：SHA256SUMS、install-y900-public-support.sh、
-#   *.pkg.tar.zst、y900-{audio,cdsp}-firmware.tar.zst、y900-npu-runtime.tar.zst、
-#   tb522fu-camera-loom10.service、safe_pacman_install.py；
-#   含 y900-plymouth-theme / scx-scheds-y900 / droidloom-* / dux-handwriting /
-#   dux-greeter-git / gaze-y900 / gaze-y900-camera-gui / tb522fu-camera-isp
-
-# 2) 校验并安装（预编译包 + 音频/CDSP 固件 + NPU runtime + 相机 unit）
-sha256sum -c SHA256SUMS
+TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" | python3 -c '
+import json, sys
+rels = [r for r in json.load(sys.stdin)
+        if not r.get("draft") and not r.get("prerelease") and r.get("tag_name", "").startswith("y900-device-support-")]
+assert rels, "no y900-device-support-* release found"
+print(sorted(rels, key=lambda r: r["published_at"])[-1]["tag_name"])
+')
+echo "selected support tag: $TAG"
+# 免登录下载 SHA256SUMS、安装脚本、safe_pacman_install.py 与全部 .pkg.tar.zst
+curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$TAG" | python3 -c '
+import json, sys, urllib.request
+for a in json.load(sys.stdin)["assets"]:
+    n = a["name"]
+    if n in ("SHA256SUMS", "install-y900-public-support.sh", "safe_pacman_install.py") or n.endswith(".pkg.tar.zst"):
+        print("downloading", n)
+        urllib.request.urlretrieve(a["browser_download_url"], n)
+'
+sha256sum --ignore-missing -c SHA256SUMS
 chmod +x install-y900-public-support.sh
 sudo ./install-y900-public-support.sh --assets-dir . --enable-services
 ```
+
+> **资产分布说明（截至 2027-01-02）**：
+> - `y900-device-support-20270101` 提供更新后的核心 `.pkg.tar.zst` 包（含 `power-profiles-daemon 0.30-18`、`y900-plymouth-theme 1.4.0-1`、`dux-greeter-git` 等）；其中附带的可选闭源/第三方 `.pkg.tar.xz`（如 `wps-office-cn`/`todesk-bin`/`wemeet-bin`/`cmb-firmbank`）不会被 `install-y900-public-support.sh` 自动安装。
+> - `y900-npu-runtime.tar.zst`、`droidloom-gui`/`droidloom-superdrag`/`droidloom-y900-*`、`wowtype-npu-runtime.tar.zst` 等附加资产目前仍在 `y900-device-support-20261230` 中（可单独按 tag 下载校验）；音频/CDSP 固件已由 `make-firmware-overlay.sh bundled` + `y900-audio-firmware` 覆盖，`tb522fu-camera-loom10.service` 已由 `self-update.sh --companions-only` 覆盖。
 
 Release 中包含的 Y900 硬件/服务包（共 23 个预编译包，清单见 [`packages/README.md`](../packages/README.md)）：
 `braun`、`dux-camera`、`y900-fd-3a`、`y900-ipe-3a`、`v4l2loopback-y900`、`y900-porting-services`、
@@ -696,7 +758,7 @@ sudo install -Dm644 packages/gaze-y900/greetd.pam.example /etc/pam.d/greetd
   ```bash
   # 需要私有输入（原厂 DAX XML、IR 等，参见 audio/loom10-stock/README.md）
   export Y900_AUDIO_PRIVATE=/path/to/private/tb522fu-loom7
-  cd ~/Y900/repos/y900-porting/audio/loom10-stock/stockdax
+  cd ~/y900-porting/audio/loom10-stock/stockdax
   ./build-pack.sh
   ./scripts/deploy-stockdax.sh "$PWD/pack"
   systemctl --user enable --now y900-stockdax.service
@@ -715,11 +777,7 @@ sudo install -Dm644 packages/gaze-y900/greetd.pam.example /etc/pam.d/greetd
    sh install.sh --gapps
    ```
 
-2. Y900 fork 源码：`KIDult2226/droidloom` `main` `8eb992e3`（release `v0.1.0-75`）提供平板身份（`/etc/machine-info` 的 `HARDWARE_MODEL`）、
-   Activity Embedding、presenter 返回键/10-bit、hwrng 修复和 `contrib/y900/` 运行时配套。
-   用 fork 的 `docs/BUILDING.md` 在 aarch64 构建 supervisor/presenter 后，按 `contrib/y900/README.md`
-   安装到 `/usr/local/libexec/` 并部署 wrapper、systemd drop-in、Monet overlay、memory-pressure、
-   THP madvise、字体配置等；wrapper 内的 SHA-256 需替换为你自己构建的二进制哈希（不匹配会回退 stock）。
+2. Y900 fork 预编译包与源码：[`KIDult2226/droidloom` Releases](https://github.com/KIDult2226/droidloom/releases/latest)（`v0.1.0-75`）提供平板身份（`/etc/machine-info` 的 `HARDWARE_MODEL`）、Activity Embedding、presenter 返回键/10-bit、hwrng 修复和 `contrib/y900/` 运行时配套。**优先使用预编译 Release 或 `y900-device-support-20261230` 中的 `droidloom-*` 包，不要在 Y900 平板上编译**。若维护者需修改源码，请在工作站或 GitHub-hosted aarch64 runner 按 fork 的 `docs/BUILDING.md` 构建后发布。
    `/etc/machine-info` 写 `HARDWARE_MODEL=TB522FU`（或由 DroidLoom 包识别）后，cell 自动启用平板属性。
 3. 微信分栏 `libinputflinger.so` 4 字节补丁、`androidx.window.extensions.jar` v4 override 见
    [hardware/DROIDLOOM-Y900.md](hardware/DROIDLOOM-Y900.md)（只影响带 ActivityEmbedding 规则的应用；QQ 无规则）。
@@ -731,7 +789,7 @@ sudo install -Dm644 packages/gaze-y900/greetd.pam.example /etc/pam.d/greetd
 - 浏览器：Thorium（包/源按当前 Arch ARM64 取得）。
 - 截图/OCR：优先 `[y900-local]` 的 `mark-shot-dux`（含 Y900 VAAPI/GIF/尺寸修复；`sudo pacman -S mark-shot-dux`）；上游 release `mark-shot` `dux-v0.2.9-3` 仅作 x86_64/兼容回退。
 - 视频：`PiliPlus` 最新 release（`v2.2.2+5826-arm64` 等，以 Releases 页面为准，纯 Wayland + IRIS 硬解）；`mpv-dux-y900` release（mpv 配置 + Dux OSD + 面板 LUT）。
-- 参考机本地包：SPlayer-Next 1.2.1 aarch64、WPS、Miyu 等不随仓库分发；WPS 崩溃修复见第 5 节。
+- 参考机本地包：SPlayer-Next 1.2.1 aarch64、WPS、Miyu 等不随公开主仓库强制安装。
 - 音频调音：EasyEffects 模板；STAX AutoEq 已在 `configs/y900/easyeffects/`。
 
 #### 2.9.5 快速核对
@@ -787,7 +845,7 @@ sudo reboot
 
 #### 1. 内核、`boot_b`、DTB 与模块
 
-- 直接复用 [`KIDult2226/linux` Releases](https://github.com/KIDult2226/linux/releases) 的 portable `boot_b-*.img`、`sm8750-lenovo-y900-acm.dtb` 与配套 `modules.tar.gz`；
+- 直接复用 [`KIDult2226/linux` Releases](https://github.com/KIDult2226/linux/releases) 的 portable `boot_b-*.img`、`sm8750-lenovo-y900-acm.dtb` 与配套 `modules.tar.gz`（免登录可运行 `bash flash/arch/board/self-update.sh --plan` 查最新 tag 与资产名，再用 `curl -fLO https://github.com/KIDult2226/linux/releases/download/<tag>/<asset>` 下载并按 `SHA256SUMS` 校验）；
 - 将 `modules.tar.gz` 解压到目标 rootfs 的 `/usr/lib/modules/`（并注意 `depmod` 版本匹配）；
 - 不要让目标发行版自带的内核包（例如 `linux-image-arm64`、`linux-aarch64`）覆盖 `boot_b` 或替换 `/usr/lib/modules/<kver>`。
 
@@ -820,6 +878,7 @@ root=arch
 | `etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service` | 首启串口登录（非 systemd 发行版请在对应 init 中配置 `ttyGS0` `115200 8N1`） |
 | `etc/modules-load.d/tb522fu.conf`、`tb522fu-sd.conf` | 按顺序加载 `i2c_qcom_geni`、`wcd939x_usbss`、`pmic_glink`、`qcom_battmgr` 等依赖，避免 `pmic_glink` 早于依赖加载（见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md) `ISSUE-2`） |
 | `etc/modprobe.d/tb522fu.conf`、`tb522fu-panel-retained.conf` | 面板 `keep_panel_on=1` 与驱动参数 |
+| `configs/y900/system/etc/systemd/logind.conf.d/90-y900-power.conf`、`etc/UPower/UPower.conf.d/90-y900-lowbat.conf`、`etc/tmpfiles.d/y900-s2idle.conf` | 电源键交由桌面接管、防止插 PC 误触发 HybridSleep 关机、保持 `s2idle` 防一晚掉电（强烈建议等价迁移） |
 | `usr/lib/firmware/qcom/sm8750/`、`usr/share/alsa/ucm2/` | SKTune bc25 音频拓扑与 TB522FU ALSA UCM2 配置 |
 | 蓝牙地址（**必配**） | 公开 DTS 不写死 `local-bd-address`；需通过 `qca_bdaddr` 或等价服务设置本机独立地址（见 [2.9](#29-y900-专用功能与模块)） |
 

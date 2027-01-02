@@ -165,7 +165,9 @@ else
     tmp="$pending.tmp"
     (umask 077; printf '%s\n' "$name" > "$tmp") || exit 1
     chown root:root "$tmp"; chmod 0600 "$tmp"; mv -Tf "$tmp" "$pending"
-    if ! useradd -m -k /etc/skel -U -G wheel -p '!' -s /bin/bash -- "$name"; then
+    uid_args=()
+    getent passwd 1001 >/dev/null || uid_args=(-u 1001)
+    if ! useradd -m "${uid_args[@]}" -k /etc/skel -U -G wheel,video,render,input,audio -p '!' -s /bin/bash -- "$name"; then
       if getent passwd "$name" >/dev/null; then
         console_msg 'useradd 已部分创建账号；保留 pending 状态，下次启动将恢复，不会创建第二个账号。'
         exit 1
@@ -184,7 +186,9 @@ if ! getent passwd "$name" >/dev/null; then
   if [[ -L /home || ! -d /home || $(stat -c %u /home) != 0 || -e "/home/$name" || -L "/home/$name" ]]; then
     console_msg '不能安全创建待处理用户 home；保留 pending 状态。'; exit 1
   fi
-  useradd -m -k /etc/skel -U -G wheel -p '!' -s /bin/bash -- "$name" || {
+  uid_args=()
+  getent passwd 1001 >/dev/null || uid_args=(-u 1001)
+  useradd -m "${uid_args[@]}" -k /etc/skel -U -G wheel,video,render,input,audio -p '!' -s /bin/bash -- "$name" || {
     console_msg '待处理账号创建失败；保留 pending 状态，重启后可重试。'; exit 1;
   }
 fi
@@ -368,4 +372,4 @@ date -u +%FT%TZ > "$state/complete.tmp"
 chown root:root "$state/complete.tmp"; chmod 0600 "$state/complete.tmp"
 mv -Tf "$state/complete.tmp" "$state/complete"
 rm -f "$pending"
-console_msg '首启完成。root 仍锁定；新账号已配置。重启后进入 Dux 登录桌面。'
+console_msg '首启完成。root 仍锁定；新账号已配置。接下来在串口登录提示中输入刚才创建的用户名和密码，执行 sudo reboot（或长按电源键 15 秒重启）即可进入 Dux 登录桌面。'

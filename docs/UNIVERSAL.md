@@ -23,6 +23,34 @@ sudo pacman -S --needed niri-dux-touch dux-shell-touch dux-files-touch \
   dux-plugin-virtualkeyboard dux-gallery
 ```
 
+> `dux-gallery` 的 AI 识图模型单独托管在 `dux-gallery-models-v1` Release，未随包内嵌。
+
+### 1.1 装完包后怎么启动桌面（最小触控配置）
+
+1. **不要**直接照搬 Y900 的 `configs/y900/niri/`（里面的 `DSI-1`、`tb522fu-*` 按键绑定只适用于 Y900）。在 `~/.config/niri/config.kdl` 中加入通用触控配置即可：
+
+   ```kdl
+   layout {
+       touch-resize-handles   // 触屏可拖边角调整窗口大小
+   }
+   gestures {
+       touchscreen-edge-zone-width 13
+       touchscreen-swipe {
+           fingers 3
+           horizontal-swipe "resize-column"
+       }
+   }
+   ```
+
+2. 校验配置并启用 Dux Shell 服务（用普通桌面用户执行，不要用 root）：
+
+   ```bash
+   niri validate -c ~/.config/niri/config.kdl
+   systemctl --user enable dms.service
+   ```
+
+3. 启动会话：先停用其它冲突的 bar/锁屏/shell，再从显示管理器选择 `niri` 会话，或在 TTY 执行 `niri-session`（建议首次先在现有桌面用嵌套窗口测试，保留原桌面作为回退）。更多触控手势与插件细节见 [`.agents/skills/universal-touch-desktop/SKILL.md`](../.agents/skills/universal-touch-desktop/SKILL.md)。
+
 也可从生产仓 [`desktop-env-forks` Releases](https://github.com/KIDult2226/desktop-env-forks/releases) 与 [`dux-gallery` Releases](https://github.com/KIDult2226/dux-gallery/releases) 下载同架构整套包作回退；务必核对 `SHA256SUMS`/`stack.json`，不要混装不同 release 或不同架构。生产仓新构建不会自动回流到 pacman 源：维护者需更新 `snapshot-sources.json` 并手动触发 `publish-snapshot.yml`。
 
 ## 2. 主要组件速览

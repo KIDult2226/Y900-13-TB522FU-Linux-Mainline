@@ -36,7 +36,7 @@
 
 ### 2.1 内核、启动与刷机工具
 
-- 内核仓库：[`KIDult2226/linux`](https://github.com/KIDult2226/linux) 默认分支 `y900/loom10`（含 AON、Gaze、相机、ath12k、手写笔/CPS8601、DSI s2idle、GPU EM/单核 IPA、USB-C DP/PHY/RTC/HIDRAW、提前加载 `gpucc_sm8750`、EAS `6×1792/2×1894`）。
+- 内核仓库：[`KIDult2226/linux`](https://github.com/KIDult2226/linux) 默认分支 `main`（含 AON、Gaze、相机、ath12k、手写笔/CPS8601、DSI s2idle、GPU EM/单核 IPA、USB-C DP/PHY/RTC/HIDRAW、提前加载 `gpucc_sm8750`、EAS `6×1792/2×1894`）。
 - 发布与更新：维护者构建流程见 [../maintainer/BUILD-AND-RELEASE.md](../maintainer/BUILD-AND-RELEASE.md)；板端自更新统一用 [`flash/arch/board/self-update.sh`](../../flash/arch/board/self-update.sh)（指南见 [../UPDATE.md](../UPDATE.md)），Release 默认使用 `portable` root-id，兼容 8+128 / 12+256 / 16+512。
 - 音频用户态：`y900-dolby-dap` 为日用默认（`y900-dolby.service`，保留 `y900.internal.stockdax`/`.out` 节点名，空闲 SIGHUP 热切与 `pregain` 同步）。回退 StockDAX：`systemctl --user disable --now y900-dolby.service && systemctl --user enable --now y900-stockdax.service` 并恢复 `~/.local/share/y900-dolby/nirirotate-stockdax.rollback` 到 `~/.local/bin/y900-niri-rotate-stockdax`。
 - Gaze 锁屏：内核 `tb522fu_gaze.ko`（HWKM）+ `packages/gaze-y900/`、`gaze-y900-camera-gui/`、`tb522fu-camera-isp/`，仅用于 Dux 锁屏（UID 1001），不用于开机/sudo。

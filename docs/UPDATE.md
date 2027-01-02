@@ -32,9 +32,8 @@ sudo pacman -S --needed y900-porting-services y900-audio-firmware y900-dolby-dap
 
 - AUR 源码包不要在平板编译；在 GitHub-hosted Action 或维护者工作站编好 `.pkg.tar.zst` 后再 `sudo pacman -U`。
 - 若升级遇到 `.pacnew` 文件（如 `/etc/greetd/config.toml.pacnew`、`/etc/pacman.d/mirrorlist.pacnew`），**不要盲目覆盖现有配置**，人工对比后再合并或删除。
-- 历史 `y900-device-support-*` release 仍保留作直装与回退（见 [REPRODUCE.md 2.9.0](REPRODUCE.md#290-公开-release-硬件服务包直装推荐无需私有-y900-local)）。
+- 历史 `y900-device-support-*` release 仍保留作直装与回退（见 [REPRODUCE.md 2.9.0](REPRODUCE.md#290-公开硬件服务包安装首选-y900-device-签名源release-直装作回退)）。
 - 仅开发者参考机可选保留私有 `[y900-local]`（`/srv/y900-local-repo`），公开设备不需要。
-- 若板上仍残留旧 GitHub self-hosted runner 服务，联网后执行一次 `sudo bash remove-y900-runner.sh`。
 
 ## 2. 内核与驱动配套自更新（`self-update.sh`）
 
@@ -53,6 +52,7 @@ sudo pacman -S --needed y900-porting-services y900-audio-firmware y900-dolby-dap
 ### 2.1 一键脚本（推荐，板端 root）
 
 ```bash
+command -v git >/dev/null || sudo pacman -S --needed git
 rm -rf /tmp/y900-porting
 git clone https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline.git /tmp/y900-porting
 cd /tmp/y900-porting
@@ -67,7 +67,7 @@ sudo reboot
 
 脚本流程：解析 Release API 并选出最新完整 release → 下载并校验 `SHA256SUMS` → 备份当前 `boot_b`/`Image`/DTB/旧模块/userspace/companion 到 `/var/lib/tb522fu/self-update-<release-tag>/` → 从 `modules.tar.gz` 识别内核 release 并 `depmod -a` → 安装模块/DTB/Image/userspace → 生成并校验 NPU bundle、安装 IRIS/相机/AON/PM3 helper 与服务 → 写 `boot_b` 并逐字节回读 SHA-256 → 输出 `SELF-UPDATE STAGED AND VERIFIED` 并写入 `$BK/INSTALLED`。
 
-> **自更新后补齐公开硬件包（旧 rootfs 或重装环境）**：`self-update.sh` 只更新内核/companion/userspace，不会自动装 `y900-porting-services`、`y900-fd-3a`、`dux-camera`、`braun`、`power-profiles-daemon`、`y900-dolby-dap` 或 CDSP 固件/NPU runtime。若设备尚未切到 `[y900-device]`，可在 `~/y900-support` 目录执行 `sha256sum -c SHA256SUMS && sudo ./install-y900-public-support.sh --assets-dir . --enable-services` 后重启。
+> **自更新后补齐公开硬件包（旧 rootfs 或重装环境）**：`self-update.sh` 只更新内核/companion/userspace，不会自动装 `y900-porting-services`、`y900-fd-3a`、`dux-camera`、`braun`、`power-profiles-daemon`、`y900-dolby-dap`、`dux-greeter-git` 或 NPU runtime。已启用签名源的系统直接用第 1 节 `[y900-device]` 的 `pacman -S --needed ...` 补齐；尚未迁移或需补 `y900-npu-runtime.tar.zst` / `droidloom-*` 的旧设备见 [REPRODUCE.md 2.9.0](REPRODUCE.md#290-公开硬件服务包安装首选-y900-device-签名源release-直装作回退)。
 
 ### 2.2 手动等价步骤（仅无法跑脚本时参考）
 
