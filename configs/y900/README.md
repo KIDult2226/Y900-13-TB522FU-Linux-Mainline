@@ -1,6 +1,6 @@
 # Y900 实机配置说明
 
-现场还原踩过的坑和仓库覆盖情况见 [RESTORE-PITFALLS.md](../../docs/RESTORE-PITFALLS.md)。
+现场还原踩过的坑和仓库覆盖情况见 [TROUBLESHOOTING.md](../../docs/TROUBLESHOOTING.md)。
 
 ## niri
 
@@ -34,7 +34,7 @@ cp -a configs/y900/dms/. ~/.config/dms/
 - `settings.json` 是完整的 Dux 设置基线，亮度滑块设为 `backlight:ktz8866-backlight`，图标主题默认用系统自带的 `Adwaita`。屏幕或主题不同时在设置页改回来就行。
 - `plugin_settings.json` 是插件开关与参数模板，已去掉 KDE Connect 设备 ID 和 DLNA 主机信息。用到的插件：`lenovoExtras`、`lenovoKbdLight`、`lenovoRingLight`（[dux-lenovo-extras](https://github.com/KIDult2226/dux-lenovo-extras)）、`virtualKeyboard`（[dux-virtualkeyboard](https://github.com/KIDult2226/dux-virtualkeyboard)）、`duxZones`（[dux-zones](https://github.com/KIDult2226/dux-zones)）、`transferShelf`（[dux-transfer-shelf](https://github.com/KIDult2226/dux-transfer-shelf)）、`networkIndicator`（[Network-Indicator](https://github.com/KIDult2226/Network-Indicator)）、`dmsThemeSync`、`easyEffects`、`powerUsagePlugin`、`systemMonitorPlus`、`y900DolbyProfile`。
 - 两个插件文件直接由本仓库维护：
-  - `plugins/powerUsagePlugin/`：Y900 旁路供电 overlay，先装上游 `powerUsagePlugin` 再覆盖（见目录内 [README.md](dms/plugins/powerUsagePlugin/README.md)）。后端 `y900-charge`、`y900-bypass-bar`、socket 和 polkit 规则由公开 release `最新设备支持 release` 里的 `y900-porting-services 1.0.0-26` 提供（源码在 `packages/y900-porting-services/`）。协议与安全边界见 [CHARGING.md](../../docs/CHARGING.md)；`/etc/y900-bypass-pm5` 只能在物理 PM5 验收后手动写入。
+  - `plugins/powerUsagePlugin/`：Y900 旁路供电 overlay，先装上游 `powerUsagePlugin` 再覆盖（见目录内 [README.md](dms/plugins/powerUsagePlugin/README.md)）。后端 `y900-charge`、`y900-bypass-bar`、socket 和 polkit 规则由公开 release `最新设备支持 release` 里的 `y900-porting-services 1.0.0-26` 提供（源码在 `packages/y900-porting-services/`）。协议与安全边界见 [hardware/CHARGING.md](../../docs/hardware/CHARGING.md)；`/etc/y900-bypass-pm5` 只能在物理 PM5 验收后手动写入。
   - `plugins/y900DolbyProfile/`：控制中心可编辑瓦片（`plugin_y900DolbyProfile`，4×1），用来切换 Dolby DAP 的 `dynamic`、`movie`、`music`、`game`、`loud` 场景、横竖屏参数和可选 LSP 后级增强（见目录内 [README.md](dms/plugins/y900DolbyProfile/README.md)）。依赖 `y900-dolby-dap 1.0.0-7`。
 - `touch-gestures.json`、`monitors.json`、`icc.json` 保存手势、3840×2560@120 / scale 3 / 10-bit 和色温输出键。逐机 ICC 和 `~/.config/dms/color-luts/*.cube` 3D LUT 不进公开仓库，需在自己的面板上标定或从私有备份恢复。
 

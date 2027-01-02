@@ -1,8 +1,8 @@
 # Y900 IFE980 FD 硬件 ISP 与三摄 3A 工具
 
-[返回 Y900 线](Y900.md) · [硬件能力矩阵](HARDWARE-MATRIX.md)
+[返回 Y900 线](OVERVIEW.md) · [硬件能力矩阵](MATRIX.md)
 
-SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已合入 `KIDult2226/linux` 分支 `y900/loom10`，配套用户态 3A/标定工具与三摄切换 smoke 位于公开仓库 [`packages/y900-fd-3a/`](../packages/y900-fd-3a/README.md)（`0.1.11-1`，与公开 release [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) 一致）。Qualcomm IPE 常驻预览与全分辨率 still 前端位于 [`packages/y900-ipe-3a/`](../packages/y900-ipe-3a/README.md)（`0.3.8-1`，安装后默认启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD；预编译包同样随该 release 分发）。
+SM8750 的 IFE0/1/2 Full 路径（`qcom_camss` IFE980 FD）已合入 `KIDult2226/linux` 分支 `y900/loom10`，配套用户态 3A/标定工具与三摄切换 smoke 位于公开仓库 [`packages/y900-fd-3a/`](../../packages/y900-fd-3a/README.md)（`0.1.11-1`，与公开 release [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) 一致）。Qualcomm IPE 常驻预览与全分辨率 still 前端位于 [`packages/y900-ipe-3a/`](../../packages/y900-ipe-3a/README.md)（`0.3.8-1`，安装后默认启用 IPE 预览 Mode1，`disable-preview` 一键回退 FD；预编译包同样随该 release 分发）。
 
 ## 内核侧（`y900/loom10`）
 

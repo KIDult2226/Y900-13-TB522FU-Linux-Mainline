@@ -209,7 +209,7 @@ Verified on Y900 candidate kernels and merged batch kernel (CP455-CP479):
   sc820acs 3264x2448, ov02b10 1600x1200, all hardware qcom-jenc JPEG, orientation/color
   correct, repeated ov13b10 capture and preview restore verified.
 
-Still pending-board (tracked in `y900-porting/docs/CAMERA-IFE980-FD.md`):
+Still pending-board (tracked in `y900-porting/docs/hardware/CAMERA-IFE980-FD.md`):
 - `0.1.6` GPU still pipeline (full-res Adreno still shader compile, capture/encode timing, bright visual/Braun comparison);
 - OV02B10 close-up macro focus check (5-15 cm);
 - WeMeet/DroidLoom logged-in app camera checks;

@@ -40,7 +40,7 @@ Fork: [`KIDult2226/droidloom`](https://github.com/KIDult2226/droidloom)（fork �
 
 DroidLoom 的 Android 应用长按拖拽与剪贴板桥接以本地覆盖包分发，不修改上游基础镜像。源码见
 `KIDult2226/droidloom` `main` `8eb992e3`（release `v0.1.0-75`），配方见公开目录
-[`packages/droidloom-superdrag/`](../packages/droidloom-superdrag/README.md)，预编译包
+[`packages/droidloom-superdrag/`](../../packages/droidloom-superdrag/README.md)，预编译包
 `droidloom-superdrag-1.0.0-20-any.pkg.tar.zst` 随公开 release
 [最新设备支持 release](https://github.com/KIDult2226/Y900-13-TB522FU-Linux-Mainline/releases?q=y900-device-support) 分发。
 

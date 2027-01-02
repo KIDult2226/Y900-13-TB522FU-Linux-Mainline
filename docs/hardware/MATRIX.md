@@ -1,6 +1,6 @@
 # Y900 / TB522FU 硬件能力矩阵
 
-[复现教程](REPRODUCE.md) · [Y900 线](Y900.md) · [Universal 线](UNIVERSAL.md) · [子仓库索引](REPOS.md) · [发布清单](RELEASES.md)
+[复现教程](../REPRODUCE.md) · [Y900 线](OVERVIEW.md) · [Universal 线](../UNIVERSAL.md) · [子仓库索引](../maintainer/BUILD-AND-RELEASE.md) · [发布清单](../maintainer/BUILD-AND-RELEASE.md)
 
 **状态**：✅ 通过 · 🟡 部分 · ⏳ 待验 · ⛔ 阻塞 · ⏸️ 延后 · ➖ 不适用
 
@@ -35,13 +35,13 @@
 | D7 | 逐机出厂色彩 | 在机 | 🟡 | P2 | 三份逐机表已解出；niri 全桌面 SDR 3D LUT + Dux 下拉及四档 profile 实机切换通过（AR30→AB30 10-bit 修正）。 | 区分 SDR 逐机表与 HDR QDCM，避免 mpv/桌面双重套用。 | CP268 |
 | I1 | 磁吸键盘 UART | 在机 | ✅ | — | 有键码、触摸及持续心跳。 | 自动弹屏与插拔见 UX3。 | E/cover-installed.log |
 | I2 | 实体键盘白色背光 | 在机 | ✅ | — | 白灯开关、跟屏、重复切换与输入功耗变化有记录。 | 仅 0/1；RGB 见 I3。 | R/features/README.md |
-| I3 | 键盘彩灯和效果 | 原厂 | ✅ | — | 主线 `lenovo-yoga-keyboard.c` 按原厂 `setRGBBacklight()` 帧发送，支持常亮/彩色律动/白色呼吸及三档速度；Dux 设置与 `plugin_lenovoKbdLight` 已接入，用户目视确认。 | 持续留意不同键盘固件兼容性；见 [DUX-LENOVO-EXTRAS.md](DUX-LENOVO-EXTRAS.md)。 | 用户确认（2026-12-18） |
+| I3 | 键盘彩灯和效果 | 原厂 | ✅ | — | 主线 `lenovo-yoga-keyboard.c` 按原厂 `setRGBBacklight()` 帧发送，支持常亮/彩色律动/白色呼吸及三档速度；Dux 设置与 `plugin_lenovoKbdLight` 已接入，用户目视确认。 | 持续留意不同键盘固件兼容性；见 [OVERVIEW.md](OVERVIEW.md)。 | 用户确认（2026-12-18） |
 | I4 | 键盘触控板 | 在机 | ✅ | — | 用户确认原装键盘触控板正常，多指、滚动、触控帧及实体点击均无问题。 | 更换键盘或驱动后复核。 | 用户确认（2026-12-18） |
 | I5 | 合盖与底座开关事件 | 在机 | ✅ | — | `SW_LID` 与 `SW_TABLET_MODE` 有独立来源；后者仅处理键盘重扫。 | 策略与整体验收见 PM2。 | E/guest-disp.log |
 | I6 | 独立霍尔检测 | 在机 | 🟡 | P1 | OCH1909 `hall@c` 已声明 GPIO54 主霍尔 + GPIO67 辅助霍尔，`tb522fu_pen_charger` 注册两路中断识别手写笔吸附（合盖仍走 GPIO11）。 | 新镜像上板验证边沿/去抖与吸附识别。 | CP368 |
 | I7 | 侧边电源键事件与锁定 | 在机 | ✅ | — | 电源键触发锁屏、背光关及恢复已有记录；未触发系统挂起。 | 重复物理回显见 PM1。 | R/HARDWARE-CHECKLIST.md |
-| L1 | 背部 AW22xxx 灯环和灯带 | 原厂 | ✅ | — | 释放 GPIO28–29 并启用 i2c8；`leds-aw22127`（0x6a，chip ID 0x27）probe 成功，`LenovoExtrasDaemon` 支持充电电量颜色与通知闪灯，用户确认通过。 | 后续按需细化颜色表与时长。 | 用户确认（2026-12-18）; [DUX-LENOVO-EXTRAS.md](DUX-LENOVO-EXTRAS.md) |
-| L2 | 后置补光灯 | 原厂 | ✅ | — | PM8550 4 通道 torch 在 `leds-qcom-flash` 补 `0x65` master switch，Dux 手电筒 5 档映射（约 100–500 mA），用户确认点亮。 | 相机 HAL strobe/闪光拍照后续接入。 | 用户确认（2026-12-18）; [DUX-LENOVO-EXTRAS.md](DUX-LENOVO-EXTRAS.md) |
+| L1 | 背部 AW22xxx 灯环和灯带 | 原厂 | ✅ | — | 释放 GPIO28–29 并启用 i2c8；`leds-aw22127`（0x6a，chip ID 0x27）probe 成功，`LenovoExtrasDaemon` 支持充电电量颜色与通知闪灯，用户确认通过。 | 后续按需细化颜色表与时长。 | 用户确认（2026-12-18）; [OVERVIEW.md](OVERVIEW.md) |
+| L2 | 后置补光灯 | 原厂 | ✅ | — | PM8550 4 通道 torch 在 `leds-qcom-flash` 补 `0x65` master switch，Dux 手电筒 5 档映射（约 100–500 mA），用户确认点亮。 | 相机 HAL strobe/闪光拍照后续接入。 | 用户确认（2026-12-18）; [OVERVIEW.md](OVERVIEW.md) |
 | L3 | 另设通知 LED | 未见 | ➖ | — | LPG 无独立消费者，背部通知效果归 L1。 | 有独立装配证据再拆项。 | R/factory-gap-audit/inventory.tsv |
 | H1 | 线性马达/触觉 | 无 | ➖ | — | 2026-12-30 用户确认 TB522FU 无振动马达；dtbo `qcom,hv-haptics@f000` 与 `aw8697_haptic.bin` 等仅为厂商残留配置/效果固件，继续禁止加载 `qcom-hv-haptics`。 | 确认无硬件，不再跟踪。 | 用户确认（2026-12-30）; CP659 |
 

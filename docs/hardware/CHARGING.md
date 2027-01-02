@@ -105,7 +105,7 @@ battery current under the intended workload. After expiry verify no owner
 and `ack auto input_suspend=0`. Stop if there are errors, disconnects,
 unexpected charge/discharge or a controller change. Record the tested
 identity only after acceptance, as described in the
-[package README](../packages/y900-porting-services/README.md). Confirm the
+[package README](../../packages/y900-porting-services/README.md). Confirm the
 snapshot again. At the default threshold a full battery can now enter
 automatic bypass immediately.
 

@@ -57,5 +57,5 @@ local desktop clients.
 With the 1.0.0-26 candidate the controller checks the actual supply and
 battery current regardless of USB protocol. Use Dux Battery → Protection
 for the applied automatic bypass target (50–100%, default 100%). The popup
-continues to support manual control. See [charging and PM5 verification](../../../../../docs/CHARGING.md)
+continues to support manual control. See [charging and PM5 verification](../../../../../docs/hardware/CHARGING.md)
 for limits, recovery and installation checks.

@@ -11,7 +11,7 @@ metadata:
 
 # Y900 / TB522FU 移植交接技能
 
-这是 `KIDult2226/Y900-13-TB522FU-Linux-Mainline` 的 harness 入口。目标：**从当前主机开始，以可验证的方式让一台 Y900 进入或更新到 Arch Linux ARM64 + Y900 定制栈**；不要求编译内核或桌面应用。先读本页，再按需打开 `docs/REPRODUCE.md`、`docs/BUILD.md`、`docs/Y900.md`、`docs/HARDWARE-MATRIX.md`。
+这是 `KIDult2226/Y900-13-TB522FU-Linux-Mainline` 的 harness 入口。目标：**从当前主机开始，以可验证的方式让一台 Y900 进入或更新到 Arch Linux ARM64 + Y900 定制栈**；不要求编译内核或桌面应用。先读本页，再按需打开 `docs/FULL-ROOTFS.md`、`docs/UPDATE.md`、`docs/REPRODUCE.md`、`docs/maintainer/BUILD-AND-RELEASE.md`、`docs/hardware/OVERVIEW.md`、`docs/hardware/MATRIX.md`。
 
 ## 0. 先分清主机与目标板
 
@@ -158,7 +158,7 @@ sudo reboot
    cd "$Y900_PORTING"
    ./flash/arch/make-firmware-overlay.sh <vendor-dir> /tmp/y900-fw-overlay
    # 推荐用新的 .github/workflows/rootfs-base.yml 产出的 y900-arch-base-*.tar.gz（rootfs-base-20270102-pacman 起：已预置 NetworkManager/wpa_supplicant/iwd/wireless-regdb、签名 pacman 源与首启 keyring 服务）；
-   # 离线也可传入官方 ArchLinuxARM-aarch64-latest.tar.gz（首启后按 docs/pacman/MIGRATION.md 迁移）。换用其它发行版 rootfs 须按 docs/OTHER-DISTROS.md 自行从源码编译打包。
+   # 离线也可传入官方 ArchLinuxARM-aarch64-latest.tar.gz（首启后按 docs/pacman/MIGRATION.md 迁移）。换用其它发行版 rootfs 须按 docs/REPRODUCE.md#3-更换其它发行版--自选-rootfs 自行从源码编译打包。
    ./flash/arch/make-rootfs.sh \
      <y900-arch-base.tar.gz|ArchLinuxARM-aarch64-latest.tar.gz> ./flash/arch/overlay \
      /tmp/y900-fw-overlay /tmp/arch.img 32G
@@ -181,17 +181,17 @@ sudo reboot
 - **先备份再写，先校验再重启**：`boot_b` 写后必须回读 SHA-256；失败从 `boot_b.old.img` 恢复；不要反复覆盖损坏的启动分区。
 - **内核更新必须带 companion**：NPU bundle（`install-npu-bundle.sh`）、IRIS、相机、AON、PM3 helper 与内核同 release；不要只替换 `Image`/`boot_b` 而留下旧服务或旧 NPU bundle。
 - **配置模板脱敏**：`/home/USER`、蓝牙 MAC、设备 ID、局域网主机、原厂密钥/固件、逐机 LUT 不提交；不要复制个人 `~/.config` 到公开仓库。
-- **不自动发布/不触发 CI**：普通修改不 `workflow_dispatch`、不 `git push --force`、不创建/删除 release，除非用户明确要求。打包规范与私有源见 `docs/PACKAGING-STANDARD.md` / `y900-local-pkgs`。
+- **不自动发布/不触发 CI**：普通修改不 `workflow_dispatch`、不 `git push --force`、不创建/删除 release，除非用户明确要求。打包规范与私有源见 `docs/maintainer/BUILD-AND-RELEASE.md` / `y900-local-pkgs`。
 - **不伪造板端结果**：没有板端会话/网络/设备时只能报告阻塞和已完成的静态/主机验证，不能写“已重启/已实机通过”。
 
 ## 5. 仓库边界与维护
 
 - `KIDult2226/Y900-13-TB522FU-Linux-Mainline`（本仓库）：教程、模板、`flash/arch/` rootfs/固件/boot_b/自更新脚本、硬件矩阵、发布索引。
 - `KIDult2226/linux`：内核/DTB/模块与 release companion；`y900/loom10` 分支（默认分支）；正式 release 用 GitHub-hosted `loom10-build.yml`（`workflow_dispatch` 传 `release_tag` 和 `changelog`）编译发布；小步测试可在本机交叉编译 `y900/build-kernel.sh` 后推板验证。
-- `KIDult2226/y900-local-pkgs`（私有）：本地应用/服务 Arch 包、`inventory.json`、`packages/`；新落地包按 `docs/PACKAGING-STANDARD.md` 和 `y900-local-pkgs/STANDARD.md` 走 **GitHub-hosted** `build-local.yml`（`runs-on: ubuntu-24.04-arm` 原生 ALARM 容器（无 QEMU），绝不在 Y900 编译），不在临时目录造包；板端升级若遇旧手工文件 `exists in filesystem`，用 release 里的 `safe_pacman_install.py` 只对 `pacman -Qqo` 验证无归属的精确路径追加 `--overwrite`，禁止 `--overwrite '*'`。
+- `KIDult2226/y900-local-pkgs`（私有）：本地应用/服务 Arch 包、`inventory.json`、`packages/`；新落地包按 `docs/maintainer/BUILD-AND-RELEASE.md` 和 `y900-local-pkgs/STANDARD.md` 走 **GitHub-hosted** `build-local.yml`（`runs-on: ubuntu-24.04-arm` 原生 ALARM 容器（无 QEMU），绝不在 Y900 编译），不在临时目录造包；板端升级若遇旧手工文件 `exists in filesystem`，用 release 里的 `safe_pacman_install.py` 只对 `pacman -Qqo` 验证无归属的精确路径追加 `--overwrite`，禁止 `--overwrite '*'`。
 - `KIDult2226/desktop-env-forks`：桌面栈生产 Release 与 pin 源；通用软件修改放各自 fork/上游仓库，不混入 Y900 固件/板端服务。发布后需更新 `dux-kidult226-pacman/snapshot-sources.json` 并手动触发 `publish-snapshot.yml` 才会进入签名 `[dux-aarch64]`/`[dux-x86_64]` 源。
 - 脚本/文档改动后至少做：`bash -n flash/arch/**/*.sh`、`python3 -m py_compile flash/arch/gpt-part-info.py`、`git diff --check`；涉及 release 解析时运行 `self-update.sh --plan` 和固定 tag/缺失 tag 边界测试；涉及 rootfs/bootimg 时用临时目录做合成/实际备份回读测试，不触碰真实平板。
-- 每次修改同步检查 `README.md`、`docs/REPRODUCE.md`、`docs/BUILD.md`、`docs/BOARD-SELF-UPDATE-REQUEST.md` 与本 skill，避免再次出现“文档写死旧 tag / 旧脚本 / 旧 root-id”的矛盾。
+- 每次修改同步检查 `README.md`、`docs/FULL-ROOTFS.md`、`docs/UPDATE.md`、`docs/REPRODUCE.md`、`docs/maintainer/BUILD-AND-RELEASE.md` 与本 skill，避免再次出现“文档写死旧 tag / 旧脚本 / 旧 root-id”的矛盾。
 
 ## 6. 交回报告（给下一个 harness/用户）
 

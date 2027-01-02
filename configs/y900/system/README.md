@@ -11,7 +11,7 @@
 - `etc/systemd/user/dms.service.d/90-y900-bluetooth-wait.conf`、`usr/local/libexec/y900-wait-bluez`：DMS 启动前最多等 30 秒 `org.bluez`，超时照常启动。
 - `etc/systemd/user/tb522fu-keyboard-rescan.service`：保护盖开关切换时通知 Dux 虚拟键盘重扫输入设备。
 - `etc/modprobe.d/90-tb522fu-bluetooth.conf.example`、`etc/systemd/system/tb522fu-bluetooth-address@.service`、`usr/local/libexec/tb522fu-bluetooth-address`：填入自己设备的原厂蓝牙地址（权限 `root:root 0600`），让 `hci_qca` 首次 setup 就写入地址。
-- `etc/modprobe.d/90-y900-ath12k.conf`、`usr/lib/systemd/system-sleep/00-y900-ath12k-wowlan-disable`：关闭 `ath12k` WoWLAN，并在休眠前清空运行时配置，避开 WCN7850 长睡后 MHI SYS ERROR（见 [KNOWN-ISSUES.md](../../../docs/KNOWN-ISSUES.md)）。
+- `etc/modprobe.d/90-y900-ath12k.conf`、`usr/lib/systemd/system-sleep/00-y900-ath12k-wowlan-disable`：关闭 `ath12k` WoWLAN，并在休眠前清空运行时配置，避开 WCN7850 长睡后 MHI SYS ERROR（见 [TROUBLESHOOTING.md](../../../docs/TROUBLESHOOTING.md)）。
 - `etc/modprobe.d/{90-y900-cam-icp.conf,tb522fu-panel-retained.conf,v4l2loopback.conf}`：IPE、面板保电（`keep_panel_on=1`）和 v4l2loopback 参数。
 - `etc/udev/rules.d/90-tb522fu-stylus-notify.rules`、`usr/local/libexec/tb522fu-stylus-notify`、`usr/local/bin/pen-charge-status`：磁吸手写笔插拔与充电通知，直接读 `/sys/class/power_supply/tb522fu_stylus` 与模块参数。
 - `usr/local/libexec/y900-zram-setup`、`etc/systemd/system/zram-swap.service`、`etc/sysctl.d/90-y900-zram.conf`：按 `MemTotal` 自适应设置 ZRAM（50%，1 GiB–8 GiB）和 `vm.min_free_kbytes`（32 MiB–64 MiB），8+128、12+256、16+512 通用。以上脚本与 unit 均由公开包 `y900-porting-services 1.0.0-26` 安装（升级时自动清掉旧 `61-y900-nvt-pen.hwdb`）。

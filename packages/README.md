@@ -38,5 +38,5 @@
   ```bash
   sudo ./install-y900-public-support.sh --assets-dir . --enable-services
   ```
-  完整步骤见 [`docs/REPRODUCE.md`](../docs/REPRODUCE.md) 2.9.0，发布规范见 [`docs/PUBLIC-RELEASE-POLICY.md`](../docs/PUBLIC-RELEASE-POLICY.md)。
+  完整步骤见 [`docs/REPRODUCE.md`](../docs/REPRODUCE.md) 2.9.0，发布规范见 [`docs/maintainer/BUILD-AND-RELEASE.md`](../docs/maintainer/BUILD-AND-RELEASE.md)。
 - **从源码构建（仅工作站或 GitHub-hosted arm64）**：**Y900 平板绝不编译**。维护者在工作站或 GitHub-hosted `ubuntu-24.04-arm` 容器按各子目录 `PKGBUILD` 执行 `makepkg`，再上传到 release。`dux-camera`、`braun` 的源码包已在目录内提交；`wowtype-npu` 源码与运行时见 [`npu/wowtype/`](../npu/wowtype/README.md)。
